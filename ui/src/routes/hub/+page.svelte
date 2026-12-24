@@ -968,7 +968,7 @@
 					</div>
 					{#if hub.members.length === 0 && !(hub.docs ?? []).length}
 						<p class="hb-hint start">
-							This hub is empty. Press Ctrl Shift A (or click “Overview” at the top) to add a doc, a file, an
+							Nothing is kept in this hub yet. Press Ctrl Shift A (or click “Overview” at the top) to add a doc, a file, an
 							app or a Web page, drag a search result onto the hub's name, or ask Hubio (“put my Lisbon
 							tickets in this hub”).
 						</p>

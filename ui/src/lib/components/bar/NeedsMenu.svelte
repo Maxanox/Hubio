@@ -5,7 +5,7 @@
 	import { NEEDS_MENU, breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import type { PendingRequest, Question, Resolution, Task } from '#lib';
+	import type { PendingRequest, Resolution } from '#lib';
 	import ChoiceCard from '../ChoiceCard.svelte';
 	import Counter from '../Counter.svelte';
 	import ApprovalRow from '../hub/ApprovalRow.svelte';
@@ -18,12 +18,7 @@
 	let closing = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	/** The questions an agent asked, still without an answer. */
-	const questions: { q: Question; t: Task }[] = $derived(
-		session.tasks
-			.filter((t) => t.state === 'suspended')
-			.flatMap((t) => (t.questions ?? []).filter((q) => q.choice === undefined).map((q) => ({ q, t })))
-	);
+	const questions = $derived(session.waitingQuestions);
 	const count = $derived(session.pending.length + questions.length);
 
 	const open = $derived(breadcrumb.menu === NEEDS_MENU);

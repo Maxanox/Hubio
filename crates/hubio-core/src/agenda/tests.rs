@@ -388,6 +388,10 @@ fn an_approval_names_what_it_changes() {
         renamed,
         Some(("Change Review in your agenda, renamed Other".into(), false))
     );
+    let trip =
+        json!({"kind": "event", "title": "Lisbon", "when": "2027-03-12", "end": "2027-03-15"});
+    let on = says("agenda_add", trip).unwrap().0;
+    assert!(on.starts_with("Add Lisbon on Fri 12 to Mon 15 Mar"), "{on}");
     let noted = json!({"kind": "todo", "title": "Slides", "note": "http://x.example"});
     assert_eq!(
         says("agenda_add", noted),
@@ -541,4 +545,61 @@ fn what_an_untrusted_task_writes_keeps_its_label() {
     assert!(core.task(other).unwrap().labels.untrusted);
     core.agenda.items[0].at_ms = Some(now_ms());
     assert!(!core.agenda_facts(now_ms()).to_string().contains("invoice"));
+}
+
+#[test]
+fn a_date_already_past_goes_back_to_the_agent_before_any_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    let trip = |when: &str, end: &str| json!({"kind": "event", "title": "Trip to Lisbon", "when": when, "end": end});
+    // The right day of the wrong year, for whole days as for an hour.
+    let past = tool(
+        &mut core,
+        task,
+        "a",
+        "agenda_add",
+        trip("2020-03-12", "2020-03-15"),
+    );
+    assert_eq!(past["status"], "invalid", "{past}");
+    assert!(
+        past.to_string().contains("Did you mean another year"),
+        "{past}"
+    );
+    assert!(core.agenda.items.is_empty());
+    let added = tool(
+        &mut core,
+        task,
+        "b",
+        "agenda_add",
+        trip("2099-03-12", "2099-03-15"),
+    );
+    let id = content(&added)["id"].clone();
+    // The last day is part of it, and comes back as it was given.
+    let item = &core.agenda.items[0];
+    let last = local(item.end_ms.unwrap() - 1).format("%Y-%m-%d %H:%M");
+    assert_eq!(last.to_string(), "2099-03-15 23:59");
+    let end = core.agenda_fact(item)["end"].to_string();
+    assert!(end.contains("2099-03-15"), "{end}");
+    let back = tool(
+        &mut core,
+        task,
+        "c",
+        "agenda_change",
+        json!({"id": id, "when": "2020-03-12"}),
+    );
+    assert_eq!(back["status"], "invalid", "{back}");
+    // What is still going on is not past, and a birthday comes back.
+    let now = tool(
+        &mut core,
+        task,
+        "d",
+        "agenda_add",
+        trip("2020-03-12", "2099-03-15"),
+    );
+    assert_eq!(now["status"], "done", "{now}");
+    let birthday =
+        json!({"kind": "event", "title": "Lea", "when": "1998-01-09", "repeat": "yearly"});
+    let birthday = tool(&mut core, task, "e", "agenda_add", birthday);
+    assert_eq!(birthday["status"], "done", "{birthday}");
 }

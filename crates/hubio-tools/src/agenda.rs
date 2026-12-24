@@ -74,7 +74,7 @@ pub struct AddArgs {
     /// The user's local time: "2026-12-24 17:00", or "2026-12-24" for a whole day. Required for an event and a routine. Leave it out for something to do with no date.
     #[serde(default)]
     pub when: Option<String>,
-    /// An event's end, written like `when`.
+    /// An event's end, written like `when`: with a day alone, the last day it takes.
     #[serde(default)]
     pub end: Option<String>,
     /// Exactly one of the values listed ("weekdays" is Monday to Friday). Leave it out for something that happens once.

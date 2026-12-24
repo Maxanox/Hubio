@@ -729,6 +729,9 @@ impl Core {
                 ),
             });
         }
+        if let Some(message) = self.agenda_past(&name, &arguments) {
+            return reply(ToolState::Invalid { message });
+        }
         // La liste de tâches de l'agent ne sort pas de la tâche : ni
         // capability, ni politique, ni action au budget. Elle remplace la
         // précédente, donc rejouer le même appel ne change rien.

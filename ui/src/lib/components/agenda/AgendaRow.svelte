@@ -95,7 +95,7 @@
 			patch.repeat = reading.repeat ?? item.repeat;
 			// Moved: it keeps its length.
 			const length = item.at_ms !== undefined && item.end_ms !== undefined ? item.end_ms - item.at_ms : 0;
-			patch.end_ms = reading.end ? reading.end.getTime() : length && !reading.allDay ? reading.at.getTime() + length : undefined;
+			patch.end_ms = reading.end ? reading.end.getTime() : length && reading.allDay === !!item.all_day ? reading.at.getTime() + length : undefined;
 		}
 		if (await change(patch)) ontoggle?.();
 	}

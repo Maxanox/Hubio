@@ -413,7 +413,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				key: 'planned:' + i.id,
 				kind: 'planned' as const,
 				title: i.title,
-				sub: i.at_ms === undefined ? 'No date' : whenText(new Date(i.at_ms), !!i.all_day, i.end_ms && !i.all_day ? new Date(i.end_ms) : null, now),
+				sub: i.at_ms === undefined ? 'No date' : whenText(new Date(i.at_ms), !!i.all_day, i.end_ms ? new Date(i.end_ms) : null, now),
 				what: 'Show',
 				id: i.id
 			}))
@@ -500,7 +500,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	if (toSite && named) add('On the Web', toSite);
 	if (!toSite && d.engine) add('On the Web', [searchResult(d.engine, d.query)]);
 	// A line with an hour in it may be something to keep: offered last.
-	if (plan && !firm && (reading.asked || !reading.allDay) && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))
+	if (plan && !firm && (reading.asked || !reading.allDay || reading.end) && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))
 		add('Agenda', [{ ...plan, weak: true }]);
 	// A few words that ask nothing may be a thought to keep.
 	else if (!words && !plan && d.query.trim().split(/\s+/).length > 3 && !/\?\s*$/.test(d.query)) add('Docs', [{ ...note(d.query.trim()), weak: true }]);

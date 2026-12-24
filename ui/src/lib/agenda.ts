@@ -27,10 +27,17 @@ export function dayName(d: Date, now: Date): string {
 	);
 }
 
-/** "Tomorrow, 17:00", "Friday", "Today, 14:00 – 16:00". */
+/** "Tomorrow, 17:00", "Friday", "Today, 14:00 – 16:00", "12 – 15 Mar". */
 export function whenText(at: Date, allDay: boolean, end: Date | null, now: Date): string {
 	const day = dayName(at, now);
-	if (allDay) return day;
+	if (allDay) {
+		// Whole days end where the next one starts.
+		const last = end && plusDays(end, -1);
+		if (!last || last <= at) return day;
+		const near = Math.abs(daysTo(at, now)) < 7;
+		const month = at.getMonth() === last.getMonth() && at.getFullYear() === last.getFullYear();
+		return `${month && !near ? at.getDate() : day} – ${dayName(last, now).replace(/^\w{3} (?=\d)/, '')}`;
+	}
 	if (!end) return `${day}, ${hour(at)}`;
 	return `${day}, ${hour(at)} – ${sameDay(at, end) ? '' : `${dayName(end, now)}, `}${hour(end)}`;
 }

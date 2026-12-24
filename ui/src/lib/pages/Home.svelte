@@ -13,6 +13,7 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { core, shell, type Game, type HomeAction, type HomeBlock, type HomeBlockSize, type HomeBriefPoint, type HomeLayout, type HomeSettings, type RecentUse, type Resolution, type Task, type WindowInfo } from '#lib';
+	import { NEEDS_MENU, breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { fitWidths } from '#lib/home-fit.js';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
@@ -230,8 +231,14 @@
 	const todayCount = $derived(due.reduce((sum, s) => sum + s.items.length, 0));
 	/** The next thing with an hour, today. */
 	const next = $derived(due.find((s) => s.id === 'today')?.items.find((i) => !i.all_day && i.at_ms! > now.getTime()));
+	/** Answers owed that no thread of the list shows: Hubio's own questions,
+	 *  or what came after its brief. The bell has them all. */
+	const owed = $derived(session.pending.length + session.waitingQuestions.length);
+	const owedTitle = $derived(owed === 1 ? 'One answer is waiting for you.' : `${owed} answers are waiting for you.`);
 	const title = $derived(
-		waitingTasks.length === 1
+		owed > 0 && waitingTasks.length === 0
+			? owedTitle
+			: waitingTasks.length === 1
 			? 'One thread is waiting for you.'
 			: waitingTasks.length > 1
 				? `${waitingTasks.length} threads are waiting for you.`
@@ -242,7 +249,7 @@
 						: 'All quiet.'
 	);
 	const subtitle = $derived(
-		waitingTasks.length > 0
+		waitingTasks.length + owed > 0
 			? progressing.length > 0
 				? 'Everything else is on track.'
 				: 'Nothing else is running.'
@@ -264,6 +271,14 @@
 	/** What it says waits was answered since: what we know now instead. */
 	const answered = $derived(!!home?.brief?.approvals?.some((id) => !session.pending.some((p) => p.request === id)));
 	const brief = $derived(home?.brief && !answered && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
+	/** Something waits and it doesn't say so, whether it came after or was
+	 *  left out: “everything is on track” would be wrong. */
+	const briefLate = $derived(
+		!!brief &&
+			owed > 0 &&
+			(session.pending.some((p) => !brief.approvals?.includes(p.request)) ||
+				(!brief.points.some(waitingPoint) && !/wait|approv|answer|need/i.test(`${brief.headline} ${brief.subline ?? ''}`)))
+	);
 	const MOMENTS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
 	const briefName = $derived(brief ? `${MOMENTS[brief.moment] ?? 'Your'} brief` : 'Today');
 	/** Le thread dont parle un point, au dernier état connu. */
@@ -339,6 +354,7 @@
 	function review() {
 		const t = waitingTasks[0];
 		if (t) openThreadId = t.id;
+		else breadcrumb.open(NEEDS_MENU);
 	}
 
 	// ---- Sondage (seulement à l'écran) ----
@@ -399,7 +415,11 @@
 				<h2 class="etiquette"><span class="mark"><SparklesIcon class="size-3" color={ink.accent} data-n={n()} /></span> {briefName}</h2>
 				<span class="by-hubio">Written by Hubio</span>
 			</header>
-			<p class="title">{brief.headline}{#if brief.subline}<br /><span class="sub">{brief.subline}</span>{/if}</p>
+			{#if briefLate}
+				<p class="title">{owedTitle}<br /><span class="sub">Everything else is on track.</span></p>
+			{:else}
+				<p class="title">{brief.headline}{#if brief.subline}<br /><span class="sub">{brief.subline}</span>{/if}</p>
+			{/if}
 			{#if brief.points.length > 0}
 				<ul class="points">
 					{#each brief.points as p, i (i)}
@@ -420,7 +440,7 @@
 			{/if}
 			{#if size === 'L'}<DayStrip {now} />{/if}
 			<footer class="foot">
-				{#if briefWaiting}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
+				{#if briefWaiting || briefLate}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
 				<button class="hb-btn quiet" title="Put back the previous brief" onclick={() => reply('undo_brief')}>
 					<Undo2Icon class="size-3.5" color={ink.muted} data-n={n()} /> Undo
 				</button>
@@ -454,7 +474,7 @@
 			{/if}
 			{#if size === 'L'}<DayStrip {now} />{/if}
 			<footer class="foot">
-				{#if waitingTasks.length > 0}
+				{#if waitingTasks.length + owed > 0}
 					<button class="hb-btn primary" onclick={review}>Review</button>
 				{/if}
 				<span class="subtle">

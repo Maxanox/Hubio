@@ -119,6 +119,8 @@ export function readWhen(input: string, now = new Date()): Reading {
 	let m: RegExpExecArray | null;
 	const nextDay = (index: number, atLeast = 0) => plusDays(today, (index - today.getDay() + 7) % 7 || atLeast);
 	let sameDay = false;
+	/** The last of several days. */
+	let lastDay = null as Date | null;
 
 	// ---- How often
 	if ((m = take(word(`(?:every|each|chaque|tous les|toutes les)\\s+(${DAY})s?|on (${DAY})s`)))) {
@@ -158,7 +160,28 @@ export function readWhen(input: string, now = new Date()): Reading {
 		const before = text;
 		// "Monday 28 December": the date says it all.
 		const lead = `(?:(?:on |le |this )?(?:${SHORT_DAY}),? )?(?:on |le )?`;
-		if ((m = take(word(`${lead}(\\d{4})-(\\d{2})-(\\d{2})`)))) day = dated(m[1], Number(m[2]) - 1, Number(m[3]));
+		const ORD = '(?:st|nd|rd|th|er)?';
+		const TO = '\\s*(?:-|–|to(?: the)?|until|till|through|au|à|jusqu\'au)\\s*';
+		const FROM = '(?:from |from the |on |du |le )?(?:the )?';
+		/** Several days: the last one is the next there is, the first before it. */
+		const days = (m1: string, d1: string, m2: string, d2: string, year?: string) => {
+			const last = dated(year, indexIn(MONTHS, m2), Number(d2));
+			if (!last) return;
+			let first = new Date(last.getFullYear(), indexIn(MONTHS, m1), Number(d1));
+			if (first > last) first = new Date(last.getFullYear() - 1, indexIn(MONTHS, m1), Number(d1));
+			if (first.getDate() !== Number(d1) || first >= last) return;
+			day = first;
+			lastDay = last;
+		};
+		if ((m = take(word(`${FROM}(\\d{1,2})${ORD} (${MONTH})\\.?${TO}(\\d{1,2})${ORD}(?: of)? (${MONTH})\\.?(?:,? (\\d{4}))?`)))) days(m[2], m[1], m[4], m[3], m[5]);
+		else if ((m = take(word(`${FROM}(\\d{1,2})${ORD}${TO}(\\d{1,2})${ORD}(?: of)? (${MONTH})\\.?(?:,? (\\d{4}))?`)))) days(m[3], m[1], m[3], m[2], m[4]);
+		else if ((m = take(word(`${FROM}(${MONTH})\\.? (\\d{1,2})${ORD}${TO}(${MONTH})\\.? (\\d{1,2})${ORD}(?:,? (\\d{4}))?`)))) days(m[1], m[2], m[3], m[4], m[5]);
+		else if ((m = take(word(`${FROM}(${MONTH})\\.? (\\d{1,2})${ORD}${TO}(\\d{1,2})${ORD}(?!\\s*(?:[:h/]|am|pm|a\\.m|p\\.m))(?:,? (\\d{4}))?`)))) days(m[1], m[2], m[1], m[3], m[4]);
+		else if ((m = take(word(`(?:from |de |du )(${DAY}) (?:to|until|till|through|à|au) (${DAY})`)))) {
+			const first = nextDay(indexIn(DAYS, m[1]));
+			day = first;
+			lastDay = plusDays(first, (indexIn(DAYS, m[2]) - first.getDay() + 7) % 7 || 7);
+		} else if ((m = take(word(`${lead}(\\d{4})-(\\d{2})-(\\d{2})`)))) day = dated(m[1], Number(m[2]) - 1, Number(m[3]));
 		else if ((m = take(word(`${lead}(?:the )?(\\d{1,2})(?:st|nd|rd|th|er)?(?: of)? (${MONTH})\\.?(?:,? (\\d{4}))?`))))
 			day = dated(m[3], indexIn(MONTHS, m[2]), Number(m[1]));
 		else if ((m = take(word(`${lead}(${MONTH})\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`))))
@@ -258,13 +281,13 @@ export function readWhen(input: string, now = new Date()): Reading {
 	if (start && until && !allDay) {
 		end = at(start, until);
 		if (end <= start) end = at(plusDays(start, 1), until);
-	}
+	} else if (allDay && lastDay) end = plusDays(lastDay, 1);
 
 	const title = text
 		.replace(/\s+/g, ' ')
 		.trim()
 		// What led to a date that is gone.
-		.replace(/(?:\s+(?:on|at|by|le|à|for|pour|de|from|the))+$/iu, '')
+		.replace(/(?:\s+(?:on|at|by|le|à|for|pour|de|du|from|the))+$/iu, '')
 		.replace(/^[\s,;:–-]+|[\s,;:–-]+$/gu, '')
 		.trim();
 	return {

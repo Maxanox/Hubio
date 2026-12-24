@@ -102,3 +102,18 @@ test('a plain line stays as it is', () => {
 	for (const text of ['Buy milk', 'Read chapter 5', 'Morning run', 'Mark sat down', 'Version 2.10', 'Marché 30/14', 'Buy 12 eggs'])
 		assert.deepEqual(read(text), [text], text);
 });
+
+test('several days, the last one included', () => {
+	const cases: [string, ...string[]][] = [
+		['Lisbon March 12 to 15', 'Lisbon', '2027-03-12', '2027-03-16 00:00'],
+		['trip to Lisbon from 12 to 15 March', 'Trip to Lisbon', '2027-03-12', '2027-03-16 00:00'],
+		['Lisbonne du 12 au 15 mars', 'Lisbonne', '2027-03-12', '2027-03-16 00:00'],
+		['holidays 28 December - 3 January', 'Holidays', '2026-12-28', '2027-01-04 00:00'],
+		['ski Dec 20-27', 'Ski', '2026-12-20', '2026-12-28 00:00'],
+		['conference from Monday to Wednesday', 'Conference', '2026-12-28', '2026-12-31 00:00']
+	];
+	for (const [text, ...expected] of cases) {
+		assert.deepEqual(read(text), expected, text);
+		assert.equal(readWhen(text, now).kind, 'event', text);
+	}
+});

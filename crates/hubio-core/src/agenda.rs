@@ -182,6 +182,18 @@ fn read_when(text: &str) -> Result<(u64, bool), String> {
     ))
 }
 
+/// Where an end stops: a whole day is over when the next one starts, as in
+/// the calendars. The agents give and are given the last day itself.
+fn end_of((at, day): (u64, bool)) -> u64 {
+    if !day {
+        return at;
+    }
+    local(at)
+        .date_naive()
+        .checked_add_days(Days::new(1))
+        .map_or(at, |d| instant(d.and_time(NaiveTime::MIN)))
+}
+
 /// "Thursday 24 December, 17:00", for the agents.
 fn write_when(ms: u64, all_day: bool) -> String {
     local(ms)
@@ -204,6 +216,27 @@ fn short_when(ms: u64, all_day: bool) -> String {
     };
     let hour = if all_day { "" } else { ", %H:%M" };
     at.format(&format!("%a %-d %b{year}{hour}")).to_string()
+}
+
+/// From a time (a whole day: `true`) to another: "Thu 24 Dec, 14:00 to
+/// 15:00", "Fri 12 to Mon 15 Mar 2027".
+fn from_to((at, day): (u64, bool), end: Option<(u64, bool)>) -> String {
+    let Some((end, end_day)) = end else {
+        return short_when(at, day);
+    };
+    let (from, to) = (local(at), local(end));
+    if day && end_day && (from.year(), from.month()) == (to.year(), to.month()) {
+        if from.day() == to.day() {
+            return short_when(at, true);
+        }
+        return format!("{} to {}", from.format("%a %-d"), short_when(end, true));
+    }
+    let until = if from.date_naive() == to.date_naive() && !end_day {
+        hour(Some(end))
+    } else {
+        short_when(end, end_day)
+    };
+    format!("{} to {until}", short_when(at, day))
 }
 
 /// Words, and whether they are data (a title, a note).
@@ -316,9 +349,7 @@ impl Item {
         let Some(at) = self.at_ms else { return false };
         let end = self.end_ms.unwrap_or_else(|| {
             if self.all_day {
-                let day = local(at).date_naive();
-                day.checked_add_days(Days::new(1))
-                    .map_or(at, |d| instant(d.and_time(NaiveTime::MIN)))
+                end_of((at, true))
             } else {
                 at + HOUR
             }
@@ -880,7 +911,7 @@ impl Core {
             "kind": i.kind,
             "title": i.title,
             "when": i.at_ms.map(|at| write_when(at, i.all_day)),
-            "end": i.end_ms.map(|end| write_when(end, false)),
+            "end": i.end_ms.map(|end| write_when(end - u64::from(i.all_day), i.all_day)),
             "repeat": i.repeat,
             "note": (!i.note.is_empty()).then_some(&i.note),
             "hub": i.hub,
@@ -990,6 +1021,9 @@ impl Core {
             labels,
         };
         let when = |text: &str| read_when(text).map_err(ToolError::Invalid);
+        if let Some(refusal) = self.agenda_past(name, args) {
+            return Err(ToolError::Invalid(refusal));
+        }
         let (id, undo) = if name == tools::ADD_TOOL {
             let a = AddArgs::parse(args)?;
             let timer = a
@@ -997,12 +1031,6 @@ impl Core {
                 .map(|m| (now + (m * MINUTE as f64) as u64, false));
             let at = a.when.as_deref().map(when).transpose()?.or(timer);
             let end = a.end.as_deref().map(when).transpose()?;
-            if at.is_some_and(|(at, day)| !day && at + MINUTE < now) && a.repeat.is_none() {
-                return Err(ToolError::Invalid(format!(
-                    "this time is past: it is {} now",
-                    LocalTime::at(now).describe()
-                )));
-            }
             let draft = AgendaDraft {
                 kind: a.kind,
                 title: a.title,
@@ -1010,7 +1038,7 @@ impl Core {
                 hub: a.hub,
                 at_ms: at.map(|w| w.0),
                 all_day: at.is_some_and(|w| w.1),
-                end_ms: end.map(|w| w.0),
+                end_ms: end.map(end_of),
                 repeat: a.repeat,
                 prompt: a.prompt,
                 cloud: false,
@@ -1052,7 +1080,7 @@ impl Core {
                 };
                 let end_ms = match a.end.as_deref() {
                     Some(t) if none(t) => None,
-                    Some(t) => Some(when(t)?.0),
+                    Some(t) => Some(end_of(when(t)?)),
                     // The event moves, and keeps its length.
                     None => match (before.at_ms, before.end_ms, at_ms) {
                         (Some(from), Some(end), Some(to)) => Some(to + end.saturating_sub(from)),
@@ -1134,6 +1162,46 @@ impl Core {
         })
     }
 
+    /// Why this call can't be: it puts something that happens once in the
+    /// past. Mostly a model that took the wrong year, so it is told before the
+    /// user is asked anything.
+    pub(crate) fn agenda_past(&self, tool: &str, args: &Value) -> Option<String> {
+        let (when, end) = if tool == hubio_tools::agenda::ADD_TOOL {
+            let a = AddArgs::parse(args).ok()?;
+            if a.repeat.is_some() {
+                return None;
+            }
+            (a.when?, a.end)
+        } else if tool == hubio_tools::agenda::CHANGE_TOOL {
+            let a = ChangeArgs::parse(args).ok()?;
+            let item = self.agenda.item(&a.id)?;
+            let repeats = match a.repeat.as_deref() {
+                Some(r) => r.trim() != "none",
+                None => item.repeat.is_some(),
+            };
+            if repeats {
+                return None;
+            }
+            (a.when?, a.end)
+        } else {
+            return None;
+        };
+        // Over a minute after its hour, or once its last day is.
+        let over = |text: &str| {
+            let (at, day) = read_when(text).ok()?;
+            Some(if day { end_of((at, day)) } else { at + MINUTE })
+        };
+        let now = now_ms();
+        let last = end.as_deref().and_then(over).max(over(&when))?;
+        (last < now).then(|| {
+            format!(
+                "{} is past: it is {} now. Did you mean another year or day?",
+                when.trim(),
+                LocalTime::at(now).describe()
+            )
+        })
+    }
+
     /// What an approval on the agenda is about, in plain words: each text, and
     /// whether it is data (a title). First what fits on one line, then all
     /// that the call does besides. `None`: a routine, whose card shows its
@@ -1150,22 +1218,11 @@ impl Core {
                 return None;
             }
             let mut parts = vec![said("Add "), data(&a.title)];
-            match a.when.as_deref().and_then(|w| read_when(w).ok()) {
-                Some((at, day)) => {
-                    let end = a.end.as_deref().and_then(|w| read_when(w).ok());
-                    let end = end.map_or_else(String::new, |(end, whole_day)| {
-                        let same_day = local(at).date_naive() == local(end).date_naive();
-                        let end = if same_day && !whole_day {
-                            hour(Some(end))
-                        } else {
-                            short_when(end, whole_day)
-                        };
-                        format!(" to {end}")
-                    });
-                    parts.push(said(&format!(" on {}{end}", short_when(at, day))));
-                }
-                None => parts.push(said(" to your agenda")),
-            }
+            let read = |w: &Option<String>| w.as_deref().and_then(|w| read_when(w).ok());
+            parts.push(said(&match read(&a.when) {
+                Some(from) => format!(" on {}", from_to(from, read(&a.end))),
+                None => " to your agenda".into(),
+            }));
             if let Some(minutes) = a.timer_minutes {
                 rest.push(said(&format!(", ringing in {minutes} min")));
             }

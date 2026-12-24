@@ -12,6 +12,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import type { QuotedReply } from './quotes.js';
 import { core, isConnected, type Component, type PendingRequest, type Resolution, type Settings, type Task } from './core.js';
+import type { Question } from './agent-events.js';
 import { applyEvent, newThread, type Thread } from './agent-events.js';
 import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
@@ -209,6 +210,11 @@ class Session {
 	);
 	running = $derived(this.threads.filter(liveList));
 	/** Les tâches qui attendent un accord (et le thread d'une suite qui attend). */
+	waitingQuestions: { q: Question; t: Task }[] = $derived(
+		this.tasks
+			.filter((t) => t.state === 'suspended')
+			.flatMap((t) => (t.questions ?? []).filter((q) => q.choice === undefined).map((q) => ({ q, t })))
+	);
 	waitingTasks = $derived(
 		new Set(
 			this.pending.flatMap((p) => {
