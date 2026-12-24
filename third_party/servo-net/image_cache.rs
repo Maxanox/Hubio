@@ -96,8 +96,21 @@ fn parse_svg_document_in_memory(
         .map_err(|_| "Not a valid SVG document")
 }
 
+/// Hubio (see HUBIO.md): the fragment of the address of an image that layout
+/// paints through (`mask-image`). Only its shape matters: it is made white, to be
+/// tinted with the colour that shows through it.
+const SILHOUETTE: &str = "hubio-silhouette";
+
+/// White where it is painted; the colours are multiplied by their opacity.
+fn into_silhouette(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        *pixel = [pixel[3]; 4];
+    }
+}
+
 fn decode_bytes_sync(
     key: LoadKey,
+    silhouette: bool,
     bytes: &[u8],
     cors: CorsStatus,
     content_type: Option<Mime>,
@@ -118,10 +131,19 @@ fn decode_bytes_sync(
                 DecodedImage::Vector(VectorImageData {
                     svg_tree: Arc::new(svg_tree),
                     cors_status: cors,
+                    silhouette,
                 })
             })
     } else {
-        load_from_memory(bytes, cors).map(DecodedImage::Raster)
+        load_from_memory(bytes, cors)
+            .map(|mut image| {
+                if silhouette {
+                    into_silhouette(Arc::<Vec<u8>>::make_mut(&mut image.bytes));
+                    image.is_opaque = false;
+                }
+                image
+            })
+            .map(DecodedImage::Raster)
     };
 
     DecoderMsg { key, image }
@@ -253,6 +275,8 @@ struct VectorImageData {
     #[conditional_malloc_size_of]
     svg_tree: Arc<usvg::Tree>,
     cors_status: CorsStatus,
+    /// Only its shape matters (see `SILHOUETTE`).
+    silhouette: bool,
 }
 
 impl std::fmt::Debug for VectorImageData {
@@ -1187,7 +1211,10 @@ impl ImageCache for ImageCacheImpl {
             let resvg_result = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 resvg::render(&vector_image.svg_tree, transform, &mut pixmap.as_mut());
 
-                let bytes = pixmap.take();
+                let mut bytes = pixmap.take();
+                if vector_image.silhouette {
+                    into_silhouette(&mut bytes);
+                }
                 let frame = ImageFrame {
                     delay: None,
                     byte_range: 0..bytes.len(),
@@ -1327,7 +1354,7 @@ impl ImageCache for ImageCacheImpl {
                 debug!("Received EOF for {:?}", key);
                 match result {
                     Ok(_) => {
-                        let (bytes, cors_status, content_type) = {
+                        let (silhouette, bytes, cors_status, content_type) = {
                             let mut store = self.store.lock();
                             if let Some(pending_load) = store.pending_loads.get_by_key_mut(&id) {
                                 pending_load.result = Some(Ok(()));
@@ -1336,6 +1363,7 @@ impl ImageCache for ImageCacheImpl {
                                 );
                                 debug!("Async decoding {} ({:?})", pending_load.url, key);
                                 (
+                                    pending_load.url.fragment() == Some(SILHOUETTE),
                                     pending_load.bytes.mark_complete(),
                                     pending_load.cors_status,
                                     pending_load.content_type.clone(),
@@ -1351,6 +1379,7 @@ impl ImageCache for ImageCacheImpl {
                         self.thread_pool.spawn(move || {
                             let msg = decode_bytes_sync(
                                 key,
+                                silhouette,
                                 &bytes,
                                 cors_status,
                                 content_type,

@@ -28,7 +28,9 @@ changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
 
 - `image_cache.rs` (`forget_vector_image`) : des `<svg>` de même source
   partagent un dessin, et le retrait de l'un effaçait celui des autres. Le
-  dessin part maintenant avec le dernier qui s'en sert.
+  dessin part maintenant avec le dernier qui s'en sert. Une image demandée avec
+  l'ancre `#hubio-silhouette` est rendue en blanc, pour les masques
+  (`mask-image`, voir `../servo-layout/HUBIO.md`).
 
 Les tests de la crate (`tests/`) ont été retirés de la copie. À proposer en
 amont à Servo ; à retirer quand une version publiée corrige ce point.

@@ -270,6 +270,10 @@ impl LayoutFactory for LayoutFactoryImpl {
         // Hubio: `text-overflow` is painted here (see HUBIO.md), so styles may
         // name it. Before any sheet of this process is read.
         stylo_static_prefs::set_pref!("layout.css.text-overflow.enabled", true);
+        // So are the masks of a background, and what it shows through a text.
+        stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.background-clip.text.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.webkit-text-fill-color.enabled", true);
         Box::new(LayoutThread::new(config))
     }
 }

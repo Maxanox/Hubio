@@ -1,6 +1,6 @@
 # servo-layout 0.9.0, patched for Hubio
 
-A copy of the published crate `servo-layout` 0.9.0 (crates.io), with three
+A copy of the published crate `servo-layout` 0.9.0 (crates.io), with a few
 changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
 
 - `text-overflow` is painted. Servo's styles know the property but keep it
@@ -35,6 +35,17 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   a transition of `fill` paints one drawing. An `<svg>` without a
   size of its own (a `<use>` of a sprite) is drawn at the size of its box, and
   one that was cloned keeps the proportions of its `viewBox`.
+
+- Backgrounds seen through something (`display_list/through.rs`; the styles
+  are behind a preference too, see `layout_impl.rs`).
+  - Through a mask (`mask-image`), the way many sites draw their icons: the
+    colour of the background was a full square. The shape is painted in this
+    colour (the image cache gives it in white, see `../servo-net/HUBIO.md`).
+    Only the colour of the background is masked, not the rest of the element.
+  - Through the text (`background-clip: text`), the titles in a gradient: the
+    gradient was a block over the text. Each letter is painted in the colour
+    of the gradient at its place; a gradient that is not linear gives one
+    colour to the whole text.
 
 What the first does not do: lines from right to left or vertical, the first side of
 the two-value form, boxes scrolled sideways (the ellipsis scrolls with the

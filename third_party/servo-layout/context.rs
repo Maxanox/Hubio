@@ -271,6 +271,35 @@ impl ImageResolver {
         }
     }
 
+    /// Hubio: the shape of an image, in white, for a mask. It is loaded under an
+    /// address of its own, which the image cache knows (`SILHOUETTE`).
+    pub(crate) fn resolve_silhouette(
+        &self,
+        node: OpaqueNode,
+        image: &Image,
+    ) -> Option<(CachedImage, DeviceSize)> {
+        let image = match image {
+            Image::ImageSet(set) => &set.items.get(set.selected_index)?.image,
+            image => image,
+        };
+        let Image::Url(url) = image else {
+            return None;
+        };
+        let mut url = ServoUrl::from(url.url()?.clone());
+        url.set_fragment(Some("hubio-silhouette"));
+        let image = self
+            .get_cached_image_for_url(
+                node,
+                url,
+                LayoutImageDestination::DisplayListBuilding,
+                InternalRequest::No,
+            )
+            .ok()?;
+        let metadata = image.metadata();
+        let size = Size2D::new(metadata.width, metadata.height).to_f32();
+        Some((image, size))
+    }
+
     pub(crate) fn rasterize_vector_image(
         &self,
         image_id: PendingImageId,

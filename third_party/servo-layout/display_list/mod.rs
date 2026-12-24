@@ -80,6 +80,7 @@ mod paint_timing_handler;
 mod paint_traversal;
 mod painted_region;
 mod stacking_context;
+mod through;
 
 pub(crate) use hit_test::{ClosestFragmentSearch, HitTest};
 pub(crate) use paint_timing_handler::{
@@ -1264,6 +1265,22 @@ impl Fragment {
         let glyph_fill_color =
             parent_style.resolve_color(parent_style.get__webkit_text_fill_color());
 
+        // Hubio: the background seen through the text is under its colour.
+        if let Some(ink) = &state.text_ink {
+            let ascent = fragment.font_metrics.ascent.to_f32_px();
+            let middle = LayoutVector2D::new(ascent * 0.25, ascent * -0.35);
+            for (run, color) in ink.runs(&builder.glyph_buffer, middle) {
+                builder.webrender_display_list_builder.push_text(
+                    &common,
+                    glyph_bounds,
+                    &builder.glyph_buffer[run],
+                    fragment.font_key,
+                    color,
+                    None,
+                );
+            }
+        }
+
         builder.webrender_display_list_builder.push_text(
             &common,
             glyph_bounds,
@@ -1854,6 +1871,13 @@ impl<'a> BuilderForBoxFragment<'a> {
             // “The background color is clipped according to the background-clip
             //  value associated with the bottom-most background image layer.”
             let layer_index = b.background_image.0.len() - 1;
+            // Hubio (see `through`).
+            if (!painter.has_override() && through::is_through_text(painter.style, layer_index)) ||
+                self.paint_color_through_masks(builder, state, painter, background_color)
+            {
+                self.build_background_image(builder, state, painter);
+                return;
+            }
             let bounds = painter.painting_area(self, builder, layer_index);
             let common = painter.common_properties(self, builder, state, layer_index, bounds);
             builder
@@ -1997,6 +2021,9 @@ impl<'a> BuilderForBoxFragment<'a> {
         let node = self.fragment.base.tag.map(|tag| tag.node);
         // Reverse because the property is top layer first, we want to paint bottom layer first.
         for (index, image) in b.background_image.0.iter().enumerate().rev() {
+            if !painter.has_override() && through::is_through_text(style, index) {
+                continue;
+            }
             let Ok(resolved_image) = builder.image_resolver.resolve_image(node, image) else {
                 continue;
             };

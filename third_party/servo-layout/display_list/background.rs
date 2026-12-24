@@ -48,6 +48,11 @@ pub(super) struct BackgroundPainter<'a> {
 }
 
 impl<'a> BackgroundPainter<'a> {
+    /// Hubio: whether it paints elsewhere than in the box of the element.
+    pub(super) fn has_override(&self) -> bool {
+        self.positioning_area_override.is_some() || self.painting_area_override.is_some()
+    }
+
     /// Get the painting area for this background, which is the actual rectangle in the
     /// current coordinate system that the background will be painted.
     pub(super) fn painting_area(
@@ -104,10 +109,11 @@ impl<'a> BackgroundPainter<'a> {
             Clip::PaddingBox => {
                 fragment_builder.padding_edge_clip(builder, state, force_clip_creation)
             },
-            Clip::BorderBox => {
+            // Hubio: what is seen through the text is not painted here (`through`).
+            Clip::BorderBox | Clip::Text => {
                 fragment_builder.border_edge_clip(builder, state, force_clip_creation)
             },
-            Clip::BorderArea | Clip::Text => unreachable!("Should be disabled behind a pref"),
+            Clip::BorderArea => unreachable!("Should be disabled behind a pref"),
         }
     }
 
@@ -178,7 +184,45 @@ pub(super) fn layout_layer(
     let positioning_area = painter.positioning_area(fragment_builder, builder, layer_index);
     let common =
         painter.common_properties(fragment_builder, builder, state, layer_index, painting_area);
+    let b = painter.style.get_background();
+    let tiles = Tiles {
+        size: get_cyclic(&b.background_size.0, layer_index),
+        repeat: get_cyclic(&b.background_repeat.0, layer_index),
+        x: get_cyclic(&b.background_position_x.0, layer_index),
+        y: get_cyclic(&b.background_position_y.0, layer_index),
+    };
+    let tiled = layout_tiles(painting_area, positioning_area, tiles, natural_sizes)?;
+    Some(BackgroundLayer {
+        common,
+        bounds: tiled.bounds,
+        tile_size: tiled.size,
+        tile_spacing: tiled.spacing,
+        repeat: tiled.repeat,
+        blend_mode: *get_cyclic(&b.background_blend_mode.0, layer_index),
+    })
+}
 
+/// How an image is repeated. Hubio: apart from the background, masks are too.
+pub(super) struct Tiles<'a> {
+    pub size: &'a Size,
+    pub repeat: &'a RepeatXY,
+    pub x: &'a LengthPercentage,
+    pub y: &'a LengthPercentage,
+}
+
+pub(super) struct Tiled {
+    pub bounds: units::LayoutRect,
+    pub size: units::LayoutSize,
+    pub spacing: units::LayoutSize,
+    pub repeat: bool,
+}
+
+pub(super) fn layout_tiles(
+    painting_area: units::LayoutRect,
+    positioning_area: units::LayoutRect,
+    tiles: Tiles<'_>,
+    natural_sizes: NaturalSizes,
+) -> Option<Tiled> {
     // https://drafts.csswg.org/css-backgrounds/#background-size
     enum ContainOrCover {
         Contain,
@@ -204,8 +248,7 @@ pub(super) fn layout_layer(
         tile_size
     };
 
-    let b = painter.style.get_background();
-    let mut tile_size = match get_cyclic(&b.background_size.0, layer_index) {
+    let mut tile_size = match tiles.size {
         Size::Contain => size_contain_or_cover(ContainOrCover::Contain),
         Size::Cover => size_contain_or_cover(ContainOrCover::Cover),
         Size::ExplicitSize { width, height } => {
@@ -257,11 +300,11 @@ pub(super) fn layout_layer(
         return None;
     }
 
-    let RepeatXY(repeat_x, repeat_y) = *get_cyclic(&b.background_repeat.0, layer_index);
+    let RepeatXY(repeat_x, repeat_y) = *tiles.repeat;
     let result_x = layout_1d(
         &mut tile_size.width,
         repeat_x,
-        get_cyclic(&b.background_position_x.0, layer_index),
+        tiles.x,
         painting_area.min.x - positioning_area.min.x,
         painting_area.size().width,
         positioning_area.size().width,
@@ -269,7 +312,7 @@ pub(super) fn layout_layer(
     let result_y = layout_1d(
         &mut tile_size.height,
         repeat_y,
-        get_cyclic(&b.background_position_y.0, layer_index),
+        tiles.y,
         painting_area.min.y - positioning_area.min.y,
         painting_area.size().height,
         positioning_area.size().height,
@@ -280,14 +323,11 @@ pub(super) fn layout_layer(
     );
     let tile_spacing = units::LayoutSize::new(result_x.tile_spacing, result_y.tile_spacing);
 
-    let blend_mode = *get_cyclic(&b.background_blend_mode.0, layer_index);
-    Some(BackgroundLayer {
-        common,
+    Some(Tiled {
         bounds,
-        tile_size,
-        tile_spacing,
+        size: tile_size,
+        spacing: tile_spacing,
         repeat: result_x.repeat || result_y.repeat,
-        blend_mode,
     })
 }
 

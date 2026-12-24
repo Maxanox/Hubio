@@ -9,6 +9,8 @@ use app_units::Au;
 use servo_base::id::ScrollTreeNodeId;
 use style::values::computed::TextDecorationLine;
 
+use crate::display_list::conversions::ToWebRender as _;
+use crate::display_list::through::TextInk;
 use crate::display_list::{
     ClipId, ContainerTimingRootChain, ContainerTimingRoots, FragmentTextDecoration,
     StackingContext, StackingContextFragments, resolve_underline_offset,
@@ -576,6 +578,8 @@ pub(crate) struct TraversalState {
     pub clip_id: ClipId,
     pub origin: PhysicalPoint<Au>,
     pub text_decorations: Rc<Vec<FragmentTextDecoration>>,
+    /// Hubio: the background seen through the text (`background-clip: text`).
+    pub text_ink: Option<Rc<TextInk>>,
     /// The product of the used opacity of the fragments visited.
     pub accumulated_opacity: f32,
     /// <https://www.w3.org/TR/paint-timing/#sec-modifications-dom>:
@@ -596,6 +600,7 @@ impl Default for TraversalState {
             clip_id: Default::default(),
             origin: Default::default(),
             text_decorations: Default::default(),
+            text_ink: None,
             accumulated_opacity: 1.0,
             containing_element_tag: Default::default(),
             container_timing_roots: Default::default(),
@@ -646,6 +651,14 @@ impl TraversalState {
                 .unwrap_or(self.spatial_id),
             clip_id: box_fragment.generated_clip_id().unwrap_or(self.clip_id),
             text_decorations,
+            text_ink: TextInk::of(
+                style,
+                box_fragment
+                    .border_rect()
+                    .translate(self.origin.to_vector())
+                    .to_webrender(),
+            )
+            .or_else(|| self.text_ink.clone()),
             accumulated_opacity: self.accumulated_opacity * style.slow_clone_opacity(),
             container_timing_roots: self.container_timing_roots_including(box_fragment),
             // From <https://www.w3.org/TR/paint-timing/#sec-modifications-dom>:
@@ -679,6 +692,7 @@ impl TraversalState {
     pub(crate) fn without_text_decorations(&self) -> Self {
         Self {
             text_decorations: Default::default(),
+            text_ink: self.text_ink.clone(),
             container_timing_roots: self.container_timing_roots.clone(),
             ..*self
         }
@@ -693,6 +707,7 @@ impl TraversalState {
             spatial_id: self.spatial_id,
             clip_id: self.clip_id,
             text_decorations: self.text_decorations.clone(),
+            text_ink: self.text_ink.clone(),
             accumulated_opacity: self.accumulated_opacity *
                 positioning_fragment.style.borrow().slow_clone_opacity(),
             containing_element_tag: self.containing_element_tag,
@@ -706,6 +721,7 @@ impl TraversalState {
             spatial_id: stacking_context.scroll_tree_node_id,
             clip_id: stacking_context.clip_id,
             text_decorations: stacking_context.text_decorations.clone(),
+            text_ink: self.text_ink.clone(),
             accumulated_opacity: self.accumulated_opacity *
                 stacking_context
                     .fragment()
