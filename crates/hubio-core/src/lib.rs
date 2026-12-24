@@ -46,6 +46,7 @@ pub mod identity;
 pub mod index;
 pub mod journal;
 pub mod labels;
+mod map;
 pub mod memory;
 pub mod models;
 pub mod os_tools;

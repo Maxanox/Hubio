@@ -90,7 +90,7 @@ des hubs et l'onglet demandé : seul ce qui change vraiment roule.
 `components/bar/GoAnywhere.svelte`. Le logo de Hubio ouvre, en grandissant
 depuis lui : les lieux en tuiles, **Running** (apps ouvertes, avec ce que
 Pulse en dit : « 18:42 left », « playing » ; threads au travail), **Recent**
-(ce que le cœur garde de ce qu'on ouvre, `recent_uses`), puis Settings et
+(ce que le cœur garde de ce qu'on ouvre, `recent_uses`), puis Map, Settings et
 Calm. Taper filtre lieux, hubs, onglets du hub, apps et outils ; Tab (ou la
 dernière ligne) passe ce qu'on a tapé à la recherche de Hubio.
 

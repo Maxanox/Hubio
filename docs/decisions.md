@@ -846,6 +846,12 @@ avant le prototype ».
     le modèle du nuage. Il travaille lui-même, sans lancer de thread. Le
     service n'écoute que cette machine ; l'ouvrir à Internet (claude.ai) sera
     une décision à part. Voir [connected-agents.md](connected-agents.md).
+70. **Ce que Hubio connaît se voit, sur une carte.** Maxence (2026-12-24)
+    voulait pouvoir regarder le catalogue de l'OS. La page Map le dessine en
+    îles : une par hub, dossier ou genre, un point par chose, plus clair s'il
+    est récent. Préférée à un graphe de liens, où la place ne veut rien dire
+    et change sans cesse ; les liens ne se montrent que pour ce qu'on
+    regarde. Voir [map.md](map.md).
 
 ## Choix faits en posant le squelette
 

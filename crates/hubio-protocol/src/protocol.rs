@@ -771,6 +771,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<usize>,
     },
+    /// Everything the catalogue knows, sorted into places (hubs, kinds,
+    /// folders), for the map of the OS (`map.rs`).
+    OsMap,
     /// La ligne de temps de l'OS : le journal d'audit et ce que
     /// l'utilisateur a ouvert, par le texte, la date, le genre, l'acteur,
     /// le thread ou le hub ; les plus récents d'abord.
@@ -1254,6 +1257,7 @@ impl Request {
             Request::Search { .. } => "search",
             Request::OsSearch { .. } => "os_search",
             Request::OsRelated { .. } => "os_related",
+            Request::OsMap => "os_map",
             Request::OsTimeline { .. } => "os_timeline",
             Request::TestCloud => "test_cloud",
             Request::Updates(_) => "updates",
@@ -1375,6 +1379,7 @@ impl Request {
             | Request::Search { .. }
             | Request::OsSearch { .. }
             | Request::OsRelated { .. }
+            | Request::OsMap
             | Request::OsTimeline { .. }
             | Request::TestCloud
             | Request::Updates(_)
