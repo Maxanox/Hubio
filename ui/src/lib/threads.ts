@@ -6,6 +6,10 @@
 
 import type { Task } from './core.js';
 
+/** Failed because the user denied sending it to the cloud model (the words
+ *  of the core, `models.rs`). */
+export const keptOffCloud = (error?: string | null) => !!error?.includes('chose to keep this private task off the cloud');
+
 /** Une suite de thread (un message écrit dedans), pas un thread à part. */
 export const isFollowUp = (t: Task) => t.follows !== undefined;
 

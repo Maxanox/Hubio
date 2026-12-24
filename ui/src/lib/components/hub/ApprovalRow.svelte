@@ -37,6 +37,10 @@
 	);
 	// « Always » : une exception pour cet agent et cette action exacte.
 	const always = $derived(canAlways(request));
+	/** A thread started in a hub works with what that hub allows: say which. */
+	const startsIn = $derived(
+		request.tool === 'task_delegate' && typeof request.arguments?.hub === 'string' ? session.hubName(request.arguments.hub) : ''
+	);
 	// A message to another hub: the exact words, and between which hubs.
 	const message = $derived(
 		request.tool === 'hub_message' && typeof request.arguments?.message === 'string'
@@ -66,7 +70,7 @@
 	<span class="text">
 		<span class="what" title={request.reason}>{what}</span>
 		<span class="who">
-			{agentName(request.component) ?? request.component}
+			{agentName(request.component) ?? request.component}{startsIn ? ` · a thread in ${startsIn}` : ''}
 			{#if request.labels?.untrusted}
 				<span class="risk">· read untrusted content</span>
 			{/if}

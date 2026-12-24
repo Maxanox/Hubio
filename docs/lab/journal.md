@@ -143,7 +143,7 @@ dans un petit champ qui montrait ses signes Markdown.
 
 On tape au clavier sans rien perdre, on tire la poignée d'une case pour
 recopier ou continuer une suite, et un double-clic la remplit jusqu'en bas.
-`=` propose les fonctions avec leurs arguments. Une feuille de 20 000 lignes
+`=` propose les fonctions avec leurs arguments. Une feuille de 3 000 lignes et 31 colonnes
 s'ouvre : seules les lignes à l'écran sont dessinées. Les volets figés, le
 CSV et le thème sombre suivent, et annuler remet chaque valeur telle qu'elle
 était (« 02139 » reste un texte, une date reste une date).

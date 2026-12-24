@@ -5,6 +5,7 @@
 	// Les formules ($…$, $$…$$, \(…\), \[…\]) rendues par KaTeX, en
 	// HTML et CSS seulement (pas de MathML).
 	import KatexMath from 'svelte-streamdown/math';
+	import { linkedFiles } from '#lib/file-links.js';
 	import { OBJECT_START, NAMES, leadingObject } from '#lib/objects.js';
 	import { splitViews, parseView, plainText } from '#lib/view.js';
 	import ObjectChip from './ObjectChip.svelte';
@@ -79,7 +80,7 @@
 		`^([ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)?)(?=<(?:${NAMES.join('|')})\\b)`,
 		'gm'
 	);
-	const readable = (md: string) => md.replace(FRONT, '$1\u200B');
+	const readable = (md: string) => linkedFiles(md).replace(FRONT, '$1\u200B');
 
 	// Les objets de l'OS qu'un agent peut citer dans sa réponse : la liste
 	// fermée de #lib/objects.ts, rendue en pastilles. Tout autre nom de
@@ -115,7 +116,7 @@
 				<p>{plainText(m.source)}</p>
 			{/if}
 		{:else}
-			<Streamdown content={readable(m.text)} baseTheme="shadcn" static={!streaming} extensions={[objects]} components={{ math: KatexMath }} katexConfig={{ throwOnError: false }}>
+			<Streamdown blockedLink="label" content={readable(m.text)} baseTheme="shadcn" static={!streaming} extensions={[objects]} components={{ math: KatexMath }} katexConfig={{ throwOnError: false }}>
 				<!-- Dans une phrase : notre extension. -->
 				{#snippet children({ token })}
 					{#if token.type === 'hubio-object'}

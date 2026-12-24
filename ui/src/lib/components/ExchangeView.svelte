@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+	import { keptOffCloud } from '#lib/threads.js';
 	import ModelSetup from './ModelSetup.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -168,7 +169,7 @@
 			<Activity label={ex.activity ?? `${agent} is working`} since={ex.since} />
 		{:else if ex.task.state === 'cancelled'}
 			<p class="note">Stopped.</p>
-		{:else if ex.task.state === 'failed' && ex.error?.includes('chose to keep this private task off the cloud')}
+		{:else if ex.task.state === 'failed' && keptOffCloud(ex.error)}
 			<!-- What the user asked for: nothing went wrong. -->
 			<p class="note">Kept off the cloud, as you asked. There is no local model to answer instead.
 				{#if onretry && retryable}

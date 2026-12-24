@@ -3,6 +3,7 @@
 // waits for, or how it ended), its age, and a dot when there is something
 // new since the user last opened it. Threads are grouped by state.
 
+import { keptOffCloud } from './threads.js';
 import { proposal } from './hubs.js';
 import type { PendingRequest, Task } from './core.js';
 import { enFile } from './session.svelte.js';
@@ -50,6 +51,8 @@ export function statusLine(t: Task, kind: ThreadKind, pending: PendingRequest[])
 		case 'done':
 			return t.outcome || 'Done';
 		case 'stopped':
+			// What the user asked for: nothing went wrong.
+			if (keptOffCloud(t.outcome)) return 'Kept off the cloud, as you asked';
 			return t.state === 'failed' ? t.outcome || 'Failed' : 'Stopped';
 	}
 }
