@@ -1991,6 +1991,8 @@ document.addEventListener("mouseup", () => {
 });
 ui.zone.addEventListener("dblclick", (e) => {
   const td = e.target.closest("td.cell");
+  // Twice on the handle fills, and the handle has moved by now: not an edit.
+  if (Date.now() - handlePressed < 600) return;
   if (!td || e.target === handle || state.edition) return;
   choose(Number(td.dataset.r), Number(td.dataset.c));
   startEdit();

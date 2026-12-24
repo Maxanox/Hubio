@@ -93,6 +93,7 @@ fn hello() -> ChatRequest {
         tools: vec![],
         max_output_tokens: 8,
         timeout_ms: 10_000,
+        pictures: vec![],
     }
 }
 

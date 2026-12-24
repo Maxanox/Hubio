@@ -27,8 +27,10 @@ use std::time::Instant;
 
 use hubio_manifest::{Capability, ComponentId};
 use hubio_protocol::model::{
-    ChatReply, ChatRequest, Location, ModelError, ModelRequest, ModelState, ModeldClient, ToolDef,
+    ChatReply, ChatRequest, Location, Message, ModelError, ModelRequest, ModelState, ModeldClient,
+    PICTURE_TOKENS, Part, Picture, ToolDef,
 };
+use hubio_tools::HomePath;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -57,6 +59,9 @@ pub struct Models {
     in_flight: HashSet<(TaskId, String)>,
     /// The replies being written.
     pub(crate) live: Arc<LiveReplies>,
+    /// The pictures (`~/…`) the tools opened, by thread: the only ones its
+    /// model is shown, whatever the messages say.
+    pictures: HashMap<TaskId, HashSet<String>>,
 }
 
 struct ModelOp {
@@ -73,6 +78,61 @@ pub struct ModelTicket {
     socket: PathBuf,
     request: ChatRequest,
     live: Arc<LiveReplies>,
+    /// The pictures to show with it: the result they come with, their path.
+    pictures: Vec<(String, HomePath)>,
+    home: Option<cap_std::fs::Dir>,
+}
+
+/// The last pictures opened are shown, not all of a long conversation.
+const MAX_PICTURES: usize = 4;
+
+/// The pictures the results of these messages speak of, the latest first,
+/// among those this thread really opened.
+fn pictures_in(messages: &[Message], opened: &HashSet<String>) -> Vec<(String, HomePath)> {
+    let results = messages.iter().rev().flat_map(|m| m.parts.iter().rev());
+    results
+        .filter_map(|p| match p {
+            Part::ToolResult {
+                id,
+                content,
+                is_error: false,
+            } => {
+                let path = picture_of(content)?;
+                Some((id.clone(), HomePath::parse(opened.get(&path)?).ok()?))
+            }
+            _ => None,
+        })
+        .take(MAX_PICTURES)
+        .collect()
+}
+
+/// The picture a result of `fs_read` or `os_open` speaks of.
+fn picture_of(content: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(content).ok()?;
+    Some(v.get("picture")?.as_str()?.to_owned())
+}
+
+/// A picture of the user, small enough for a model, in base64.
+fn read_picture(home: &cap_std::fs::Dir, path: &HomePath) -> anyhow::Result<String> {
+    use base64::Engine as _;
+    use cap_std::fs::OpenOptionsExt as _;
+    use rustix::fs::OFlags;
+    use std::io::Read as _;
+    hubio_tools::refuse_links(home, path, false)?;
+    let mut opts = cap_std::fs::OpenOptions::new();
+    opts.read(true)
+        .custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32);
+    let file = home.open_with(path.relative(), &opts)?;
+    let meta = file.metadata()?;
+    anyhow::ensure!(
+        meta.is_file() && meta.len() <= hubio_documents::MAX_BYTES,
+        "not a picture that can be shown"
+    );
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(hubio_documents::MAX_BYTES)
+        .read_to_end(&mut bytes)?;
+    let jpeg = hubio_documents::picture(bytes)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(jpeg))
 }
 
 impl ModelTicket {
@@ -81,9 +141,21 @@ impl ModelTicket {
     /// each time there is more to show (at most every [`LIVE_EVERY`]).
     pub fn run(&self, changed: &dyn Fn()) -> Result<ChatReply, ModelError> {
         self.live.start(self.task);
+        let mut request = self.request.clone();
+        for (result, path) in &self.pictures {
+            let Some(home) = &self.home else { break };
+            match read_picture(home, path) {
+                Ok(jpeg) => request.pictures.push(Picture {
+                    result: result.clone(),
+                    jpeg,
+                }),
+                // The model must not make up what it didn't see.
+                Err(e) => not_shown(&mut request.messages, result, &e.to_string()),
+            }
+        }
         let mut waiting = String::new();
         let mut told: Option<Instant> = None;
-        ModeldClient::chat_streaming(&self.socket, &self.request, &mut |piece| {
+        ModeldClient::chat_streaming(&self.socket, &request, &mut |piece| {
             waiting.push_str(piece);
             if told.is_none_or(|t| t.elapsed() >= LIVE_EVERY) {
                 self.live.add(self.task, &std::mem::take(&mut waiting));
@@ -91,6 +163,19 @@ impl ModelTicket {
                 changed();
             }
         })
+    }
+}
+
+/// Says with the result that its picture could not be shown.
+fn not_shown(messages: &mut [Message], result: &str, why: &str) {
+    for part in messages.iter_mut().flat_map(|m| m.parts.iter_mut()) {
+        if let Part::ToolResult { id, content, .. } = part
+            && id == result
+        {
+            content.push_str(&format!(
+                "\n(This picture could not be shown to you: {why}. You have not seen it: say so.)"
+            ));
+        }
     }
 }
 
@@ -568,13 +653,16 @@ impl Core {
                 (0, Location::Local) => DEFAULT_TIMEOUT_MS,
                 (chosen, _) => chosen,
             },
+            pictures: Vec::new(),
         };
+        let pictures = self.pictures_for(task, &request);
 
         // Réserver avant d'appeler.
         let reservation = Budget {
             turns: 1,
             tokens: request
                 .estimated_input()
+                .saturating_add(PICTURE_TOKENS * pictures.len() as u64)
                 .saturating_add(max_output_tokens.into()),
             ..Budget::default()
         };
@@ -602,6 +690,10 @@ impl Core {
             .socket
             .clone()
             .ok_or_else(|| anyhow::anyhow!("the core has no hubio-modeld"))?;
+        let pictures = self.pictures_for(task, &request);
+        let home = (!pictures.is_empty())
+            .then(|| self.user_home().ok())
+            .flatten();
         self.models.in_flight.insert((task, op.clone()));
         Ok(Step::RunModel(ModelTicket {
             live: Arc::clone(&self.models.live),
@@ -609,7 +701,26 @@ impl Core {
             op,
             socket,
             request,
+            pictures,
+            home,
         }))
+    }
+
+    /// A tool opened a picture for this task: its thread may look at it.
+    pub(crate) fn note_picture(&mut self, task: TaskId, content: &str) {
+        if let Some(path) = picture_of(content)
+            && let Ok(root) = self.thread_root(task)
+        {
+            self.models.pictures.entry(root).or_default().insert(path);
+        }
+    }
+
+    fn pictures_for(&self, task: TaskId, request: &ChatRequest) -> Vec<(String, HomePath)> {
+        self.thread_root(task)
+            .ok()
+            .and_then(|root| self.models.pictures.get(&root))
+            .map(|opened| pictures_in(&request.messages, opened))
+            .unwrap_or_default()
     }
 
     /// La source de Settings › Safety › Model sources qui garde cette
@@ -857,5 +968,67 @@ mod cloud_spend_tests {
         core.limits.cloud_cents_per_day = 0;
         core.add_cloud_spend(now_ms(), u64::MAX);
         assert!(!core.cloud_over_cap());
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use hubio_protocol::model::Role;
+
+    fn result(id: &str, content: Value) -> Message {
+        Message {
+            role: Role::Tool,
+            parts: vec![Part::ToolResult {
+                id: id.into(),
+                content: content.to_string(),
+                is_error: false,
+            }],
+        }
+    }
+
+    #[test]
+    fn only_the_pictures_the_thread_opened_are_shown() {
+        let opened: HashSet<String> = (0..9)
+            .map(|n| format!("~/Pictures/{n}.png"))
+            .chain(["~/../etc/x.png".to_owned()])
+            .collect();
+        // Written by the agent, never opened.
+        let forged = result("f", json!({"picture": "~/Private/id.png"}));
+        let outside = result("o", json!({"picture": "~/../etc/x.png"}));
+        let text = result(
+            "t",
+            json!({"content": "a \"picture\": \"~/Pictures/1.png\""}),
+        );
+        let mut messages = vec![forged, outside, text];
+        assert!(pictures_in(&messages, &opened).is_empty());
+        messages.extend((0..9).map(|n| {
+            result(
+                &n.to_string(),
+                json!({"picture": format!("~/Pictures/{n}.png")}),
+            )
+        }));
+        let shown: Vec<String> = pictures_in(&messages, &opened)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(shown, ["8", "7", "6", "5"]);
+    }
+
+    #[test]
+    fn a_picture_that_is_gone_is_said_not_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("notes.png"), "not a picture").unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", dir.path().join("link.png")).unwrap();
+        let home =
+            cap_std::fs::Dir::open_ambient_dir(dir.path(), cap_std::ambient_authority()).unwrap();
+        for name in ["~/gone.png", "~/notes.png", "~/link.png"] {
+            let path = HomePath::parse(name).unwrap();
+            assert!(read_picture(&home, &path).is_err(), "{name}");
+        }
+        let mut messages = vec![result("a", json!({})), result("b", json!({}))];
+        not_shown(&mut messages, "b", "gone");
+        let said = |m: &Message| matches!(&m.parts[0], Part::ToolResult { content, .. } if content.contains("not seen it"));
+        assert!(!said(&messages[0]) && said(&messages[1]));
     }
 }

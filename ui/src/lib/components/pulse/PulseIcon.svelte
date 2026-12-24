@@ -17,6 +17,7 @@
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import BellIcon from '@lucide/svelte/icons/bell';
+	import CameraIcon from '@lucide/svelte/icons/camera';
 	import { ink } from '#lib/palette.svelte.js';
 
 	const icons = {
@@ -35,6 +36,7 @@
 		working: BotIcon,
 		calendar: CalendarIcon,
 		bell: BellIcon,
+		image: CameraIcon,
 		doc: NotebookPenIcon
 	} as Record<string, typeof SparklesIcon>;
 

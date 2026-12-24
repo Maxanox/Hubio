@@ -10,6 +10,7 @@ import { breadcrumb, MACHINE_MENU } from '#lib/breadcrumb.svelte.js';
 import { machine } from '#lib/machine.svelte.js';
 import { reduceMotion } from '#lib/motion.js';
 import { pulse } from '#lib/pulse.svelte.js';
+import { shell } from '#lib/shell.js';
 import { session } from '#lib/session.svelte.js';
 
 export async function change(prefs: Partial<InterfacePreferences>) {
@@ -48,6 +49,11 @@ export async function runCommand(id: string): Promise<void> {
 			session.closeModal();
 			machine.showNetworks = name === 'wifi';
 			return void (await breadcrumb.open(MACHINE_MENU));
+		case 'capture':
+			session.closeModal();
+			// Once Hubio is out of the picture.
+			await new Promise((done) => setTimeout(done, 350));
+			return void shell.capture().catch(() => {});
 		case 'calm':
 		case 'uncalm':
 			session.closeModal();

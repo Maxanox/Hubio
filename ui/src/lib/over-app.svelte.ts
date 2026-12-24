@@ -36,10 +36,10 @@ export class OverApp {
 
 	/** Where the question of a page is; null: answered, the page has the
 	 *  keyboard again, or what was open under the question. */
-	static ask(at: Rect | null, dim = 0) {
+	static ask(at: Rect | null, dim = 0, radius = 12) {
 		if (at) {
 			OverApp.#asking = true;
-			shell.popup(at, { dim }).catch(() => {});
+			shell.popup(at, { dim, radius }).catch(() => {});
 		} else if (OverApp.#asking) {
 			OverApp.#asking = false;
 			if (OverApp.#shown) OverApp.#shown.#watch();

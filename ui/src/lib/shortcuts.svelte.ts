@@ -22,6 +22,7 @@ export type ShortcutAction =
 	| 'add_tab'
 	| 'clipboard'
 	| 'beside'
+	| 'capture'
 	| 'find_in_page'
 	| 'reading_mode'
 	| 'reload_page'
@@ -64,6 +65,7 @@ const DEFAULTS: Record<ShortcutAction, string[]> = {
 	add_tab: ['Ctrl+Shift+A', 'Super+A', 'Ctrl+Alt+A'],
 	clipboard: ['Ctrl+Shift+V', 'Super+V', 'Ctrl+Alt+V'],
 	beside: ['Ctrl+Shift+D', 'Super+D', 'Ctrl+Alt+D'],
+	capture: ['Print', 'Ctrl+Shift+S', 'Super+Shift+S'],
 	find_in_page: ['Ctrl+F', 'F3'],
 	reading_mode: ['F9', 'Ctrl+Alt+R'],
 	reload_page: ['Ctrl+R', 'F5'],
@@ -107,7 +109,8 @@ const NAMES: Record<string, string> = {
 	Backslash: '\\',
 	Minus: '-',
 	Equal: '=',
-	Backquote: '`'
+	Backquote: '`',
+	Print: 'Print'
 };
 const BY_CHARACTER: Record<string, string> = Object.fromEntries(
 	Object.entries(NAMES)
@@ -137,6 +140,7 @@ function keyName(e: KeyboardEvent): string | null {
 	if (k === ' ') return 'Space';
 	if (k === 'ArrowLeft' || k === 'ArrowRight') return k.slice(5);
 	if (k.length === 1 && BY_CHARACTER[k]) return BY_CHARACTER[k];
+	if (k === 'PrintScreen') return 'Print';
 	if (k === 'Tab' || k === 'Escape' || k === 'Enter') return k;
 	if (/^F([1-9]|1[0-2])$/.test(k)) return k;
 	// Avec AltGr (Ctrl+Alt sur un clavier français) ou un chiffre AZERTY :

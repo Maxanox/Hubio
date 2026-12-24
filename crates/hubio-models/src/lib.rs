@@ -516,6 +516,7 @@ impl Router {
             tools: vec![],
             max_output_tokens: 8,
             timeout_ms: 20_000,
+            pictures: vec![],
         };
         // Le fournisseur dans le nuage lui-même, jamais le repli local : un
         // test qui réussit doit dire que le nuage répond.
@@ -594,6 +595,7 @@ mod tests {
             tools: vec![],
             max_output_tokens: 8,
             timeout_ms: 1000,
+            pictures: vec![],
         };
         let error = rt.block_on(router.chat(&request)).unwrap_err();
         assert!(error.detail.contains("no cloud model"), "{}", error.detail);

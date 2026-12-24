@@ -133,7 +133,7 @@ impl Claude {
         for m in &request.messages {
             let (role, blocks) = match m.role {
                 Role::System => continue,
-                Role::User | Role::Tool => ("user", user_blocks(m)),
+                Role::User | Role::Tool => ("user", user_blocks(m, request)),
                 Role::Assistant => ("assistant", assistant_blocks(m, self.tuning.is_some())),
             };
             if blocks.is_empty() {
@@ -330,7 +330,7 @@ fn call_id(id: &str) -> String {
     }
 }
 
-fn user_blocks(m: &Message) -> Vec<Value> {
+fn user_blocks(m: &Message, request: &ChatRequest) -> Vec<Value> {
     m.parts
         .iter()
         .filter_map(|p| match p {
@@ -341,13 +341,34 @@ fn user_blocks(m: &Message) -> Vec<Value> {
                 id,
                 content,
                 is_error,
-            } => Some(json!({
-                "type": "tool_result",
-                "tool_use_id": call_id(id),
+            } => {
                 // An error without a text is refused.
-                "content": if content.trim().is_empty() { "(no output)" } else { content },
-                "is_error": is_error,
-            })),
+                let text = if content.trim().is_empty() {
+                    "(no output)"
+                } else {
+                    content
+                };
+                let pictures: Vec<Value> = request
+                    .pictures_of(id)
+                    .map(|jpeg| {
+                        json!({"type": "image", "source": {
+                            "type": "base64", "media_type": "image/jpeg", "data": jpeg}})
+                    })
+                    .collect();
+                let content = if pictures.is_empty() {
+                    json!(text)
+                } else {
+                    let mut blocks = vec![json!({"type": "text", "text": text})];
+                    blocks.extend(pictures);
+                    json!(blocks)
+                };
+                Some(json!({
+                    "type": "tool_result",
+                    "tool_use_id": call_id(id),
+                    "content": content,
+                    "is_error": is_error,
+                }))
+            }
             _ => None,
         })
         .collect()
@@ -574,6 +595,7 @@ mod tests {
             }],
             max_output_tokens: 1024,
             timeout_ms: 1000,
+            pictures: vec![],
         }
     }
 
@@ -609,6 +631,29 @@ mod tests {
         assert_eq!(body["tools"][0]["name"], "fs_list");
         assert_eq!(body["tool_choice"]["type"], "none");
         assert_eq!(body["max_tokens"], MAX_OUTPUT);
+    }
+
+    #[test]
+    fn a_picture_goes_with_its_result() {
+        let mut request = request(vec![Message {
+            role: Role::Tool,
+            parts: ["t1", "t2"]
+                .map(|id| Part::ToolResult {
+                    id: id.into(),
+                    content: "ok".into(),
+                    is_error: false,
+                })
+                .into(),
+        }]);
+        request.pictures.push(hubio_protocol::model::Picture {
+            result: "t2".into(),
+            jpeg: "QUJD".into(),
+        });
+        let body = claude(None).body(&request);
+        let results = &body["messages"][0]["content"];
+        assert_eq!(results[0]["content"], "ok");
+        assert_eq!(results[1]["content"][0]["text"], "ok");
+        assert_eq!(results[1]["content"][1]["source"]["data"], "QUJD");
     }
 
     #[test]

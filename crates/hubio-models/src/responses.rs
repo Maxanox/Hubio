@@ -60,7 +60,7 @@ impl OpenAiResponses {
             "input": request
                 .messages
                 .iter()
-                .flat_map(|m| items(m, model))
+                .flat_map(|m| items(m, model, request))
                 .collect::<Vec<_>>(),
             "max_output_tokens": output_cap(
                 request.max_output_tokens.saturating_add(crate::claude::THINKING_ROOM),
@@ -155,7 +155,7 @@ impl OpenAiResponses {
 }
 
 /// A Hubio message as input items.
-fn items(m: &Message, model: &str) -> Vec<Value> {
+fn items(m: &Message, model: &str, request: &ChatRequest) -> Vec<Value> {
     if m.role == Role::System {
         return Vec::new();
     }
@@ -182,7 +182,20 @@ fn items(m: &Message, model: &str) -> Vec<Value> {
             } => out.push(json!({"type": "function_call", "call_id": id, "name": name,
                                  "arguments": arguments})),
             Part::ToolResult { id, content, .. } => {
-                out.push(json!({"type": "function_call_output", "call_id": id, "output": content}))
+                let mut output = json!(content);
+                let pictures: Vec<Value> = request
+                    .pictures_of(id)
+                    .map(|jpeg| {
+                        json!({"type": "input_image", "detail": "auto",
+                               "image_url": format!("data:image/jpeg;base64,{jpeg}")})
+                    })
+                    .collect();
+                if !pictures.is_empty() {
+                    let mut parts = vec![json!({"type": "input_text", "text": content})];
+                    parts.extend(pictures);
+                    output = json!(parts);
+                }
+                out.push(json!({"type": "function_call_output", "call_id": id, "output": output}))
             }
             Part::Opaque { data } => {
                 let Ok(mut kept) = serde_json::from_str::<Value>(data) else {
@@ -416,6 +429,7 @@ mod tests {
             }],
             max_output_tokens: 8,
             timeout_ms: 1000,
+            pictures: vec![],
         };
         let same = OpenAiResponses::new(info("gpt-6.2-sol"), ENDPOINT, "k", price).unwrap();
         let out = same.body(&request);
@@ -426,6 +440,15 @@ mod tests {
         assert_eq!(out["input"][2]["phase"], "commentary");
         assert_eq!(out["input"][3]["call_id"], "call_1");
         assert_eq!(out["input"][4]["type"], "function_call_output");
+        // A picture goes with the result that opened it.
+        let mut seeing = request.clone();
+        seeing.pictures.push(hubio_protocol::model::Picture {
+            result: "call_1".into(),
+            jpeg: "QUJD".into(),
+        });
+        let output = &same.body(&seeing)["input"][4]["output"];
+        assert_eq!(output[0]["text"], "ok");
+        assert_eq!(output[1]["image_url"], "data:image/jpeg;base64,QUJD");
         // Another model doesn't get this one's reasoning.
         let other = OpenAiResponses::new(info("gpt-6-luna"), ENDPOINT, "k", price).unwrap();
         assert_eq!(other.body(&request)["input"].as_array().unwrap().len(), 4);
@@ -440,6 +463,11 @@ mod tests {
         });
         let reply = read_reply(&body, &info("m"), &Price::default()).unwrap();
         assert_eq!(reply.stop, StopReason::MaxTokens);
-        assert!(items(&reply.message, "m").is_empty());
+        let request: ChatRequest = serde_json::from_value(json!({
+            "call": "c", "tier": "default", "location": "cloud", "messages": [],
+            "max_output_tokens": 8
+        }))
+        .unwrap();
+        assert!(items(&reply.message, "m", &request).is_empty());
     }
 }

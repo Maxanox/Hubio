@@ -377,6 +377,8 @@ struct State {
     clicked: Cell<Option<(Target, Option<u64>)>>,
     /// La page sous la souris au dernier mouvement.
     hovered: Cell<Target>,
+    /// A picture of the screen is wanted, at the next frame.
+    capturing: Cell<bool>,
     modifiers: Cell<ModifiersState>,
     /// Les touches de raccourci appuyées, dont on retient aussi le relâchement.
     suppressed: RefCell<Vec<winit::keyboard::PhysicalKey>>,
@@ -523,6 +525,29 @@ impl State {
                     .map(|f| f.content)
             })
             .unwrap_or_else(|| self.area.get().unwrap_or_else(|| self.app_area()))
+    }
+
+    /// A picture of the screen is taken at the next frame.
+    fn capture(&self) {
+        self.capturing.set(true);
+        self.window.request_redraw();
+    }
+
+    /// The frame just drawn, before it goes to the screen.
+    fn take_capture(&self, size: PhysicalSize<u32>) {
+        let whole =
+            euclid::Box2D::from_size(euclid::Size2D::new(size.width as i32, size.height as i32));
+        let (Some(views), Some(picture)) =
+            (&self.views, self.rendering_context.read_to_image(whole))
+        else {
+            return eprintln!("hubio-shell: the screen could not be captured");
+        };
+        let id = views.captures.keep(picture);
+        views.command(ViewCommand::TellHome {
+            function: "__hubioCapture",
+            value: serde_json::json!({ "id": id }),
+            keyboard: true,
+        });
     }
 
     /// Calls a function the home page set, with this value.
@@ -915,6 +940,16 @@ impl State {
                 ViewCommand::Find { view, words, go } => self.find(view, &words, &go),
                 ViewCommand::Reader { view } => self.reader(view),
                 ViewCommand::Zoom { view, zoom } => self.zoom(view, zoom),
+                ViewCommand::Capture => self.capture(),
+                ViewCommand::CopyPicture(picture) => {
+                    system_clipboard(|c| {
+                        c.set_image(arboard::ImageData {
+                            width: picture.width() as usize,
+                            height: picture.height() as usize,
+                            bytes: picture.as_raw().into(),
+                        })
+                    });
+                }
                 ViewCommand::KeyboardBack => self.clicked.set(None),
                 ViewCommand::TellHome {
                     function,
@@ -1492,6 +1527,9 @@ impl State {
                 None => content(),
             }
         }
+        if self.capturing.take() {
+            self.take_capture(size);
+        }
         self.rendering_context.present();
     }
 
@@ -1798,6 +1836,7 @@ impl State {
                 ShortcutAction::Beside => {
                     self.tell_home("__hubioBeside", &serde_json::Value::Null);
                 }
+                ShortcutAction::Capture => self.capture(),
                 ShortcutAction::Float => views.toggle_float(),
                 ShortcutAction::Anywhere => self.ask("anywhere"),
                 ShortcutAction::AddTab => self.ask("add_tab"),
@@ -2123,6 +2162,7 @@ fn combo_of(event: &winit::event::KeyEvent, m: ModifiersState) -> Option<Combo> 
             WinitNamedKey::Enter => Some("Enter".to_owned()),
             WinitNamedKey::ArrowLeft => Some("Left".to_owned()),
             WinitNamedKey::ArrowRight => Some("Right".to_owned()),
+            WinitNamedKey::PrintScreen => Some("Print".to_owned()),
             other => {
                 let text = format!("{other:?}");
                 text.strip_prefix('F')
@@ -3054,6 +3094,7 @@ impl ApplicationHandler<WakerEvent> for App {
             grab: Cell::new(None),
             clicked: Cell::new(None),
             hovered: Cell::new(Target::Home),
+            capturing: Cell::new(false),
             modifiers: Cell::new(ModifiersState::empty()),
             suppressed: RefCell::new(Vec::new()),
             super_alone: Cell::new(false),

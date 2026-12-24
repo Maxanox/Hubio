@@ -619,6 +619,8 @@ impl Core {
         let scope = item["scope"].as_str().unwrap_or_default().to_owned();
         let reference = item["ref"].as_str().unwrap_or_default().to_owned();
         labels.untrusted |= item["labels"]["untrusted"] == true;
+        // Shown by the core with the next call to the model.
+        let mut picture = None;
         let content = match item["kind"].as_str().unwrap_or_default() {
             "file" | "doc" => {
                 let path =
@@ -638,6 +640,8 @@ impl Core {
                     // ses étiquettes, que celles du dossier ne disent pas.
                     v = json!({"dir": true, "entries": v["total"],
                                "note": "a folder: its files are not listed here"});
+                } else if hubio_documents::picture::is_picture(&scope) {
+                    picture = Some(scope.clone());
                 } else if v["text"].is_null() {
                     v["note"] = json!("not a text file: its content can't be shown");
                 }
@@ -738,6 +742,9 @@ impl Core {
             }
         };
         let mut out = json!({"item": for_agent(&item), "content": content});
+        if let Some(picture) = picture {
+            out["picture"] = json!(picture);
+        }
         // Hubio a lu du non fiable (Settings › Safety le permet) : il le
         // sait avant de vouloir lancer un thread.
         if self.components.get(caller).is_some_and(delegates) && self.item_untrusted(&item) {

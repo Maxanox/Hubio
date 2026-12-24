@@ -9,6 +9,8 @@ use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 const DOWNLOADS: &str = "~/Downloads";
+/// The pictures of the screen the user took: theirs, not from outside.
+const SCREENSHOTS: &str = "~/Pictures/Screenshots";
 const PART: &str = ".hubio-receiving-";
 /// Several at once, not hundreds: a page could ask for them.
 const MAX_AT_ONCE: usize = 12;
@@ -28,6 +30,7 @@ pub(crate) struct Received {
 struct Incoming {
     name: String,
     from: String,
+    screenshot: bool,
     part: PathBuf,
     file: cap_std::fs::File,
     /// When the last piece came.
@@ -70,7 +73,11 @@ impl Core {
         receive: FileReceive,
     ) -> anyhow::Result<crate::core::Step> {
         let answer = match receive {
-            FileReceive::Start { name, from } => self.receive_start(&name, from)?,
+            FileReceive::Start {
+                name,
+                from,
+                screenshot,
+            } => self.receive_start(&name, from, screenshot)?,
             FileReceive::Data { id, data } => {
                 let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
                 let incoming = self.incoming(id)?;
@@ -95,7 +102,12 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("no such download"))
     }
 
-    fn receive_start(&mut self, name: &str, from: String) -> anyhow::Result<Value> {
+    fn receive_start(
+        &mut self,
+        name: &str,
+        from: String,
+        screenshot: bool,
+    ) -> anyhow::Result<Value> {
         let home = self.user_home()?;
         let dir = parse(DOWNLOADS)?;
         home.create_dir_all(dir.relative())?;
@@ -129,6 +141,7 @@ impl Core {
             Incoming {
                 name: name.clone(),
                 from,
+                screenshot,
                 part,
                 file,
                 last: Instant::now(),
@@ -141,6 +154,7 @@ impl Core {
         let Incoming {
             name,
             from,
+            screenshot,
             part,
             file,
             ..
@@ -157,21 +171,34 @@ impl Core {
             Box::new(move |core| {
                 whole
                     .map_err(anyhow::Error::from)
-                    .and_then(|()| core.received(&name, &from, &part))
+                    .and_then(|()| core.received(&name, &from, screenshot, &part))
                     .map_or_else(Response::err, Response::ok)
             })
         })))
     }
 
     /// The file is whole: it takes its name.
-    fn received(&mut self, name: &str, from: &str, part: &Path) -> anyhow::Result<Value> {
+    fn received(
+        &mut self,
+        name: &str,
+        from: &str,
+        screenshot: bool,
+        part: &Path,
+    ) -> anyhow::Result<Value> {
         let home = self.user_home()?;
-        let path = free_name(&home, &parse(DOWNLOADS)?, name)?;
+        let (dir, action) = if screenshot {
+            (SCREENSHOTS, "screenshot")
+        } else {
+            (DOWNLOADS, "download")
+        };
+        let dir = parse(dir)?;
+        home.create_dir_all(dir.relative())?;
+        let path = free_name(&home, &dir, name)?;
         home.rename(part, &home, path.relative())?;
         let path = path.tilde();
         self.audit(
             "user",
-            json!({"type": "files_changed", "action": "download", "before": [], "after": [path], "from": from}),
+            json!({"type": "files_changed", "action": action, "before": [], "after": [path], "from": from}),
         )?;
         Ok(json!({"path": path}))
     }

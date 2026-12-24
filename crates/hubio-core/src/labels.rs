@@ -107,7 +107,7 @@ fn path_covers(base: &str, path: &str) -> bool {
 }
 
 /// Les étiquettes par défaut du système, avant les règles de l'utilisateur.
-pub fn defaults() -> [LabelRule; 2] {
+pub fn defaults() -> [LabelRule; 3] {
     [
         LabelRule {
             scope: "fs:~".into(),
@@ -116,6 +116,12 @@ pub fn defaults() -> [LabelRule; 2] {
         },
         LabelRule {
             scope: "fs:~/Downloads".into(),
+            add: vec![Label::Untrusted],
+            remove: vec![],
+        },
+        // A picture of the screen shows what a site or someone else wrote.
+        LabelRule {
+            scope: "fs:~/Pictures/Screenshots".into(),
             add: vec![Label::Untrusted],
             remove: vec![],
         },

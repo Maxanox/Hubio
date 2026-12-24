@@ -422,6 +422,7 @@ mod tests {
             tools: Vec::new(),
             max_output_tokens: 100,
             timeout_ms: 1000,
+            pictures: vec![],
         };
         let cx = Context::of(&request);
         assert_eq!(cx.goal, "make a note of my projects");

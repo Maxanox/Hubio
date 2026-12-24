@@ -2,7 +2,7 @@
 //!
 //! [`text`] gives the words of a PDF, Word, LibreOffice or PowerPoint file:
 //! agents read them (`fs_read`), Super+K finds what is inside, Files shows
-//! it. With the `draw` feature, [`pdf::draw`] draws a page of a PDF.
+//! it. [`picture`] makes a picture small enough for a model to look at. With the `draw` feature, [`pdf::draw`] draws a page of a PDF.
 //!
 //! Documents come from anywhere. The readers are safe Rust, everything they
 //! may produce is bounded, and one that fails on a broken file fails alone:
@@ -12,6 +12,7 @@
 pub mod apart;
 mod office;
 pub mod pdf;
+pub mod picture;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -65,6 +66,11 @@ pub fn kind(path: &str) -> Option<Kind> {
 pub fn text(kind: Kind, bytes: Vec<u8>, max: usize) -> anyhow::Result<String> {
     let words = apart::run(apart::Job::Text(kind, max.min(MAX_TEXT)), bytes)?;
     Ok(String::from_utf8(words)?)
+}
+
+/// A picture for a model to look at: a JPEG, not too large.
+pub fn picture(bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    apart::run(apart::Job::Picture(picture::SIDE), bytes)
 }
 
 /// [`text`], in this process.

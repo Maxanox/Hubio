@@ -252,6 +252,11 @@ pub enum ViewCommand {
     /// The page in front gets the keyboard again, that a click in the bar
     /// gave to the home page.
     KeyboardBack,
+    /// Take a picture of the screen at the next frame, and tell the home page
+    /// (`__hubioCapture`).
+    Capture,
+    /// Put this picture in the clipboard.
+    CopyPicture(std::sync::Arc<image::RgbaImage>),
     /// Show the pages of this view's site bigger or smaller.
     Zoom { view: u64, zoom: Zoom },
 }
@@ -454,6 +459,8 @@ type Waker = Box<dyn Fn() + Send + Sync>;
 pub struct Views {
     /// What was copied lately (Super+V).
     pub clips: crate::clips::Clips,
+    /// The picture of the screen just taken.
+    pub captures: crate::captures::Captures,
     /// The files the pages of the Web gave.
     pub downloads: crate::downloads::Downloads,
     /// The size and the icon of the sites.

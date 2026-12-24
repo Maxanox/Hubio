@@ -51,6 +51,8 @@ pub enum ShortcutAction {
     /// Super+D: the app in front goes to the right of the screen, beside what
     /// one does next; again, it takes the whole screen back.
     Beside,
+    /// A picture of the screen, or of a part of it.
+    Capture,
     /// Find words in the Web page in front. These last ones, like the Web
     /// sidebar's, are taken only over a Web page ([`Self::on_a_page`]).
     FindInPage,
@@ -66,7 +68,7 @@ pub enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 22] = [
+    pub const ALL: [ShortcutAction; 23] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -80,6 +82,7 @@ impl ShortcutAction {
         Self::AddTab,
         Self::Clipboard,
         Self::Beside,
+        Self::Capture,
         Self::FindInPage,
         Self::ReadingMode,
         Self::ReloadPage,
@@ -124,6 +127,7 @@ impl ShortcutAction {
             Self::AddTab => "add_tab",
             Self::Clipboard => "clipboard",
             Self::Beside => "beside",
+            Self::Capture => "capture",
             Self::FindInPage => "find_in_page",
             Self::ReadingMode => "reading_mode",
             Self::ReloadPage => "reload_page",
@@ -156,6 +160,7 @@ impl ShortcutAction {
             Self::AddTab => "Go to or add a tab (in a hub)",
             Self::Clipboard => "Paste something copied earlier",
             Self::Beside => "Put the app beside",
+            Self::Capture => "Capture the screen",
             Self::FindInPage => "Find in the Web page",
             Self::ReadingMode => "Read the Web page in peace",
             Self::ReloadPage => "Reload the Web page",
@@ -185,6 +190,7 @@ impl ShortcutAction {
             Self::AddTab => &["Ctrl+Shift+A", "Super+A", "Ctrl+Alt+A"],
             Self::Clipboard => &["Ctrl+Shift+V", "Super+V", "Ctrl+Alt+V"],
             Self::Beside => &["Ctrl+Shift+D", "Super+D", "Ctrl+Alt+D"],
+            Self::Capture => &["Print", "Ctrl+Shift+S", "Super+Shift+S"],
             Self::FindInPage => &["Ctrl+F", "F3"],
             Self::ReadingMode => &["F9", "Ctrl+Alt+R"],
             Self::ReloadPage => &["Ctrl+R", "F5"],
@@ -231,6 +237,7 @@ pub const KEYS: &[(&str, Option<char>)] = &[
     ("Minus", Some('-')),
     ("Equal", Some('=')),
     ("Backquote", Some('`')),
+    ("Print", None),
 ];
 
 /// Le nom canonique d'une touche, quelle que soit sa casse, ou `None` si
@@ -258,6 +265,7 @@ pub fn canonical_key(name: &str) -> Option<String> {
         "esc" => "escape",
         "return" => "enter",
         "spacebar" => "space",
+        "printscreen" => "print",
         _ => lower.as_str(),
     };
     KEYS.iter()
@@ -349,7 +357,9 @@ impl Combo {
         let function = self.key.len() > 1
             && self.key.starts_with('F')
             && self.key[1..].bytes().all(|b| b.is_ascii_digit());
-        if function && !self.ctrl && !self.alt && !self.logo && !self.shift {
+        // Nor does Print type anything.
+        let print = self.key == "Print";
+        if (function || print) && !self.ctrl && !self.alt && !self.logo && !self.shift {
             return None;
         }
         if !self.ctrl && !self.alt && !self.logo {

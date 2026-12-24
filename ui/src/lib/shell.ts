@@ -425,6 +425,21 @@ export const shell = {
 		call('appearance', undefined, '?' + new URLSearchParams(look)),
 	/** Keeps something for the next start (#lib/kept.ts). */
 	keep: (name: string, value: string) => call('keep', undefined, '?' + new URLSearchParams({ name, value })),
+	/** Takes a picture of the screen; `__hubioCapture` gives its id. */
+	capture: () => call('capture'),
+	/** The whole picture, frozen. */
+	captureShown: (id: number) => `hubio://shell/capture_shown?id=${id}`,
+	/** Copies this part of it (each side from 0 to 1); `save`: also saved
+	 *  under this name, and its path is returned. */
+	captureKeep: async (id: number, r: Rect, save?: string): Promise<string | null> =>
+		(
+			await call(
+				'capture_keep',
+				undefined,
+				`?id=${id}&x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}` + (save ? '&save=' + encodeURIComponent(save) : '')
+			)
+		).result.path,
+	captureDrop: (id: number) => call('capture_drop', id),
 	/** Puts this text in the clipboard. */
 	copy: (text: string) => call('copy', undefined, '?text=' + encodeURIComponent(text)),
 	/** What was copied lately, latest first (in memory only). */

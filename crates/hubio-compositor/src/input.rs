@@ -69,7 +69,8 @@ pub fn shortcut(
         | ShortcutAction::Anywhere
         | ShortcutAction::AddTab
         | ShortcutAction::Clipboard
-        | ShortcutAction::Beside => Some(Action::Ask),
+        | ShortcutAction::Beside
+        | ShortcutAction::Capture => Some(Action::Ask),
         ShortcutAction::Home => Some(Action::Home),
         ShortcutAction::NextWindow => Some(Action::NextWindow),
         ShortcutAction::CloseApp => Some(Action::CloseTop),
@@ -93,6 +94,7 @@ fn combo_of(mods: &ModifiersState, raw: u32, keycode: u32) -> Option<Combo> {
     let named = match raw {
         keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab => Some("Tab".to_owned()),
         keysyms::KEY_Escape => Some("Escape".to_owned()),
+        keysyms::KEY_Print | keysyms::KEY_Sys_Req => Some("Print".to_owned()),
         keysyms::KEY_Return | keysyms::KEY_KP_Enter => Some("Enter".to_owned()),
         f if (keysyms::KEY_F1..=keysyms::KEY_F12).contains(&f) => {
             Some(format!("F{}", f - keysyms::KEY_F1 + 1))

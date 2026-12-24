@@ -31,6 +31,7 @@ static APART: AtomicBool = AtomicBool::new(false);
 pub(crate) enum Job {
     Text(Kind, usize),
     Pages,
+    Picture(u32),
     #[cfg(feature = "draw")]
     Draw(usize, u32),
 }
@@ -40,6 +41,7 @@ impl Job {
         match self {
             Job::Text(kind, max) => vec!["text".into(), kind.name().into(), max.to_string()],
             Job::Pages => vec!["pages".into()],
+            Job::Picture(side) => vec!["picture".into(), side.to_string()],
             #[cfg(feature = "draw")]
             Job::Draw(page, width) => vec!["draw".into(), page.to_string(), width.to_string()],
         }
@@ -50,6 +52,7 @@ impl Job {
         Some(match words[..] {
             ["text", kind, max] => Job::Text(Kind::named(kind)?, max.parse().ok()?),
             ["pages"] => Job::Pages,
+            ["picture", side] => Job::Picture(side.parse().ok()?),
             #[cfg(feature = "draw")]
             ["draw", page, width] => Job::Draw(page.parse().ok()?, width.parse().ok()?),
             _ => return None,
@@ -63,6 +66,7 @@ impl Job {
                 let sizes = pages.iter().map(|(w, h)| format!("{w} {h}\n"));
                 sizes.collect::<String>().into_bytes()
             }),
+            Job::Picture(side) => crate::guarded(|| crate::picture::read_small(bytes, side)),
             #[cfg(feature = "draw")]
             Job::Draw(page, width) => crate::pdf::read_draw(bytes, page, width),
         }

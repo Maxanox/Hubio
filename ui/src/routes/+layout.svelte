@@ -19,6 +19,7 @@
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
 	import FindBar from '#lib/components/asks/FindBar.svelte';
+	import Capture from '#lib/components/asks/Capture.svelte';
 	import PageAsks from '#lib/components/asks/PageAsks.svelte';
 	import DragGhost from '#lib/components/DragGhost.svelte';
 	import { downloads } from '#lib/downloads.svelte.js';
@@ -188,6 +189,8 @@
 	<!-- What a page asks (a list, a menu, a message, a file), over everything. -->
 	<FindBar />
 	<PageAsks />
+	<!-- A picture of the screen, to choose a part of. -->
+	<Capture />
 </div>
 
 <style>

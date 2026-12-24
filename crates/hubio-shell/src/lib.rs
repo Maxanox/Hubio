@@ -9,6 +9,7 @@
 
 pub mod appearance;
 pub mod bridge;
+pub mod captures;
 pub mod clips;
 pub mod downloads;
 pub mod engine;

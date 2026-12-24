@@ -269,6 +269,9 @@ pub enum FileReceive {
     Start {
         name: String,
         from: String,
+        /// A picture of the screen the user took: with their pictures.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        screenshot: bool,
     },
     /// `data`: base64.
     Data {

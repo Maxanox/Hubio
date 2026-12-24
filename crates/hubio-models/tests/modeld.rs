@@ -35,6 +35,7 @@ fn request(text: &str) -> ChatRequest {
         tools: vec![],
         max_output_tokens: 64,
         timeout_ms: 5_000,
+        pictures: vec![],
     }
 }
 

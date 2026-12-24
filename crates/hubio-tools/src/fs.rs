@@ -171,7 +171,7 @@ impl Tool for FsRead {
         "fs_read"
     }
     fn description(&self) -> &'static str {
-        "Reads the text content of a file, from offset and over limit bytes at most. For a long file, call again with a larger offset. PDF, Word (.docx), PowerPoint (.pptx) and LibreOffice files give their text."
+        "Reads the text content of a file, from offset and over limit bytes at most. For a long file, call again with a larger offset. PDF, Word (.docx), PowerPoint (.pptx) and LibreOffice files give their text. A picture (.png, .jpg, .gif, .webp, .bmp) is shown to you."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ReadArgs>()
@@ -194,6 +194,12 @@ impl Tool for FsRead {
         let size = file.metadata()?.len();
         if let Some(kind) = hubio_documents::kind(path.relative().to_str().unwrap_or_default()) {
             return read_document(file, kind, &path, a.offset, limit);
+        }
+        if hubio_documents::picture::is_picture(&path.tilde()) {
+            // The core shows it with the next call to the model.
+            return Ok(run(
+                json!({"path": path.tilde(), "size": size, "picture": path.tilde()}),
+            ));
         }
         file.seek(SeekFrom::Start(a.offset))?;
         let mut buf = Vec::new();

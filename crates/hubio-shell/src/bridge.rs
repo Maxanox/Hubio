@@ -683,7 +683,10 @@ impl Bridge {
             return Some(Lane::Files);
         }
         // Programs are asked: some take their time (joining a network).
-        if rest.starts_with("shell/machine") || rest.starts_with("shell/page_files") {
+        if ["shell/machine", "shell/page_files", "shell/capture_"]
+            .iter()
+            .any(|slow| rest.starts_with(slow))
+        {
             return Some(Lane::Alone);
         }
         rest.starts_with("api/").then_some(Lane::Queue)
@@ -1189,6 +1192,54 @@ impl Bridge {
                 }
             }
             // What a Web page shows, for Hubio (docs/web.md, lot W4):
+            // A picture of the screen ([`crate::captures`]): `capture` takes
+            // it and calls `__hubioCapture`, `capture_shown?id=` is the whole
+            // of it, `capture_keep?id=&x=&y=&w=&h=` copies this part (`save`:
+            // and saves it), `capture_drop?id=` forgets it.
+            "capture" => {
+                views.command(crate::session::ViewCommand::Capture);
+                ok()
+            }
+            "capture_shown" => match window_id().and_then(|id| views.captures.shown(id)) {
+                Some(body) => BridgeResponse {
+                    status: 200,
+                    content_type: "image/bmp",
+                    body,
+                },
+                None => BridgeResponse::error(404, "no such picture"),
+            },
+            "capture_keep" => {
+                let side = |k| query_param(query, k).and_then(|v| v.parse::<f64>().ok());
+                let part = || {
+                    Some(crate::captures::Part {
+                        x: side("x")?,
+                        y: side("y")?,
+                        width: side("w")?,
+                        height: side("h")?,
+                    })
+                };
+                let cut = window_id()
+                    .zip(part())
+                    .and_then(|(id, part)| views.captures.part(id, part));
+                let Some(cut) = cut else {
+                    return BridgeResponse::error(400, "nothing to keep there");
+                };
+                let saved = match query_param(query, "save") {
+                    Some(name) => match self.save_screenshot(&cut, name) {
+                        Ok(path) => Some(path),
+                        Err(e) => return BridgeResponse::error(422, e),
+                    },
+                    None => None,
+                };
+                views.command(crate::session::ViewCommand::CopyPicture(Arc::new(cut)));
+                BridgeResponse::json(200, &json!({ "ok": true, "result": { "path": saved } }))
+            }
+            "capture_drop" => {
+                if let Some(id) = window_id() {
+                    views.captures.forget(id);
+                }
+                ok()
+            }
             // The clipboard: `copy?text=`, or `copy?id=` for something copied
             // earlier; `clips` lists those; `paste` pastes in the page in
             // front; `clip_forget?id=` forgets one, without `id` all.
@@ -1560,6 +1611,48 @@ impl Bridge {
         }
     }
 
+    /// Saves a picture of the screen under this name. Returns its path.
+    fn save_screenshot(&self, picture: &image::RgbaImage, name: String) -> Result<String, String> {
+        use base64::Engine as _;
+        use hubio_protocol::protocol::FileReceive;
+        let Role::Home { core, spare, .. } = &self.role else {
+            return Err("reserved for the home screen".into());
+        };
+        let bytes = crate::captures::png(picture)?;
+        let mut own = another(spare.as_ref());
+        let mut ask = |receive: FileReceive| {
+            let request = Request::FileReceive { receive };
+            let answer = match own.as_mut() {
+                Some(link) => link.call(request),
+                None => core.lock().expect("verrou du lien").call(request),
+            };
+            match answer {
+                Ok(r) if r.ok => Ok(r.result.unwrap_or_default()),
+                Ok(r) => Err(r.error.unwrap_or_default()),
+                Err(e) => Err(format!("core unreachable: {e}")),
+            }
+        };
+        let started = ask(FileReceive::Start {
+            name,
+            from: String::new(),
+            screenshot: true,
+        })?;
+        let id = started["id"].as_u64().unwrap_or(0);
+        let mut whole = || {
+            for part in bytes.chunks(8 * 1024 * 1024) {
+                let data = base64::engine::general_purpose::STANDARD.encode(part);
+                ask(FileReceive::Data { id, data })?;
+            }
+            let end = ask(FileReceive::End { id })?;
+            Ok(end["path"].as_str().unwrap_or_default().to_owned())
+        };
+        let end = whole();
+        if end.is_err() {
+            let _ = ask(FileReceive::Cancel { id });
+        }
+        end
+    }
+
     /// Writes a file of the Web in the user's Downloads folder, in a thread of
     /// its own: `next` waits for its pieces (`None`: the last was the last;
     /// `Err`: the rest will not come).
@@ -1588,6 +1681,7 @@ impl Bridge {
             let started = ask(FileReceive::Start {
                 name: wanted.name,
                 from: wanted.from,
+                screenshot: false,
             });
             let started = match started {
                 Ok(s) => s,

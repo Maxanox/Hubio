@@ -1,6 +1,7 @@
 // The icon of each command of Super+K (commands.ts).
 
 import ActivityIcon from '@lucide/svelte/icons/activity';
+import CameraIcon from '@lucide/svelte/icons/camera';
 import ClipboardIcon from '@lucide/svelte/icons/clipboard';
 import FilePlusIcon from '@lucide/svelte/icons/file-plus';
 import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
@@ -15,6 +16,7 @@ import { PLACES, TOOLS } from '#lib/components/bar/places.js';
 const ICONS: Record<string, typeof SettingsIcon> = {
 	'place:trash': Trash2Icon,
 	'do:clipboard': ClipboardIcon,
+	'do:capture': CameraIcon,
 	'do:folder': FolderPlusIcon,
 	'do:text': FilePlusIcon,
 	'do:dark': MoonIcon,

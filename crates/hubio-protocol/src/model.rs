@@ -218,13 +218,43 @@ pub struct ChatRequest {
     pub max_output_tokens: u32,
     #[serde(default = "default_timeout")]
     pub timeout_ms: u32,
+    /// The pictures the tools gave, put there by the core at the last moment:
+    /// never by an agent, never in the journal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Picture>,
+}
+
+/// A picture for the model to look at, with the result of a tool.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    /// The call whose result it is ([`Part::ToolResult`]).
+    pub result: String,
+    /// A JPEG, in base64.
+    pub jpeg: String,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}, {} bytes)", self.result, self.jpeg.len())
+    }
 }
 
 fn default_timeout() -> u32 {
     120_000
 }
 
+/// About what a picture counts for, at most.
+pub const PICTURE_TOKENS: u64 = 1600;
+
 impl ChatRequest {
+    /// The pictures of this result.
+    pub fn pictures_of<'a>(&'a self, result: &'a str) -> impl Iterator<Item = &'a str> {
+        self.pictures
+            .iter()
+            .filter(move |p| p.result == result)
+            .map(|p| p.jpeg.as_str())
+    }
+
     /// Estimation grossière des tokens d'entrée : caractères / 3.
     pub fn estimated_input(&self) -> u64 {
         let chars: usize = self.messages.iter().map(Message::chars).sum::<usize>()
@@ -233,7 +263,7 @@ impl ChatRequest {
                 .iter()
                 .map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len())
                 .sum::<usize>();
-        (chars as u64).div_ceil(3)
+        (chars as u64).div_ceil(3) + PICTURE_TOKENS * self.pictures.len() as u64
     }
 }
 
@@ -1021,6 +1051,7 @@ mod tests {
             tools: vec![],
             max_output_tokens: 10,
             timeout_ms: 1000,
+            pictures: vec![],
         });
         let v = serde_json::to_value(&req).unwrap();
         assert_eq!(v["method"], "chat");
@@ -1050,6 +1081,7 @@ mod tests {
             tools: vec![],
             max_output_tokens: 1,
             timeout_ms: 1,
+            pictures: vec![],
         };
         assert_eq!(req.estimated_input(), 2);
         req.tools.push(ToolDef {

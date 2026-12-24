@@ -38,8 +38,9 @@ euclid = { version = "0.22", optional = true }
 # La même version que Servo : le shell compose lui-même les apps qui
 # flottent (coins arrondis, ombre) dans le contexte OpenGL de Servo.
 glow = { version = "0.17", optional = true }
-# The clipboard, as Servo reaches it itself (same version and features).
-arboard = { version = "3", default-features = false, features = ["wayland-data-control"], optional = true }
+# The clipboard, as Servo reaches it itself (same version;
+# `image-data`: a picture of the screen can be pasted elsewhere).
+arboard = { version = "3", default-features = false, features = ["wayland-data-control", "image-data"], optional = true }
 
 # The copies of the files given to a page of the Web.
 tempfile.workspace = true
