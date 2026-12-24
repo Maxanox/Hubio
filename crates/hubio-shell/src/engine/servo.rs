@@ -1677,6 +1677,20 @@ const CONSOLE_DETAIL_SCRIPT: &str = r#"(() => {
     console.error('promesse rejetée :', e.reason));
 })();"#;
 
+/// In the pages of Hubio and its apps: tells the shell the errors the page did
+/// not catch ([`APP_ERROR`]).
+const APP_ERROR_SCRIPT: &str = r#"(() => {
+  const say = (e, where) => {
+    const at = where || /(\/[\w.-]+\.m?js:\d+)/.exec(e && e.stack || '')?.[1] || '';
+    const text = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    console.error('hubio-app-error ' + text + (at ? ` (${at.split('/').pop()})` : ''));
+  };
+  addEventListener('error', (e) =>
+    say(e.error || e.message, e.filename ? `${e.filename}:${e.lineno}` : ''));
+  addEventListener('unhandledrejection', (e) => say(e.reason));
+})();"#;
+const APP_ERROR: &str = "hubio-app-error ";
+
 impl ViewDelegate {
     /// Si cette vue est la visite, note ce que sa page est devenue.
     fn update_visit(&self, f: impl FnOnce(&mut Visit)) {
@@ -1709,6 +1723,14 @@ impl WebViewDelegate for ViewDelegate {
     fn show_console_message(&self, _: WebView, level: servo::ConsoleLogLevel, message: String) {
         if std::env::var_os("HUBIO_CONSOLE").is_some() {
             eprintln!("hubio-shell : console {level:?} : {message}");
+        }
+        if let (Some(text), Some(id), Some(views), false) = (
+            message.trim_start().strip_prefix(APP_ERROR),
+            self.view,
+            &self.views,
+            self.bridge.is_web(),
+        ) {
+            views.note_error(id, text);
         }
     }
 
@@ -2093,6 +2115,7 @@ impl ApplicationHandler<WakerEvent> for App {
             NO_ENGINE_STORAGE_SCRIPT.to_owned(),
             None,
         )));
+        user_content.add_script(Rc::new(UserScript::new(APP_ERROR_SCRIPT.to_owned(), None)));
         if let Ok(url) = Url::parse("hubio://theme/controls.css") {
             user_content.add_stylesheet(Rc::new(servo::user_contents::UserStyleSheet::new(
                 CONTROLS_STYLE.to_owned(),

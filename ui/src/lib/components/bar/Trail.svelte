@@ -247,7 +247,8 @@
 	async function choose(r: MenuRow) {
 		const [k, ...rest] = r.id.split(':');
 		const v = rest.join(':');
-		if (r.current) return breadcrumb.close();
+		// Its own place, from further inside it (an app, a hub): back to it.
+		if (r.current && !(k === 'p' && levels.length > 1)) return breadcrumb.close();
 		if (k === 't') {
 			breadcrumb.close(false);
 			breadcrumb.hub?.choose(v);

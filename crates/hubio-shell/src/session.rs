@@ -56,6 +56,10 @@ pub struct AppView {
     /// shell follows its address, title and history for the sidebar.
     #[serde(skip)]
     pub web: Option<WebPage>,
+    /// The first error the app did not catch, for « Fix it » (an app an agent
+    /// wrote is never seen running by its author).
+    #[serde(skip)]
+    pub error: Option<String>,
 }
 
 /// The pseudo app id of a Web page open in a hub's Web tab.
@@ -509,6 +513,7 @@ impl Views {
                 pip,
                 floating: None,
                 web: None,
+                error: None,
             };
             s.commands
                 .push_back(ViewCommand::Open(Box::new(view.clone())));
@@ -1051,6 +1056,7 @@ impl Views {
                 content: None,
                 pip: None,
                 floating: None,
+                error: None,
                 web: Some(WebPage {
                     pending: Some(url.to_owned()),
                     loading: true,
@@ -1114,6 +1120,26 @@ impl Views {
             s.commands.push_back(ViewCommand::NavVisit { id, nav });
             true
         })
+    }
+
+    /// The app in the view `id` hit an error it did not catch. Its words are
+    /// the page's own: one line, short, and the first one only.
+    pub fn note_error(&self, id: u64, text: &str) {
+        let line: String = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect();
+        let mut s = self.state.lock().expect("verrou des vues");
+        if let Some(view) = s.open.iter_mut().find(|v| v.id == id)
+            && view.error.is_none()
+            && !line.is_empty()
+        {
+            view.error = Some(line);
+        }
     }
 
     /// The engine follows the Web page `id` (address, title, history,
@@ -1189,6 +1215,7 @@ impl Views {
                     "hub": v.hub, "open": v.open, "content": v.content,
                     "pip": v.pip, "floating": v.floating,
                     "web": v.web.as_ref().map(WebPage::json),
+                    "error": v.error,
                 })
             }))
             .collect()

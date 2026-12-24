@@ -20,6 +20,8 @@ use crate::{Labels, Tool, ToolContext, ToolEffect, ToolError, ToolRun, parse, sc
 
 /// Ce qu'une app peut demander, le SDK, et les apps déjà générées.
 pub const APP_CATALOG_TOOL: &str = "app_catalog";
+/// The files of a generated app, to change it.
+pub const APP_READ_TOOL: &str = "app_read";
 /// Écrire (ou réécrire) une app.
 pub const APP_CREATE_TOOL: &str = "app_create";
 
@@ -58,6 +60,9 @@ pub struct AppDraft {
     /// To rewrite an app already generated: its identifier (e.g. "user.dashboard"). Absent for a new app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// The app's icon: the name of a Lucide icon that says what the app is about, among those of the SDK (e.g. "wallet", "flame", "book-open"). A rewrite without it keeps the app's icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// The app publishes a preview for the hubs' overviews: what it shows, in a few words (e.g. "Last score"). The app then gives its card with `preview.set({...})` from the SDK. Absent: no preview (a rewrite keeps the app's current one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
@@ -217,6 +222,43 @@ impl Tool for AppCatalog {
     }
     fn required(&self, _args: &Value) -> Result<Vec<Capability>, ToolError> {
         Ok(vec![create_any()])
+    }
+    fn run(&self, _ctx: &ToolContext, _args: &Value) -> Result<ToolRun, ToolError> {
+        Ok(computed_by_core())
+    }
+}
+
+/// The arguments of `app_read`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AppReadArgs {
+    /// The identifier of a generated app (e.g. "user.dashboard").
+    pub app: String,
+}
+
+pub(crate) struct AppRead;
+
+impl Tool for AppRead {
+    fn name(&self) -> &'static str {
+        APP_READ_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "The files of a generated app as they are now, with its name, description and rights: call it before changing or fixing an app."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<AppReadArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("app", &["create"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: AppReadArgs = parse(args)?;
+        Capability::new("app", &a.app, "create")
+            .map(|c| vec![c])
+            .map_err(|e| ToolError::Invalid(e.to_string()))
     }
     fn run(&self, _ctx: &ToolContext, _args: &Value) -> Result<ToolRun, ToolError> {
         Ok(computed_by_core())

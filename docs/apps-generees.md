@@ -119,6 +119,13 @@ import { clock, battery, network, threads, tool, call, readText,
 - **Composants sans style** : `text`, `list`, `bind`, `h` (créer un
   élément), `tabs`, `toggle`, `search`, `filter`. Ils posent le
   comportement ; l'apparence vient du thème ou du CSS de l'app.
+- **Briques prêtes**, dessinées avec le thème : `icon` (150 icônes Lucide,
+  `sdk/icons.js`, écrit par `scripts/sdk-icons.mjs`), `form`, `check`,
+  `ring`, `bars`, `line`, `week`, `empty`, `toast` (avec Undo). Servo dessine
+  un SVG sans le CSS de la page, et de deux SVG identiques n'en montre qu'un :
+  le SDK écrit les couleurs dessus et numérote chaque dessin (`numbered`).
+- **Jours** : `day`, `addDays`, `lastDays`, `streak`, dans le fuseau de
+  l'utilisateur.
 - **Formats** : heure, date, durée relative, taille, pourcentage, état d'un
   thread, en français.
 - **Thème** (`hubio.css`) : les teintes de l'accueil et des classes `h-…`
@@ -126,6 +133,25 @@ import { clock, battery, network, threads, tool, call, readText,
   `h-bar`…). Cette feuille charge d'abord le thème de Hubio
   (`hubio://theme/hubio.css` : police, jetons `--hb-*`, classes `hb-…`) ; ses
   variables `--h-*` en sont des alias, pour une seule source de couleurs.
+
+## Une app que personne n'a vue tourner
+
+L'agent écrit l'app sans la voir. Trois garde-fous :
+
+- `app_create` lit les fichiers (`crates/hubio-core/src/app_check.rs`) et rend
+  `improve` : un nom que le SDK n'exporte pas, un identifiant absent de la
+  page, une couleur écrite à la main, un champ où Entrée ne fait rien… L'agent
+  corrige avant de répondre. Rien n'est refusé. Un fichier rendu avec ses
+  `\\n` écrits en toutes lettres est remis en forme.
+- `app_read` rend les fichiers d'une app générée, pour la modifier ou la
+  réparer. Si l'app a été écrite par une tâche qui avait lu du contenu non
+  fiable, son code l'est aussi pour qui le relit (`AppMeta.untrusted`).
+- Une erreur que l'app ne rattrape pas est notée par le shell
+  (`Views::note_error`) et dite dans Pulse, avec « Fix it » : Hubio s'ouvre
+  avec la demande écrite, l'erreur citée. C'est l'utilisateur qui l'envoie (les
+  mots de l'erreur viennent de l'app). L'app réparée se recharge seule.
+
+L'icône (`icon`, un nom Lucide) est dessinée par le cœur dans `icon.svg`.
 
 La référence complète, faite pour le modèle, est dans
 [`components/org.hubio.app-builder/AGENTS.md`](../components/org.hubio.app-builder/AGENTS.md).

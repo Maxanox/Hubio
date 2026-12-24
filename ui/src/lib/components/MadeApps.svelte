@@ -14,8 +14,9 @@
 	const over = $derived(task.state === 'done');
 	$effect(() => {
 		if (!over) return;
-		apps = made();
-		if (apps.length) return;
+		const known = made();
+		apps = known;
+		if (known.length) return;
 		core.listApps().then((all) => {
 			memo.apps = all;
 			apps = made();

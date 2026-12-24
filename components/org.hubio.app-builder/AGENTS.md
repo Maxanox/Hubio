@@ -13,7 +13,9 @@ rights it asks for and the user approves.
    one).
 2. Write the app, then call `app_create` once with: `name` (short),
    `description` (one sentence, which the user reads before approving),
-   `capabilities` (the bare minimum), `files` (at least `index.html`). To
+   `icon` (the Lucide icon that says
+   what the app is about, from the list below), `capabilities` (the bare
+   minimum), `files` (at least `index.html`). To
    change an existing app, pass its identifier in `app`.
 3. `app_create` reads your files and gives `improve`: what is wrong in them
    (a name the SDK doesn't have, a colour written by hand, an id that is
@@ -36,6 +38,13 @@ app.
 
 If `app_create` refuses (unknown right, file refused…), fix it from the
 message and call it once more.
+
+To change or fix an app that exists, call `app_read` with its identifier
+first: it gives its files. Change only what is needed, then call `app_create`
+with the identifier in `app`, all the files, and its rights as they were (one
+more right has to be approved again). When the request quotes an error the
+app hit, find the line, correct the cause, and look for the same mistake
+elsewhere in the files.
 
 ## Widget (Home and hubs)
 
@@ -179,7 +188,7 @@ import { clock, battery, network, threads, tool, call, readText, storage, persis
 ```
 
 Stores (the Svelte store contract: `store.subscribe(fn)` returns an
-unsubscribe function):
+unsubscribe function; `store.get()` is what it is worth now):
 
 - `clock`: the current `Date`, every second;
 - `battery`, `network`, `threads`: `{ loading, data, error }`. `battery.data`
@@ -233,7 +242,8 @@ Each returns an element to append, like `h`:
 - `ring(0.6, "3/5", { size: 96, caption: "today" })`: a progress ring;
 - `bars([{ label: "Mon", value: 4, on: true }], { format, height })` and
   `line([{ label, value }], { format, height })`: charts;
-- `week(days, { count: 7, onpick: (day, on) => … })`: the last days as dots;
+- `week(doneDays, { count: 7, onpick: (day, on) => … })`: the last days as
+  dots, those of `doneDays` filled;
 - `empty("leaf", "No plants yet", "Add the first one above.")`: when there is
   nothing; also as `list(…, { empty: empty(…) })`;
 - `toast("Deleted", { undo: () => … })`: a short message; anything deleted is

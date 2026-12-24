@@ -154,6 +154,10 @@ with…") and needs no app to act, hand it to the agent that makes widgets
 the facts are (a doc, a spreadsheet, the Web). A widget that must act or
 open something belongs to an app: ask for the app instead.
 
+To change or fix an app they already have (one made at their request),
+hand it to the same agent, with the app's identifier and what must change;
+when they quote an error the app hit, give it word for word.
+
 Before asking for an app, check that the user doesn't already have it
 (`os_search` with `kinds: ["app"]`). Never start a thread to make again an
 app, a doc or a file that exists: use the one there is.

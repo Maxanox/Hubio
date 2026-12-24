@@ -137,6 +137,9 @@ textarea.h-input { height: auto; min-height: 5rem; padding: 0.5rem 0.75rem; line
 .h-ring-label > span { max-width: 66%; }
 .h-ring-label > strong { font-size: 1.125rem; font-weight: 600; color: var(--h-text); }
 
+.h-bars, .h-line { margin-bottom: 1.5rem; }
+.h-card > .h-bars:last-child, .h-card > .h-line:last-child { margin-bottom: 0; }
+.h-stat > .h-label, .h-stat + .h-label { display: block; line-height: 1.5; letter-spacing: 0; }
 .h-bars { display: flex; align-items: flex-end; gap: 0.5rem; }
 .h-bars-one { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 0.375rem; min-width: 0; }
 .h-bars-room { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 100%; }

@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use hubio_manifest::{Capability, ComponentId, Manifest};
 use hubio_tools::agent::{AgentChange, AgentRef, AgentSpec, CREATE_TOOL, DELETE_TOOL, UPDATE_TOOL};
-use hubio_tools::app::{APP_CATALOG_TOOL, APP_CREATE_TOOL};
+use hubio_tools::app::{APP_CATALOG_TOOL, APP_CREATE_TOOL, APP_READ_TOOL};
 use hubio_tools::ask::{ASK_TOOL, Ask, MAX_QUESTIONS};
 use hubio_tools::component::{
     ComponentRef, DELETE_TOOL as C_DELETE, DISABLE_TOOL as C_DISABLE, ENABLE_TOOL as C_ENABLE,
@@ -1478,6 +1478,7 @@ impl Core {
                 | UPDATE_TOOL
                 | DELETE_TOOL
                 | APP_CATALOG_TOOL
+                | APP_READ_TOOL
                 | APP_CREATE_TOOL
                 | C_ENABLE
                 | C_DISABLE
@@ -1696,6 +1697,7 @@ impl Core {
             CHANGES_TOOL => self.changes_list_tool(&caller, ticket.task, &ticket.arguments),
             UNDO_TOOL => self.changes_undo_tool(&caller, ticket.task, &ticket.arguments),
             APP_CATALOG_TOOL => Ok(json_output(self.app_catalog())),
+            APP_READ_TOOL => self.app_read(&ticket.arguments),
             APP_CREATE_TOOL => self.app_create(&caller, ticket.task, &ticket.arguments),
             // Gérer les agents : les mêmes méthodes, et donc les mêmes
             // contrôles, que pour l'utilisateur (module `agents`).

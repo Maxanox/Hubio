@@ -41,8 +41,60 @@ static ICON_NAMES: LazyLock<BTreeSet<&str>> =
     LazyLock::new(|| names(re!(r#"(?m)^\s+"([a-z0-9-]+)": \["#), ICONS));
 static TOKENS: LazyLock<BTreeSet<&str>> = LazyLock::new(|| {
     let r = re!(r"(--h[b]?-[a-z0-9-]+)\s*:");
-    names(r, SDK_CSS).into_iter().chain(names(r, THEME)).collect()
+    names(r, SDK_CSS)
+        .into_iter()
+        .chain(names(r, THEME))
+        .collect()
 });
+
+/// The two colours of an app's tile, from the top to the bottom.
+const TILES: [(&str, &str); 8] = [
+    ("#6d8bff", "#4a57e0"),
+    ("#3fb6f2", "#1c7fd0"),
+    ("#35c8ac", "#138f86"),
+    ("#6ccb72", "#2f9a4e"),
+    ("#f5b04c", "#dd7f1b"),
+    ("#fb8a63", "#e0502f"),
+    ("#f673a6", "#d43d7c"),
+    ("#b486f7", "#8449dc"),
+];
+
+/// The `icon.svg` of an app: a Lucide icon in white on a tile whose colour
+/// follows the app's name. `None` when no icon has this name.
+pub fn app_icon(name: &str, id: &str) -> Option<String> {
+    let line = ICONS
+        .lines()
+        .find_map(|l| l.trim().strip_prefix(&format!("\"{name}\": ")))?;
+    let nodes: Vec<(String, std::collections::BTreeMap<String, String>)> =
+        serde_json::from_str(line.trim_end_matches(',')).ok()?;
+    let drawing: String = nodes
+        .iter()
+        .map(|(tag, attributes)| {
+            let attributes: String = attributes
+                .iter()
+                .map(|(k, v)| format!(" {k}=\"{v}\""))
+                .collect();
+            format!("<{tag}{attributes}/>")
+        })
+        .collect();
+    let seed = id
+        .bytes()
+        .fold(7u32, |n, b| n.wrapping_mul(31).wrapping_add(b.into()));
+    let (top, bottom) = TILES[seed as usize % TILES.len()];
+    Some(format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><g transform="translate(15.2 15.2) scale(1.4)" fill="none" stroke="white" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{drawing}</g></svg>"#
+    ))
+}
+
+/// A file whose text came escaped twice (`\\n` and `\\"` written out, on one
+/// line), as some models give what they just read back: put right.
+pub fn unescaped(content: &str) -> Option<String> {
+    if content.trim().contains('\n') || content.matches("\\n").count() < 2 {
+        return None;
+    }
+    let text: String = serde_json::from_str(&format!("\"{}\"", content.trim())).ok()?;
+    text.contains('\n').then_some(text)
+}
 
 /// What to correct in `files` (path, content), in plain words.
 pub fn app_remarks(files: &[(&str, &str)]) -> Vec<String> {
@@ -157,6 +209,17 @@ pub fn app_remarks(files: &[(&str, &str)]) -> Vec<String> {
     if re!(r"toISOString\(\)\s*\.\s*(?:slice|substring|substr|split)\(").is_match(&whole) {
         out.push("toISOString gives the day of Greenwich, wrong for a part of the night: use day(), addDays(), lastDays(), streak() from the SDK.".into());
     }
+    let last_days = re!(r"\b(\w+)\s*=\s*lastDays\(")
+        .captures_iter(&whole)
+        .filter_map(|c| c.get(1).map(|m| m.as_str()))
+        .chain(["lastDays("])
+        .any(|n| whole.contains(&format!("week({n}")));
+    if last_days {
+        out.push(
+            "week(lastDays(…)) shows every day as done: give it only the days that are done."
+                .into(),
+        );
+    }
     if re!(r#"<input[^>]*type=["']?(?:text|search|number)|<input[^>]*class=["'][^"']*h-input"#)
         .is_match(&whole)
         && !re!(r#"\bform\(|["']submit["']|onsubmit|["']input["']|\bsearch\(|oninput|["']change["']|onchange|Enter"#)
@@ -179,6 +242,25 @@ mod tests {
         }
         assert!(ICON_NAMES.len() > 100 && ICON_NAMES.contains("flame"));
         assert!(TOKENS.contains("--h-accent") && TOKENS.contains("--hb-line"));
+    }
+
+    #[test]
+    fn a_text_escaped_twice_is_put_right() {
+        let good = "const a = \"x\";\nif (a) {\n  b('\\n');\n}\n";
+        let twice = serde_json::to_string(good).unwrap();
+        let twice = &twice[1..twice.len() - 1];
+        assert_eq!(unescaped(twice).as_deref(), Some(good));
+        assert_eq!(unescaped(good), None);
+        assert_eq!(unescaped("a.join('\\n')"), None);
+    }
+
+    #[test]
+    fn every_icon_makes_a_tile() {
+        for name in ICON_NAMES.iter() {
+            let svg = app_icon(name, "user.app").expect(name);
+            assert!(svg.contains("stroke-linejoin=\"round\"><"), "{svg}");
+        }
+        assert!(app_icon("nope", "user.app").is_none());
     }
 
     #[test]

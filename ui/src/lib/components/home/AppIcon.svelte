@@ -2,6 +2,7 @@
 	// L'icône d'une app, d'un agent ou d'un service : un carré arrondi à peine teinté et une
 	// icône Lucide de la même teinte, tirée de l'identifiant (stable d'un
 	// démarrage à l'autre). Les SVG reçoivent leur couleur à la création (Servo).
+	import { memo } from '#lib/memo.js';
 	import { tint } from '#lib/palette.svelte.js';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
@@ -47,6 +48,8 @@
 						? LayoutDashboardIcon
 						: AppWindowIcon)
 	);
+	/** The icon the app comes with (in an <img>: its SVG never runs). */
+	const own = $derived(kind === 'app' ? memo.apps.find((a) => a.id === id)?.icon : undefined);
 	// It only changes with the theme (Settings › Appearance).
 	const rgb = $derived(tint(id).join(', '));
 	// Chaque exemplaire porte un numéro : sous Servo, de deux SVG au contenu
@@ -57,9 +60,13 @@
 	const sizeClass = { xl: 'size-8', lg: 'size-6', sm: 'size-4', xs: 'size-3' } as const;
 </script>
 
+{#if own}
+	<img class={['icon', size]} src={own} alt="" />
+{:else}
 <span class={['icon', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
 	<Icon class={sizeClass[size]} color="rgb({rgb})" strokeWidth={1.75} data-n={n} />
 </span>
+{/if}
 
 <style>
 	.icon {

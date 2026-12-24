@@ -412,6 +412,8 @@
 					try {
 						const done = await pulse.runLocal(a.id);
 						if (entry) pulse.clear(entry.key);
+						// « Fix it » shows its own result: it took the user there.
+						if (done && a.label !== 'Undo') return;
 						show(done ? 'Undone' : 'Nothing left to undo', done, inList, entry);
 					} catch (e) {
 						show(`Could not undo: ${message(e)}`, false, inList, entry, true);

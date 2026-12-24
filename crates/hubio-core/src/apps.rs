@@ -60,6 +60,10 @@ pub struct AppMeta {
     /// Le thread où elle a été écrite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<u64>,
+    /// Written by a task that had read untrusted content: its code is as
+    /// much to doubt as that content for the agent that reads it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untrusted: bool,
 }
 
 /// Droits approuvés par l'utilisateur, par app générée.
@@ -485,6 +489,54 @@ impl Core {
         })
     }
 
+    /// Runs `app_read`: the files of a generated app, for the agent that
+    /// changes it.
+    pub(crate) fn app_read(&self, arguments: &Value) -> Result<ToolRun, ToolError> {
+        let args: hubio_tools::app::AppReadArgs = serde_json::from_value(arguments.clone())
+            .map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let id: ComponentId = args
+            .app
+            .parse()
+            .map_err(|e: hubio_manifest::ManifestError| ToolError::Invalid(e.to_string()))?;
+        if !self.is_user_app(&id) || self.origin_of(&id) == crate::agents::Origin::External {
+            return Err(ToolError::Invalid(format!(
+                "{id} is not a generated app: only those can be read and rewritten"
+            )));
+        }
+        let failed = |e: anyhow::Error| ToolError::Failed(e.to_string());
+        let manifest = self.app_manifest(&id).map_err(failed)?;
+        let dir = &self.component_dirs[&id];
+        let mut files = Vec::new();
+        app_files(dir, dir, &mut files).map_err(failed)?;
+        let meta = self.app_meta(&id);
+        let mut output = json!({
+                "app": id,
+                "name": manifest.name,
+                "description": meta.description,
+                "capabilities": manifest.capabilities.iter().filter(|c| c.to_string() != WINDOW).collect::<Vec<_>>(),
+                "preview": manifest.preview.as_ref().map(|p| &p.label),
+                "pulse": manifest.pulse.as_ref().map(|p| &p.label),
+                "files": files.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+                "improve": crate::app_check::app_remarks(
+                    &files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect::<Vec<_>>(),
+                ),
+            })
+            .to_string();
+        // The files as they are, not as JSON texts: a model gives back what
+        // it reads, escapes included.
+        for (path, content) in &files {
+            output.push_str(&format!("\n\n===== {path} =====\n{content}"));
+        }
+        Ok(ToolRun {
+            output,
+            labels: Labels {
+                untrusted: meta.untrusted,
+                ..Labels::default()
+            },
+            undo: None,
+        })
+    }
+
     /// Exécute `app_create` pour l'agent `caller`, dans la tâche `task`.
     pub(crate) fn app_create(
         &mut self,
@@ -494,7 +546,12 @@ impl Core {
     ) -> Result<ToolRun, ToolError> {
         let invalid = |e: anyhow::Error| ToolError::Invalid(e.to_string());
         let failed = |e: anyhow::Error| ToolError::Failed(e.to_string());
-        let draft = AppDraft::parse(arguments)?;
+        let mut draft = AppDraft::parse(arguments)?;
+        for f in &mut draft.files {
+            if let Some(text) = crate::app_check::unescaped(&f.content) {
+                f.content = text;
+            }
+        }
         let dir = self.apps_dir().map_err(failed)?;
         let mut capabilities = draft.capabilities();
         self.check_app_capabilities(&capabilities)
@@ -595,6 +652,8 @@ impl Core {
             description: draft.description.trim().to_owned(),
             author: Some(caller.clone()),
             task: Some(task),
+            untrusted: self.tasks.get(&task).is_some_and(|t| t.labels.untrusted)
+                || (draft.app.is_some() && self.app_meta(&id).untrusted),
         };
         let path = write_app(&dir, &manifest, &meta, &draft).map_err(failed)?;
         // L'aperçu change de sens : l'ancienne carte ne vaut plus.
@@ -647,13 +706,20 @@ impl Core {
             },
             None => false,
         };
-        let improve = crate::app_check::app_remarks(
+        let mut improve = crate::app_check::app_remarks(
             &draft
                 .files
                 .iter()
                 .map(|f| (f.path.as_str(), f.content.as_str()))
                 .collect::<Vec<_>>(),
         );
+        if let Some(name) = &draft.icon
+            && crate::app_check::app_icon(name.trim(), "").is_none()
+        {
+            improve.push(format!(
+                "`icon`: no icon is named {name}, take one of those listed for the SDK's icon()."
+            ));
+        }
         let place = match (&hub, in_hub) {
             (Some(h), true) => format!("The app is in the hub {h} and in the Apps gallery"),
             (Some(h), false) => {
@@ -745,6 +811,26 @@ pub(crate) fn is_component_tool(t: &dyn hubio_tools::Tool) -> bool {
 }
 
 /// Écrit `<dir>/<id>/` d'un coup : dossier temporaire puis renommage.
+/// The files an agent wrote in `dir` (not the manifest nor what the core
+/// keeps), with their path in the app.
+fn app_files(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> anyhow::Result<()> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            app_files(root, &path, out)?;
+            continue;
+        }
+        let name = path.strip_prefix(root)?.to_string_lossy().into_owned();
+        // The icon is the core's own drawing: `icon` changes it.
+        if name != META && name != "icon.svg" && check_path(&name).is_ok() {
+            out.push((name, std::fs::read_to_string(&path)?));
+        }
+    }
+    Ok(())
+}
+
 fn write_app(
     dir: &Path,
     manifest: &Manifest,
@@ -770,6 +856,20 @@ fn write_app(
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(path, &f.content)?;
+    }
+    if !tmp.join("icon.svg").exists() {
+        let icon = draft
+            .icon
+            .as_deref()
+            .and_then(|name| crate::app_check::app_icon(name.trim(), manifest.id.as_str()));
+        match icon {
+            Some(svg) => std::fs::write(tmp.join("icon.svg"), svg)?,
+            // A rewrite keeps the icon the app had.
+            None if target.join("icon.svg").is_file() => {
+                std::fs::copy(target.join("icon.svg"), tmp.join("icon.svg"))?;
+            }
+            None => {}
+        }
     }
     restrict(&tmp)?;
     if target.exists() {

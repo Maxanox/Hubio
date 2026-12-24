@@ -20,7 +20,7 @@ provides = ["task:create-app"]
 
 [agent]
 tier = "default"
-tools = ["app_catalog", "app_create"]
+tools = ["app_catalog", "app_read", "app_create"]
 plan = "never"
 
 [agent.limits]

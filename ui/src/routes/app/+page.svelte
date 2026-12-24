@@ -1,3 +1,8 @@
+<script module lang="ts">
+	/** The version each open view runs: an app rewritten since opens again. */
+	const running = new Map<number, string>();
+</script>
+
 <script lang="ts">
 	// Une app ouverte seule, en plein écran (/app?id=…), depuis la galerie
 	// (maquette paradigmes/j2) : une barre fine « Apps › Notes », l'app dans
@@ -11,6 +16,7 @@
 	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { memo } from '#lib/memo.js';
+	import { sayAppError } from '#lib/app-errors.js';
 	import AppRights from '#lib/components/home/AppRights.svelte';
 
 	const id = $derived(params().get('id') ?? '');
@@ -50,12 +56,19 @@
 		launch = Date.now();
 		declareZone();
 		try {
-			const already = findView(windows, id);
+			let already = findView(windows, id);
 			// Un repère (une ligne d'un widget) : l'app s'ouvre dessus.
 			const item = params().get('item') ?? '';
+			if (already && app && (running.get(already.id) ?? app.version) !== app.version) {
+				await shell.close(already.id).catch(() => {});
+				already = undefined;
+			}
 			// Une seule vue par app : celle déjà ouverte se ferme d'abord.
 			if (item && already) await shell.close(already.id).catch(() => {});
-			await (item ? shell.launch(id, { item }) : already ? shell.focus(already.id) : shell.launch(id));
+			if (item || !already) {
+				const opened = await shell.launch(id, item ? { item } : {});
+				if (app) running.set(opened, app.version);
+			} else await shell.focus(already.id);
 			// Hubio s'est ouvert pendant le lancement : l'app passerait devant lui.
 			if (session.modal) {
 				afterModal = true;
@@ -68,7 +81,15 @@
 	$effect(() => {
 		if (!session.modal && afterModal) {
 			afterModal = false;
-			untrack(open);
+			untrack(() => void reread().then(open));
+		} else if (!session.modal) {
+			// Hubio may have just rewritten it: the open view runs the old one.
+			untrack(async () => {
+				if (!app?.generated) return;
+				const old = view && (running.get(view.id) ?? app?.version);
+				await reread();
+				if (old && app && app.version !== old && !session.modal) void open();
+			});
 		}
 	});
 
@@ -85,6 +106,7 @@
 		try {
 			const w = await shell.windows();
 			if (JSON.stringify(w.windows) !== JSON.stringify(windows)) windows = w.windows;
+			sayAppError(view, app);
 			if (error.startsWith('Reading: ')) error = '';
 		} catch (e) {
 			error = 'Reading: ' + (e as Error).message;

@@ -28,6 +28,8 @@ export interface WindowInfo {
 	floating?: FloatFrame;
 	/** A Web page of a hub's Web tab (app_id WEB_PAGE_APP), not an app. */
 	web?: WebPageInfo;
+	/** The first error the app did not catch, in its own words. */
+	error?: string | null;
 }
 
 /** The pseudo app id of a Web page open in a hub's Web tab. */

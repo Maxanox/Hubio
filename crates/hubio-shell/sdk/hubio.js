@@ -37,6 +37,10 @@ export function readable(initial, start) {
     for (const fn of [...subscribers]) fn(value);
   };
   return {
+    /** What it is worth now. */
+    get() {
+      return get(this);
+    },
     subscribe(fn) {
       // Le premier abonné démarre le store avant d'être inscrit : il reçoit
       // une seule fois la valeur de départ.
@@ -70,6 +74,8 @@ export function writable(initial) {
     },
     set,
     update: (fn) => set(fn(value)),
+    /** What it is worth now. */
+    get: () => value,
   };
 }
 
@@ -236,6 +242,12 @@ export const preview = widget;
  *  l'app se ferme. done : au plus un message toutes les 5 s. */
 export const pulse = {
   set(activity) {
+    // With `ends_at` Pulse counts down by itself: the time written as well
+    // would show twice, and late.
+    if (activity?.ends_at && /^\d{1,2}:\d{2}(:\d{2})?$/.test(String(activity.value ?? "").trim())) {
+      const { value, ...rest } = activity;
+      activity = rest;
+    }
     return call("pulse_set", activity);
   },
   clear() {
@@ -295,6 +307,7 @@ export function persisted(key, initial) {
   const ready = storage.get(key, initial).then((v) => written || store.set(v), () => {});
   return {
     subscribe: store.subscribe,
+    get: store.get,
     /** Resolved once the kept value is there. */
     ready,
     set(value) {
@@ -504,7 +517,6 @@ export function filter(store, query, fields, pick = (d) => d) {
 // like h().
 
 const SVG = "http://www.w3.org/2000/svg";
-let drawn = 0;
 
 /** A colour of the theme as it is now. The engine draws an SVG without the
  *  page's CSS: its colours are written on it, and again when the theme changes. */
@@ -515,6 +527,20 @@ function ink(tone) {
 function svg(tag, attributes) {
   const el = document.createElementNS(SVG, tag);
   for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+  return el;
+}
+// Two drawings that are the same at the same time: the engine shows one of them
+// only, so each has its number. A new number is a new image, blank for an
+// instant: a drawing made again (a clock redraws its page every second) takes
+// the number of one that has left the page.
+const drawings = new Map();
+function numbered(el, key) {
+  const used = drawings.get(key) || drawings.set(key, []).get(key);
+  const now = performance.now();
+  let i = used.findIndex((u) => now - u.at > 200 && !u.el.isConnected);
+  if (i < 0) i = used.length;
+  used[i] = { el, at: now };
+  el.dataset.n = i;
   return el;
 }
 const paint = (el) => el.setAttribute(el.dataset.paint, ink(el.dataset.tone));
@@ -540,9 +566,10 @@ export function icon(name, { size = 18, tone } = {}) {
   }
   const el = svg("svg", {
     viewBox: "0 0 24 24", width: size, height: size, fill: "none", "stroke-width": 1.75,
-    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", "data-n": (drawn += 1), class: "h-icon",
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "h-icon",
   });
   for (const [tag, attributes] of nodes) el.append(svg(tag, attributes));
+  numbered(el, `${name} ${size} ${tone}`);
   painted(el, "stroke", tone || "text");
   if (!tone) {
     // Its place says the rest, once it has one.
@@ -583,7 +610,8 @@ export function ring(progress, label = "", { size = 96, caption = "", tone = "ac
   const around = 2 * Math.PI * r;
   const part = Math.min(1, Math.max(0, Number(progress) || 0));
   const circle = { cx: size / 2, cy: size / 2, r, fill: "none", "stroke-width": width };
-  const el = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, "aria-hidden": "true", "data-n": (drawn += 1) });
+  const el = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, "aria-hidden": "true" });
+  numbered(el, `ring ${size}`);
   el.append(painted(svg("circle", circle), "stroke", "track"));
   if (part > 0)
     el.append(painted(svg("circle", { ...circle, "stroke-linecap": "round", "stroke-dasharray": `${around * part} ${around}`, transform: `rotate(-90 ${size / 2} ${size / 2})` }), "stroke", tone));
@@ -601,7 +629,7 @@ export function bars(data, { format: say = String, height = 140 } = {}) {
     all.map((p) => h("div", { class: "h-bars-one", title: `${p.label} ${say(p.value)}`.trim() },
       h("div", { class: "h-bars-room", style: { height: `${height}px` } },
         h("span", { class: "h-bars-value" }, p.value ? say(p.value) : ""),
-        h("i", { class: marked && !p.on ? "dim" : "", style: { height: `${Math.max(2, (p.value / top) * (height - 22))}px` } })),
+        h("i", { class: !p.value || (marked && !p.on) ? "dim" : "", style: { height: `${Math.max(2, (p.value / top) * (height - 22))}px` } })),
       h("span", { class: "h-label" }, p.label))));
 }
 
@@ -615,7 +643,8 @@ export function line(data, { format: say = String, height = 160, tone = "accent"
   const span = most - low || 1;
   const at = (p, i) => [all.length > 1 ? (i / (all.length - 1)) * 592 + 4 : 300, 8 + (1 - (p.value - low) / span) * (height - 16)];
   const path = all.map((p, i) => `${i ? "L" : "M"}${at(p, i).map((n) => n.toFixed(1)).join(" ")}`).join("");
-  const el = svg("svg", { viewBox: `0 0 600 ${height}`, preserveAspectRatio: "none", width: "100%", height, "aria-hidden": "true", "data-n": (drawn += 1) });
+  const el = svg("svg", { viewBox: `0 0 600 ${height}`, preserveAspectRatio: "none", width: "100%", height, "aria-hidden": "true" });
+  numbered(el, "line");
   if (all.length) {
     el.append(painted(svg("path", { d: `${path}L${at(all[all.length - 1], all.length - 1)[0]} ${height}L${at(all[0], 0)[0]} ${height}Z`, "fill-opacity": 0.14 }), "fill", tone));
     el.append(painted(svg("path", { d: path, fill: "none", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }), "stroke", tone));

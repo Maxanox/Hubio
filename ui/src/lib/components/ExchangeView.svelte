@@ -218,6 +218,10 @@
 		white-space: pre-wrap;
 		overflow-wrap: break-word;
 	}
+	/* A new request starts a new exchange: more room above it. */
+	.exchange:not(:first-child) > .request {
+		margin-top: 1rem;
+	}
 	.request :global(.hb-object) {
 		white-space: normal;
 	}

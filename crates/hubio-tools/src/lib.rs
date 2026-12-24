@@ -408,6 +408,7 @@ impl Registry {
         registry.add(Arc::new(task::ChangesList));
         registry.add(Arc::new(task::ChangesUndo));
         registry.add(Arc::new(app::AppCatalog));
+        registry.add(Arc::new(app::AppRead));
         registry.add(Arc::new(app::AppCreate));
         registry.add(Arc::new(agent::AgentCreate));
         registry.add(Arc::new(agent::AgentUpdate));
