@@ -14,8 +14,8 @@ cargo dev demo --model gemini
 ```
 
 Sans `--model`, la démo garde le modèle déjà choisi. La première fois est
-longue : un morceau de Servo (`third_party/servo-net`) a changé et se
-recompile. Il faut Rust 1.92 ou plus récent (`rustup update` sinon). Les
+longue : deux morceaux de Servo (`third_party/servo-net` et
+`third_party/servo-layout`) ont changé et se recompilent. Il faut Rust 1.92 ou plus récent (`rustup update` sinon). Les
 données de la démo restent où elles étaient ; revenir à `main` ne perd rien,
 mais `main` ignore ce qu'il ne connaît pas (l'agenda, les blocs `agenda` et
 `web` d'un hub rangé à la main).
@@ -58,9 +58,9 @@ dans l'agenda, change le thème et mène à toutes les pages.
 
 <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>D</kbd> met l'app ou la page devant à droite
 de l'écran, et elle y reste pendant qu'on change d'endroit à gauche. Le même
-raccourci échange les deux, ou rend tout l'écran à celle de droite. Les pages
-de Hubio, Docs et Tables se resserrent quand il reste peu de place
-([côte à côte](../cote-a-cote.md)).
+raccourci échange les deux, ou rend tout l'écran à celle de droite. Une page
+en visite peut rester à droite aussi. Les pages de Hubio, Docs et Tables se
+resserrent quand il reste peu de place ([côte à côte](../cote-a-cote.md)).
 
 ### Le Web, comme on en a l'habitude
 
@@ -78,6 +78,26 @@ lisibles.
 plus de pubs, de menus ni de colonnes, dans les couleurs de Hubio. La page
 revient telle quelle à la deuxième pression. Essayé sur une page piégée du
 labo, sur GitHub et sur le blog de Node.js.
+
+### De vrais sites, affichés comme ailleurs
+
+![GitLab et Hex, dans Hubio](sites.webp)
+
+Ouvrir de vrais sites a montré des manques du moteur, corrigés un par un :
+
+- les icônes SVG étaient noires, absentes ou en carrés pleins ;
+- toute liste numérotée affichait « 0. », comme les lignes d'un morceau de code ;
+- les textes trop longs étaient coupés en pleine lettre, dans Hubio aussi ;
+- un panneau vide couvrait GitLab, faute de `:has()` ;
+- hex.pm sortait sans aucun style (politique de sécurité mal suivie) ;
+- boutons et champs avaient l'air d'un autre âge.
+
+YouTube, Twitch, GitLab, Node.js, PyPI, crates.io, RubyGems, Packagist, pub.dev
+et Hackage ont été regardés après cela. GitHub n'a pas pu l'être : le réseau de
+l'essai bloque l'hôte de ses styles.
+
+Un certificat invalide ne montre plus un cadenas vert : la page le dit, et si
+l'on continue, la pastille reste « Not secure ».
 
 ### Agenda et Files
 
@@ -105,6 +125,10 @@ trouvés par leur contenu et affichés.
 - Thème clair, sombre ou selon l'heure ; couleur d'accent.
 - `note` suivi d'une phrase dans la recherche : elle est gardée dans le doc
   Quick notes, sous son jour.
+- Le menu du logo (« Go anywhere ») mène aussi aux pages de Settings, et ferme
+  la page en visite quand on va ailleurs.
+- Le Store propose « Open » dès qu'une app est installée.
+- Un agent connecté par MCP (Claude Code, Claude Desktop) voit aussi l'agenda.
 - Un historique du presse-papiers, en mémoire seulement.
 - Le menu de l'ordinateur : son, luminosité, Wi-Fi, ce qui occupe la machine,
   veille et arrêt.
@@ -127,6 +151,13 @@ trouvés par leur contenu et affichés.
 - **Le basculeur du bas de la page Hubs est parti** : les apps ouvertes sont
   dans le menu du logo, sur toutes les pages.
 
+- **Porter deux morceaux de Servo plutôt qu'attendre.** `servo-net` l'était
+  déjà ; `servo-layout` s'y ajoute (2,4 Mo de source). Chaque changement est
+  noté dans leur `HUBIO.md`, à proposer à Servo ou à retirer à la mise à jour
+  suivante. C'est le prix d'un Web qu'on peut utiliser tous les jours.
+- **Un morceau de politique de sécurité assoupli.** Pour hex.pm, une feuille de
+  style du site lui-même est acceptée même si Servo a perdu son `nonce` ; celles
+  d'ailleurs restent refusées.
 - **Les invitations sont écrites par d'autres.** Hubio n'en voit d'abord que
   le nombre ; quand il les lit, sa demande est marquée comme ayant lu du
   contenu non fiable, et avec un modèle dans le nuage il redemande l'accord.
@@ -135,9 +166,9 @@ trouvés par leur contenu et affichés.
 
 - Les adresses iCal sont essayées contre un faux service Web, pas contre un
   vrai compte Google, Apple ou Outlook ; les fichiers `.ics`, oui.
-- Avec une clé Claude ou OpenAI (arrivées de `main`), la réponse vient d'un
-  bloc ; en direct seulement avec Gemini, Mistral, OpenRouter et les services
-  compatibles.
+- Avec une clé Claude ou OpenAI (arrivées de `main`), la réponse s'affiche
+  maintenant en direct, essayé contre de faux services : sans vraie clé, rien
+  ne prouve que les vrais répondent pareil.
 
 - Vidéo et musique dans les pages : Servo ne sait pas les lire en continu.
 - Une connexion par fenêtre surgissante (« Se connecter avec… ») peut échouer.

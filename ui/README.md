@@ -47,6 +47,10 @@ Servo 0.8 ne connaît pas `:focus-within` (et ignore toute la règle dont la
 liste de sélecteurs le contient) : pour le cadre d'un champ composé, poser
 une classe au focus (voir `.search.focus` dans Docs).
 
+`text-overflow: ellipsis`, `:has()`, les listes numérotées, `currentColor`
+dans un SVG et deux SVG identiques marchent, mais seulement grâce aux morceaux
+de Servo portés par Hubio (`third_party/servo-layout/HUBIO.md`).
+
 Pour ajouter un composant, copier sa source depuis le registre shadcn-svelte
 (`docs/src/lib/registry/ui/<nom>/` sur GitHub ; licence MIT, voir
 `src/lib/components/ui/LICENSE-shadcn-svelte.md`) et sa section de

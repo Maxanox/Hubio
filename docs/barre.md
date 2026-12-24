@@ -91,8 +91,13 @@ des hubs et l'onglet demandé : seul ce qui change vraiment roule.
 depuis lui : les lieux en tuiles, **Running** (apps ouvertes, avec ce que
 Pulse en dit : « 18:42 left », « playing » ; threads au travail), **Recent**
 (ce que le cœur garde de ce qu'on ouvre, `recent_uses`), puis Settings et
-Calm. Taper filtre lieux, hubs, onglets du hub, apps et outils ; Tab (ou la
-dernière ligne) passe ce qu'on a tapé à la recherche de Hubio.
+Calm. Taper filtre lieux, hubs, onglets du hub, apps, outils et pages de
+Settings ; Tab (ou la dernière ligne) passe ce qu'on a tapé à la recherche de
+Hubio. Aller ailleurs ferme la page en visite, puisqu'elle cacherait l'endroit
+demandé.
+
+Le bouton du panneau, dans la barre d'une app ou d'une visite, la met à côté du
+reste ([cote-a-cote.md](cote-a-cote.md)).
 
 Raccourci : action `anywhere` de Settings › Shortcuts (`Ctrl+Shift+Space`,
 `Super+G`, `Ctrl+Alt+G`), et **Super seul** (appuyé puis relâché sans autre

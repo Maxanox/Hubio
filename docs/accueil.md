@@ -20,7 +20,7 @@ range ces threads par état. On y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<k
 | Apps | Plus sur l'accueil depuis l'étape 3 des hubs : la barre système mène à la page **Apps** (`/apps`), une galerie d'icônes ; une app s'y ouvre seule, en plein écran (`/app?id=…`). « à approuver » y marque une app générée dont les droits attendent ton accord (un clic ouvre le panneau de ses droits, voir [apps-generees.md](apps-generees.md)). Voir [hubs.md](hubs.md#la-page-apps-et-lapp-seule) |
 | Threads | Les tâches menées par les agents, par état : **T'attendent** (un accord ou du budget, avec « Autoriser » sur place), **En cours**, **Inactifs** (en pause), **Résolus** (les cinq derniers). Un clic ouvre le fil du thread |
 | Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures, et un champ pour y écrire (voir « Écrire dans un thread ») |
-| Basculeur | En bas, toujours visible : « Accueil » et les apps ouvertes. Un clic ramène l'app devant, la croix la ferme |
+| Apps ouvertes | Dans le menu du logo (« Running »), sur toutes les pages. Voir [barre.md](barre.md) |
 
 Les agents ne sont pas des apps : ils sont natifs, n'ont pas de fenêtre et
 apparaissent comme les destinataires des threads. La page Activité
@@ -250,9 +250,9 @@ hotel in Lisbon to my projects doc ».
 Les apps tournent dans **le même moteur Web que l'accueil** : une WebView de
 la même instance Servo par app, dans la même fenêtre (décision 17 dans
 [decisions.md](decisions.md)). Ouvrir une app, c'est créer sa WebView ; le
-shell l'affiche dans la zone centrale de l'accueil, entre la barre système et
-le basculeur, qui restent visibles. Un clic sur la barre système, le bouton
-**Accueil** du basculeur ou <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>
+shell l'affiche dans la zone centrale de l'accueil, sous la barre système, qui
+reste visible. Un clic dans la barre ou
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>
 ramènent l'accueil ; <kbd>Alt</kbd>+<kbd>Tab</kbd> (ou
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd>) passe à l'app suivante ;
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> ferme celle du premier plan. Une

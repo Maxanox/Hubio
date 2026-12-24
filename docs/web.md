@@ -266,6 +266,26 @@ Hubio le dessine dans l'accueil, jamais dans la page, et dit qui demande.
 Toutes ces touches se changent dans Settings › Shortcuts ; elles ne valent que
 devant une page du Web, une app garde les siennes.
 
+## Ce que Hubio ajoute à Servo
+
+Servo 0.9 dessine déjà la plupart des sites, mais de petits manques en abîment
+beaucoup. Hubio porte donc deux de ses morceaux, `third_party/servo-layout` et
+`third_party/servo-net` ; leur `HUBIO.md` dit chaque changement et ce qu'il ne
+fait pas :
+
+- une ligne trop longue finit par « … » (`text-overflow`) ;
+- les icônes SVG prennent la couleur du texte ou celle que disent les feuilles
+  de style, et celles rangées dans un autre fichier (`<use>`) sont dessinées ;
+- masques (`mask-image`) et titres en dégradé (`background-clip: text`) ;
+- listes numérotées et compteurs ;
+- `:has()`, avec ce qui change dans la page ;
+- boutons et champs sans style ont l'allure d'aujourd'hui, claire ou sombre ;
+- les feuilles d'un site qui exige un `nonce` (CSP) sont acceptées.
+
+Essayé sur YouTube, Twitch, GitLab, Node.js, PyPI, crates.io, RubyGems,
+Packagist, pub.dev, hex.pm et Hackage. Manquent encore : `@container` (un site
+retombe sur sa mise en page de base) et `line-clamp`.
+
 ## Limites
 
 - Ctrl 1–9 ne change d'onglet que si l'accueil a le clavier (comme pour les

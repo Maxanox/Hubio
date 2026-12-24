@@ -145,7 +145,12 @@ montrer la destination avant d'ouvrir est à faire avec le lot 5.
 - Échap n'arrive jamais à la page (il ferme la visite) ; un formulaire
   d'une app Web envoyé vers un autre site y repart en simple lecture.
 - Un lien qui demande une nouvelle fenêtre s'ouvre dans la même visite.
+- Un certificat qui ne prouve rien (expiré, auto-signé, mauvais nom) donne une
+  page qui le dit. « Continue anyway » l'accepte pour ce site et ce certificat,
+  jusqu'à l'arrêt de Hubio ; la pastille dit alors « Not secure », en ambre,
+  jamais un cadenas (`third_party/servo-net/proofs.rs`).
 - Pas de vidéo ni de musique (voir [apps-web.md](apps-web.md)). Listes,
   messages, téléchargements, recherche : voir [web.md](web.md).
-- Le lecteur (Reader / Live page), « Keep in hub » et « Make it an app » ne
-  sont pas encore là : le bandeau n'a que la navigation.
+- Le bandeau a aussi la lecture (F9), « Open as a tab » et le panneau, qui
+  garde la page à droite ([cote-a-cote.md](cote-a-cote.md)). « Make it an app »
+  n'y est pas encore.

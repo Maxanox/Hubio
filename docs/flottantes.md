@@ -49,9 +49,9 @@ redimensionner ; la taille minimale s'applique), `&off=1` (revenir).
 
 Le rendu (`crates/hubio-shell/src/engine/`) :
 
-- une app qui a `[pip]` a **son propre tampon** dès son ouverture (les autres
-  partagent le tampon commun) : elle peut être dessinée en même temps que
-  l'app du premier plan sans être rechargée ;
+- chaque app a **son propre tampon** : celle qui flotte est dessinée en même
+  temps que l'app du premier plan sans être rechargée. Une app cachée réduit
+  le sien à un pixel ;
 - l'accueil dessine le **cadre** (`FloatingFrames.svelte`, monté par le
   layout sur toutes les pages) : barre de titre, bord, poignée ;
 - la copie de Servo (`glBlitFramebuffer`) est un rectangle opaque. Pour les
