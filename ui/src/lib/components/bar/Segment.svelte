@@ -54,7 +54,8 @@
 		setTimeout(() => (layers = layers.filter((c) => c.id !== leaving.id)), 180);
 	});
 
-	// The width: that of the current label, measured on a hidden double.
+	// The width: that of the current label, measured on a hidden double, plus
+	// a pixel, since the measure is rounded.
 	let measured = $state(0);
 	let before = 0;
 	let shrinking = $state(false);
@@ -93,7 +94,7 @@
 
 <button
 	class={['seg', last && 'last', open && 'open', entering && 'entering', shrinking && 'shrinking']}
-	style:width={measured ? `${measured + 16}px` : undefined}
+	style:width={measured ? `${measured + 17}px` : undefined}
 	aria-haspopup="menu"
 	aria-expanded={open}
 	{onclick}

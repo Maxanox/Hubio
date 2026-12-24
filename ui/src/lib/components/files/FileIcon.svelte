@@ -1,32 +1,33 @@
 <script lang="ts" module>
 	// The icon of a file by its kind; a picture shows itself.
-	import type { Component } from 'svelte';
+	// Phosphor in two tones: what a thing is, not a command (docs/icons.md).
+	import type { IconComponent } from '#lib/icon.js';
 	import { entryOf, fileUrl, kindOf, type FileKind } from '#lib/files.js';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-	import ImageIcon from '@lucide/svelte/icons/image';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import FileTypeIcon from '@lucide/svelte/icons/file-type';
-	import FileCodeIcon from '@lucide/svelte/icons/file-code';
-	import FileSpreadsheetIcon from '@lucide/svelte/icons/file-spreadsheet';
-	import MusicIcon from '@lucide/svelte/icons/music';
-	import FilmIcon from '@lucide/svelte/icons/film';
-	import FileArchiveIcon from '@lucide/svelte/icons/file-archive';
-	import FileIconPlain from '@lucide/svelte/icons/file';
-	import NotebookTextIcon from '@lucide/svelte/icons/notebook-text';
+	import FolderIcon from 'phosphor-svelte/lib/FolderIcon';
+	import ImageIcon from 'phosphor-svelte/lib/ImageIcon';
+	import FilePdfIcon from 'phosphor-svelte/lib/FilePdfIcon';
+	import NotebookIcon from 'phosphor-svelte/lib/NotebookIcon';
+	import FileTextIcon from 'phosphor-svelte/lib/FileTextIcon';
+	import FileCodeIcon from 'phosphor-svelte/lib/FileCodeIcon';
+	import TableIcon from 'phosphor-svelte/lib/TableIcon';
+	import MusicNoteIcon from 'phosphor-svelte/lib/MusicNoteIcon';
+	import FilmStripIcon from 'phosphor-svelte/lib/FilmStripIcon';
+	import FileArchiveIcon from 'phosphor-svelte/lib/FileArchiveIcon';
+	import FileIcon from 'phosphor-svelte/lib/FileIcon';
 
-	const ICONS: Record<FileKind, Component<Record<string, unknown>>> = {
+	const ICONS: Record<FileKind, IconComponent> = {
 		folder: FolderIcon,
 		image: ImageIcon,
-		pdf: FileTypeIcon,
-		doc: NotebookTextIcon,
+		pdf: FilePdfIcon,
+		doc: NotebookIcon,
 		office: FileTextIcon,
 		text: FileTextIcon,
 		code: FileCodeIcon,
-		sheet: FileSpreadsheetIcon,
-		audio: MusicIcon,
-		video: FilmIcon,
+		sheet: TableIcon,
+		audio: MusicNoteIcon,
+		video: FilmStripIcon,
 		archive: FileArchiveIcon,
-		other: FileIconPlain
+		other: FileIcon
 	};
 	/** The icon alone, for a place that draws it by itself. */
 	export const iconOfPath = (path: string) => ICONS[kindOf(entryOf(path))];
@@ -51,7 +52,7 @@
 	<img class={['thumb', size]} {src} alt="" onerror={() => (broken = src)} />
 {:else}
 	<span class={['icon', size]}>
-		{#key color}<Icon class={size === 'lg' ? 'size-10' : size === 'xs' ? 'size-3.5' : 'size-4'} {color} strokeWidth={size === 'lg' ? 1.25 : 1.75} data-n="file-{n}-{color}" />{/key}
+		{#key color}<Icon class={size === 'lg' ? 'size-10' : size === 'xs' ? 'size-3.5' : 'size-4'} {color} weight={size === 'xs' ? 'regular' : 'duotone'} data-n="file-{n}-{color}" />{/key}
 	</span>
 {/if}
 

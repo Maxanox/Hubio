@@ -877,13 +877,19 @@ avant le prototype ».
     pourrait cacher une carte d'accord). Les consignes sont écrites par
     l'utilisateur seul et données aux agents qui dessinent. Voir
     [appearance.md](appearance.md).
-74. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+74. **Deux jeux d'icônes, Lucide et Phosphor.** Demande de Maxence
+    (24 décembre 2026) : prendre dans tout l'OS, widgets compris, celle qui
+    convient le mieux. Lucide pour les commandes, Phosphor en deux tons pour
+    les identités (apps, hubs, sujets). Les deux jeux entiers sont dans une
+    crate commune au cœur et au shell : un agent cherche une icône par son
+    sujet au lieu de choisir parmi soixante. Voir [icons.md](icons.md).
+75. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
     `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
     chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
     si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
     ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
     Voir [files.md](files.md).
-75. **Le profil de développement optimise les dépendances.** Même branche. La
+76. **Le profil de développement optimise les dépendances.** Même branche. La
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.

@@ -84,7 +84,8 @@ impl Look {
         all.insert("color-scheme", self.scheme());
         let all = serde_json::to_string(&all).unwrap_or_default();
         format!(
-            "for (const [k, v] of Object.entries({all})) document.documentElement.style.setProperty(k, v)"
+            "for (const [k, v] of Object.entries({all})) document.documentElement.style.setProperty(k, v); \
+             window.dispatchEvent(new Event('hubio:look'))"
         )
     }
 }

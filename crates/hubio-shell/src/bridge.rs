@@ -2642,7 +2642,35 @@ const THEME: &[(&str, &[u8])] = &[
     ),
 ];
 
+/// `icons/lucide/<name>.svg` and `icons/ph/<weight>/<name>.svg`, in
+/// `currentColor`: for Hubio's pages and for any app (docs/icons.md).
+fn serve_icon(path: &str) -> BridgeResponse {
+    let icon = path.strip_suffix(".svg").and_then(|p| {
+        let parts: Vec<&str> = p.split('/').collect();
+        match parts[..] {
+            ["lucide", name] => hubio_icons::find(name)
+                .filter(|i| !i.is_phosphor())
+                .map(|i| i.svg("")),
+            ["ph", weight, name] if hubio_icons::WEIGHTS.contains(&weight) => {
+                hubio_icons::find_phosphor(name).map(|i| i.svg(weight))
+            }
+            _ => None,
+        }
+    });
+    match icon {
+        Some(svg) => BridgeResponse {
+            status: 200,
+            content_type: "image/svg+xml",
+            body: svg.into_bytes(),
+        },
+        None => BridgeResponse::error(404, format!("no such icon: {path}")),
+    }
+}
+
 fn serve_theme(path: &str) -> BridgeResponse {
+    if let Some(icon) = path.strip_prefix("icons/") {
+        return serve_icon(icon);
+    }
     match THEME.iter().find(|(name, _)| *name == path) {
         Some((name, body)) => {
             let mut body = body.to_vec();
@@ -2767,6 +2795,17 @@ mod tests {
             200
         );
         assert_eq!(b.handle("hubio://theme/../Cargo.toml").status, 404);
+        let icon = |p: &str| b.handle(&format!("hubio://theme/icons/{p}"));
+        assert_eq!(icon("lucide/flame.svg").content_type, "image/svg+xml");
+        assert_eq!(icon("ph/duotone/guitar.svg").status, 200);
+        for none in [
+            "lucide/no-such.svg",
+            "ph/huge/guitar.svg",
+            "ph/fill/../x",
+            "",
+        ] {
+            assert_eq!(icon(none).status, 404, "{none}");
+        }
         // KaTeX, pour les formules : le script, sa feuille et chaque police
         // que la feuille cite.
         assert_eq!(b.handle("hubio://theme/katex/katex.min.js").status, 200);

@@ -11,7 +11,7 @@
 // (`setLucideProps`), en couleurs rgb() lues dans le thème. Ailleurs que sous
 // Servo, rien n'est fait et les icônes gardent `currentColor`.
 
-import { tick } from 'svelte';
+import { setContext, tick } from 'svelte';
 import { setLucideProps } from '@lucide/svelte';
 import { ink } from './palette.svelte.js';
 
@@ -30,15 +30,25 @@ export async function repaintIcons(): Promise<void> {
 }
 
 /**
- * Under Servo, gives the Lucide icons made below the calling component the
- * text's colour (call it while the component starts). It follows the theme.
+ * Under Servo, gives the Lucide and Phosphor icons made below the calling
+ * component the text's colour (call it while the component starts). It
+ * follows the theme.
  */
 export function iconColors(name = 'foreground'): void {
 	if (!isServo()) return;
+	const color = () => (name === 'primary-foreground' ? ink.onLight : name === 'destructive' ? ink.danger : ink.text);
 	setLucideProps({
 		get color() {
-			return name === 'primary-foreground' ? ink.onLight : name === 'destructive' ? ink.danger : ink.text;
+			return color();
 		}
+	});
+	// Phosphor's own context, by its key: its helper is only exported with the
+	// 1,500 icons.
+	setContext(Symbol.for('phosphor-svelte:ctx'), {
+		get color() {
+			return color();
+		},
+		'data-phosphor': ''
 	});
 }
 

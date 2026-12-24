@@ -12,7 +12,7 @@
 	import { scene } from './art.js';
 	import './fonts.css';
 	import Brick from './Brick.svelte';
-	import { ICONS } from './icons.js';
+	import NamedIcon from '../NamedIcon.svelte';
 	import { n as number } from '#lib/svg-number.js';
 	import { cardFor, color, fontStyle, lookOf, ownColors, pageLook, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
 
@@ -238,7 +238,6 @@
 	{#if buttons.length > 0}
 		<span class="actions">
 			{#each buttons as a (a.id)}
-				{@const Icon = a.icon ? ICONS[a.icon] : undefined}
 				<button
 					class={['action', toConfirm === a.id && 'confirm', done === a.id && 'done']}
 					disabled={running !== null}
@@ -249,7 +248,7 @@
 				>
 					{#if done === a.id}✓ Done
 					{:else}
-						{#if Icon}<Icon size={14} data-n={a.id} />{/if}
+						{#if a.icon}<NamedIcon name={a.icon} size={14} color={color(look, toConfirm === a.id ? 'warn' : 'text')} />{/if}
 						{toConfirm === a.id ? `Confirm: ${a.label}` : a.label}
 					{/if}
 				</button>

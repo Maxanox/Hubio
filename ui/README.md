@@ -7,7 +7,9 @@ page ne parle au cœur que par `hubio://core/…`, via le client typé de
 
 Composants : [shadcn-svelte](https://shadcn-svelte.com) (style « vega »,
 copiés dans `src/lib/components/ui/`, à nous de les modifier), Tailwind 4 et
-les icônes [Lucide](https://lucide.dev) (`@lucide/svelte`).
+les icônes [Lucide](https://lucide.dev) (`@lucide/svelte`) et
+[Phosphor](https://phosphoricons.com) (`phosphor-svelte`), selon celle qui
+montre le mieux la chose (`docs/icons.md`).
 
 Le thème est dans `theme/hubio.css`, en CSS simple : la police (Inter,
 embarquée, licence OFL), les jetons `--hb-*` (couleurs, rayons, tailles de

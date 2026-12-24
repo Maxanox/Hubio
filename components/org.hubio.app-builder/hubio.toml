@@ -6,11 +6,13 @@
 # l'utilisateur ne les a pas approuvés depuis l'accueil.
 id = "org.hubio.app-builder"
 name = "App builder"
-version = "0.2.0"
+version = "0.3.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
   "app:*:create",
+  # Chercher une icône par son sujet (docs/icons.md).
+  "widget:*:read",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -20,7 +22,7 @@ provides = ["task:create-app"]
 
 [agent]
 tier = "default"
-tools = ["app_catalog", "app_read", "app_create"]
+tools = ["icon_search", "app_catalog", "app_read", "app_create"]
 plan = "never"
 
 [agent.limits]

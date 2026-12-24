@@ -239,6 +239,10 @@ Unstyled components (behaviour, not looks):
   (e.g. `d => d.entries`); `render(item)` returns an element (made with `h`);
 - `bind(target, store, (value, el) => …)`: any other rendering;
 - `h("li", { class: "x", onclick: f }, "text", child)`: creates an element;
+- `icon("search", { size: 16 })`: an icon as an element, in the color of the
+  text around it. Find names with `icon_search`: a plain name is a Lucide
+  icon (buttons, menus), `ph:` a Phosphor one, for a subject:
+  `icon("ph:guitar", { weight: "duotone", size: 24, color: "var(--h-accent)" })`;
 - `tabs(root)` (buttons `[data-tab]`, panels `[data-panel]`),
   `toggle(button, target)`, `search(input)` (store of the typed text),
   `filter(store, query, ["field"], pick)`.
@@ -321,7 +325,7 @@ dark and the accent.
 - Files: `index.html` is required; extensions html, css, js, mjs, json, svg,
   txt, md; 16 files and 1 MiB at most.
 - No external resource (no CDN, no font, no online image): everything is in
-  the app or in the SDK. No emoji (the font has none): use SVG.
+  the app or in the SDK. No emoji (the font has none): use `icon()`, or your own SVG.
 - Handle the three cases of each piece of data: loading, error (missing
   right, not approved yet: show the message), data.
 - Interface in English, plain, in Hubio's own theme: only its `--hb-*`

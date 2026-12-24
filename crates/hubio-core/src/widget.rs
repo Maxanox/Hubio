@@ -34,79 +34,6 @@ pub const MAX_BYTES: usize = 48 * 1024;
 /// nombre libre, pour que les widgets se ressemblent.
 pub const TEXT_SIZES: &[u64] = &[11, 13, 15, 17, 20, 24, 28, 34, 40, 48, 56, 64, 80, 96];
 
-/// Les icônes permises (noms de Lucide). À garder égal à `ICONES` de
-/// `ui/src/lib/components/widget/icons.ts`.
-pub const ICONS: &[&str] = &[
-    "activity",
-    "alarm-clock",
-    "arrow-down",
-    "arrow-right",
-    "arrow-up",
-    "bell",
-    "book-open",
-    "briefcase",
-    "calendar",
-    "check",
-    "circle",
-    "circle-check",
-    "clock",
-    "cloud",
-    "cloud-drizzle",
-    "cloud-fog",
-    "cloud-lightning",
-    "cloud-moon",
-    "cloud-rain",
-    "cloud-snow",
-    "cloud-sun",
-    "cloud-sun-rain",
-    "coffee",
-    "droplet",
-    "droplets",
-    "dumbbell",
-    "file-text",
-    "flag",
-    "flame",
-    "gamepad-2",
-    "gift",
-    "globe",
-    "heart",
-    "house",
-    "leaf",
-    "list-checks",
-    "mail",
-    "map-pin",
-    "moon",
-    "music",
-    "package",
-    "pencil",
-    "phone",
-    "plane",
-    "play",
-    "plus",
-    "repeat",
-    "shopping-cart",
-    "snowflake",
-    "sparkles",
-    "star",
-    "sun",
-    "sunrise",
-    "sunset",
-    "target",
-    "thermometer",
-    "timer",
-    "train",
-    "trending-down",
-    "trending-up",
-    "trophy",
-    "umbrella",
-    "users",
-    "utensils",
-    "wallet",
-    "wind",
-    "x",
-    "zap",
-];
-
 /// Les illustrations que le shell sait dessiner (brique `art`). À garder
 /// égal à `art.ts`. Celles de [`ART_LEVELS`] montrent une valeur.
 pub const ART: &[&str] = &[
@@ -398,7 +325,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
         "text" => &[
             "text", "size", "weight", "color", "font", "lines", "align", "tabular", "strike",
         ],
-        "icon" => &["name", "size", "color", "fill"],
+        "icon" => &["name", "weight", "size", "color", "fill"],
         "art" => &["name", "value", "size"],
         "shape" => &["shape", "fill", "stroke", "stroke_width"],
         "path" => &["d", "fill", "stroke", "stroke_width", "cap", "dash"],
@@ -601,11 +528,23 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
             ink(w, path, obj, &mut out, "color", &here, need);
         }
         "icon" => {
-            match obj.get("name").and_then(Value::as_str) {
-                Some(n) if ICONS.contains(&n) => {
+            // A weight is Phosphor's: `heart` in duotone is `ph:heart`.
+            let weighted = obj.contains_key("weight");
+            let name = obj.get("name").and_then(Value::as_str);
+            match name.and_then(|n| icon_name(n, weighted)) {
+                Some(n) => {
+                    if weighted {
+                        if n.starts_with(hubio_icons::PHOSPHOR_PREFIX) {
+                            word(w, path, obj, &mut out, "weight", hubio_icons::WEIGHTS);
+                        } else {
+                            w.faults.push(format!(
+                                "{path}.weight: {n} is a Lucide icon, it has no weight; leave it out or take a Phosphor icon (ph:…, found with icon_search)"
+                            ));
+                        }
+                    }
                     out.insert("name".into(), Value::from(n));
                 }
-                other => w.faults.push(unknown_icon(path, other)),
+                None => w.faults.push(unknown_icon(path, name)),
             }
             num(w, path, obj, &mut out, "size", 10.0, 96.0);
             paint(w, path, obj, &mut out, "fill");
@@ -834,24 +773,32 @@ pub fn nearest_text_size(n: f64) -> u64 {
         .expect("échelle non vide")
 }
 
-/// Une icône inconnue : les plus proches d'abord (même mot), puis toutes.
-fn unknown_icon(path: &str, name: Option<&str>) -> String {
-    let all = ICONS.join(", ");
-    let Some(name) = name else {
-        return format!("{path}.name: the name of an icon, one of {all}");
+/// The name to keep for an icon, or `None` if neither set has it. A name
+/// that only Phosphor has takes its prefix; with a weight, Phosphor's icon of
+/// that name wins.
+pub fn icon_name(name: &str, weighted: bool) -> Option<String> {
+    let icon = if weighted {
+        hubio_icons::find_phosphor(name).or_else(|| hubio_icons::find(name))
+    } else {
+        hubio_icons::find(name)
     };
-    let words: Vec<&str> = name.split('-').filter(|w| w.len() > 2).collect();
-    let near: Vec<&str> = ICONS
+    icon.map(|i| i.full_name())
+}
+
+/// An unknown icon: those that fit its words.
+fn unknown_icon(path: &str, name: Option<&str>) -> String {
+    let Some(name) = name else {
+        return format!("{path}.name: the name of an icon (icon_search finds one)");
+    };
+    let near: Vec<String> = hubio_icons::search(name, 8)
         .iter()
-        .copied()
-        .filter(|i| i.split('-').any(|p| words.contains(&p)) || i.starts_with(name))
-        .take(6)
+        .map(hubio_icons::Icon::full_name)
         .collect();
     if near.is_empty() {
-        format!("{path}.name: no icon {name:?}; use one of {all}")
+        format!("{path}.name: no icon {name:?}; look for one with icon_search")
     } else {
         format!(
-            "{path}.name: no icon {name:?}; closest: {}. All icons: {all}",
+            "{path}.name: no icon {name:?}; closest: {}. Look for others with icon_search",
             near.join(", ")
         )
     }
@@ -1404,11 +1351,36 @@ mod tests {
     }
 
     #[test]
+    fn icons_of_both_sets() {
+        let v = ok(json!({"type": "stack", "children": [
+            {"type": "icon", "name": "flame"},
+            {"type": "icon", "name": "ph:guitar", "weight": "duotone", "fill": "accent"},
+            {"type": "icon", "name": "piano-keys"},
+            {"type": "icon", "name": "heart", "weight": "fill"},
+        ]}));
+        let names: Vec<_> = (0..4).map(|i| &v["children"][i]["name"]).collect();
+        assert_eq!(names, ["flame", "ph:guitar", "ph:piano-keys", "ph:heart"]);
+        assert_eq!(v["children"][1]["weight"], "duotone");
+        let f = faults(json!({"type": "stack", "children": [
+            {"type": "icon", "name": "guitars"},
+            {"type": "icon", "name": "ph:heart", "weight": "huge"},
+            {"type": "icon", "name": "badge-check", "weight": "fill"},
+        ]}))
+        .join("\n");
+        assert!(f.contains("closest: ") && f.contains("ph:guitar"), "{f}");
+        assert!(f.contains("children[1].weight"), "{f}");
+        assert!(
+            f.contains("children[2].weight: badge-check is a Lucide"),
+            "{f}"
+        );
+    }
+
+    #[test]
     fn errors_are_precise() {
         let f = faults(json!({"type": "stack", "children": [
             {"type": "div"},
             {"type": "text", "text": "x", "size": 14, "onclick": "alert(1)"},
-            {"type": "icon", "name": "skull"},
+            {"type": "icon", "name": "no-such-icon"},
             {"type": "shape", "fill": "red"},
         ]}));
         let all = f.join("\n");
