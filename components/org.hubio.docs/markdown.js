@@ -147,17 +147,24 @@ window.markdown = (() => {
         const items = [];
         while (i < lines.length && item.test(lines[i]) && /^\s*\d/.test(lines[i]) === ordered) {
           let text = lines[i].replace(item, "");
-          const task = /^\[([ xX])\]\s+(.*)$/.exec(text);
+          const line = i++;
+          // The lines of the same item, further in.
+          const more = [];
+          while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !item.test(lines[i])) more.push(lines[i++]);
+          // Code, or a formula: a block of its own.
+          const rest = more.some((l) => /^\s*(```|\$\$)/.test(l))
+            ? render(more.map((l) => l.slice(Math.min(/^\s*/.exec(l)[0].length, /^\s*/.exec(more[0])[0].length))).join("\n"))
+            : more.map((l) => `<br>${inline(l.trim())}`).join("");
+          const task = /^\[([ xX])\](?:\s+(.*))?$/.exec(text);
           if (task) {
             const done = task[1] !== " ";
             items.push(
               `<li class="task${done ? " done" : ""}">` +
-                `<span class="checkbox" data-line="${i}"></span><span>${inline(task[2])}</span></li>`,
+                `<span class="checkbox" data-line="${line}"></span><span>${inline(task[2] || "")}${rest}</span></li>`,
             );
           } else {
-            items.push(`<li>${inline(text)}</li>`);
+            items.push(`<li>${inline(text)}${rest}</li>`);
           }
-          i++;
         }
         const tag = ordered ? "ol" : "ul";
         // Une liste numérotée garde son premier numéro (un bloc de Docs

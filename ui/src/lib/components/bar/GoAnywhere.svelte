@@ -204,6 +204,12 @@
 			if (v !== breadcrumb.hub?.tab) breadcrumb.hub?.choose(v);
 			return;
 		}
+		// The hub on screen, on another of its tabs: its overview.
+		if (k === 'h' && breadcrumb.hub?.id === v && breadcrumb.hub.tab !== 'overview') {
+			breadcrumb.close(false);
+			breadcrumb.hub.choose('overview');
+			return;
+		}
 		if (k === 'wh') {
 			// A hub's Web tab: chosen in place if that hub is on screen.
 			// No hub: Home's Web tab (lot W6).

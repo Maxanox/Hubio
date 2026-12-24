@@ -2127,6 +2127,22 @@ fn serve_file(root: &Path, path: &str) -> BridgeResponse {
 const THEME: &[(&str, &[u8])] = &[
     ("hubio.css", include_bytes!("../../../ui/theme/hubio.css")),
     (
+        "fonts/inter-latin-400-italic.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-400-italic.woff2"),
+    ),
+    (
+        "fonts/inter-latin-600-italic.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-600-italic.woff2"),
+    ),
+    (
+        "fonts/inter-latin-ext-400-italic.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-ext-400-italic.woff2"),
+    ),
+    (
+        "fonts/inter-latin-ext-600-italic.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-ext-600-italic.woff2"),
+    ),
+    (
         "fonts/inter-latin-400-normal.woff2",
         include_bytes!("../../../ui/theme/fonts/inter-latin-400-normal.woff2"),
     ),

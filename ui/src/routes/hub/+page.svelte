@@ -1020,13 +1020,14 @@
 		</div>
 
 		{#if !session.modal}
-			{#if isWaiting.length > 0 && tab.kind === 'overview'}
+			<!-- One alone is already in the bar and in the Threads block. -->
+			{#if isWaiting.length > 1 && tab.kind === 'overview'}
 				<div
 					class="reminder"
 					style={box ? `left: ${Math.round(box.x + box.width / 2)}px` : undefined}
 				>
 					<BellIcon class="size-3.5" color={ink.warn} data-n={n()} />
-					{isWaiting.length === 1 ? '1 thing needs' : `${isWaiting.length} things need`} your approval in this hub
+					{isWaiting.length} things need your approval in this hub
 					<button class="hb-btn" onclick={() => choose({ kind: 'threads' })}>Review them all</button>
 				</div>
 			{/if}

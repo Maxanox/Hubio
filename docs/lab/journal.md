@@ -118,6 +118,21 @@ Files aussi est nouveau : parcourir, prévisualiser, renommer, déplacer,
 corbeille, tout s'annule. Les PDF, Word, PowerPoint et LibreOffice sont lus,
 trouvés par leur contenu et affichés.
 
+### Docs : écrire comme sur une feuille
+
+On clique dans le texte et on écrit. Entrée passe à la ligne suivante, les
+flèches vont d'une ligne à l'autre, `# `, `- `, `1. `, `[] ` ou `> ` donnent un
+titre, une liste, une case ou une citation, et `/` montre le reste (tableau,
+code, formule). Tout s'enregistre seul. Avant, chaque bloc s'ouvrait un par un
+dans un petit champ qui montrait ses signes Markdown.
+
+![Écrire dans Docs](docs.webp)
+
+- Si un agent change le passage que tu écris, rien n'est écrasé : les deux
+  textes sont montrés, et tu choisis.
+- L'historique compte quelques minutes d'écriture comme une seule version.
+- L'italique se voit enfin, dans tout l'OS : sa police manquait.
+
 ### Et partout
 
 - Les réponses s'affichent pendant qu'elles s'écrivent, et plusieurs threads

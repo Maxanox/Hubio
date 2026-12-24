@@ -29,6 +29,12 @@ use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+/// What the user writes in Docs is saved line by line. The last version of
+/// each of these times stands for the others, by the clock: writing for an hour
+/// leaves more than its last version.
+const WRITING_MS: u64 = 5 * 60 * 1000;
+/// Its author, in the base only: it is the user everywhere else.
+const WRITING: &str = "writing";
 /// Versions gardées par document.
 pub const KEEP_VERSIONS: i64 = 50;
 /// Un document retrouvé par son contenu après un déplacement : au moins
@@ -100,6 +106,9 @@ pub enum Author {
     Task(u64),
     /// L'utilisateur, dans une app qui écrit par blocs (Docs).
     User,
+    /// The same, line by line while writing: the versions of a few minutes
+    /// count as one in the history (`Version::writing`).
+    Writing,
 }
 
 impl Author {
@@ -109,6 +118,7 @@ impl Author {
             Author::Outside => "outside",
             Author::Task(_) => "agent",
             Author::User => "user",
+            Author::Writing => WRITING,
         }
     }
     fn task(self) -> Option<i64> {
@@ -515,7 +525,7 @@ impl DocStore {
                 Ok(Version {
                     rev: r.get(0)?,
                     ts_ms: r.get::<_, i64>(1)? as u64,
-                    author: r.get(2)?,
+                    author: author(r.get(2)?),
                     task: r.get::<_, Option<i64>>(3)?.map(|t| t as u64),
                     text: r.get(4)?,
                     ids: version_ids(r.get::<_, Option<String>>(5)?),
@@ -523,6 +533,29 @@ impl DocStore {
             })?
             .collect::<Result<_, _>>()?;
         Ok(out)
+    }
+
+    /// The versions to show: one per few minutes of writing.
+    pub fn history(&self, path: &str) -> anyhow::Result<Vec<Version>> {
+        let written: BTreeSet<i64> = {
+            let conn = self.lock();
+            let mut stmt = conn.prepare(
+                "SELECT v.rev FROM version v JOIN doc d ON d.doc = v.doc
+                 WHERE d.path = ?1 AND v.author = ?2",
+            )?;
+            stmt.query_map(params![path, WRITING], |r| r.get(0))?
+                .collect::<Result<_, _>>()?
+        };
+        let time = |v: &Version| written.contains(&v.rev).then_some(v.ts_ms / WRITING_MS);
+        let mut next = None;
+        let mut list = self.versions(path)?;
+        list.retain(|v| {
+            let time = time(v);
+            let stands = time.is_some() && time == next;
+            next = time;
+            !stands
+        });
+        Ok(list)
     }
 
     /// Le document à la version `since` (la dernière version gardée qui ne
@@ -568,7 +601,7 @@ impl DocStore {
                 Ok(Version {
                     rev: r.get(0)?,
                     ts_ms: r.get::<_, i64>(1)? as u64,
-                    author: r.get(2)?,
+                    author: author(r.get(2)?),
                     task: r.get::<_, Option<i64>>(3)?.map(|t| t as u64),
                     text: r.get(4)?,
                     ids: version_ids(r.get::<_, Option<String>>(5)?),
@@ -735,7 +768,7 @@ fn load_blocks(conn: &Connection, doc: &str) -> rusqlite::Result<Vec<StoredBlock
             raw: r.get(1)?,
             sep: r.get(2)?,
             rev: r.get(3)?,
-            author: r.get(4)?,
+            author: author(r.get(4)?),
             task: r.get::<_, Option<i64>>(5)?.map(|t| t as u64),
         })
     })?
@@ -792,6 +825,11 @@ fn version_ids(json: Option<String>) -> Option<Vec<String>> {
     json.and_then(|j| serde_json::from_str(&j).ok())
 }
 
+/// As the others know it.
+fn author(name: String) -> String {
+    if name == WRITING { "user".into() } else { name }
+}
+
 fn add_version(
     tx: &Connection,
     doc: &str,
@@ -805,9 +843,23 @@ fn add_version(
         "INSERT OR REPLACE INTO version(doc, rev, ts_ms, author, task, text, ids) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![doc, rev, now_ms() as i64, author.name(), author.task(), text, ids],
     )?;
+    // Those that another stands for go first, once there are too many: until
+    // then, each says what the user changed, and not an agent. The one right
+    // after an agent's stays: what the user put back there is told by it.
     tx.execute(
-        "DELETE FROM version WHERE doc = ?1 AND rev <= ?2",
-        params![doc, rev - KEEP_VERSIONS],
+        "DELETE FROM version WHERE doc = ?1 AND author = ?3
+         AND (SELECT COUNT(*) FROM version WHERE doc = ?1) > ?2
+         AND EXISTS (SELECT 1 FROM version n WHERE n.doc = ?1 AND n.author = ?3
+             AND n.ts_ms / ?4 = version.ts_ms / ?4
+             AND n.rev = (SELECT MIN(x.rev) FROM version x WHERE x.doc = ?1 AND x.rev > version.rev))
+         AND COALESCE((SELECT p.author FROM version p WHERE p.doc = ?1 AND p.rev < version.rev
+             ORDER BY p.rev DESC LIMIT 1), '') != 'agent'",
+        params![doc, KEEP_VERSIONS, WRITING, WRITING_MS as i64],
+    )?;
+    tx.execute(
+        "DELETE FROM version WHERE doc = ?1 AND rev NOT IN
+             (SELECT rev FROM version WHERE doc = ?1 ORDER BY rev DESC LIMIT ?2)",
+        params![doc, KEEP_VERSIONS],
     )?;
     Ok(())
 }
@@ -1046,6 +1098,34 @@ mod tests {
         assert_eq!(rev, 2);
         assert_eq!(blocks[0].rev, 1, "the heading did not change");
         assert_eq!(blocks[1].rev, 2);
+    }
+
+    #[test]
+    fn writing_leaves_a_version_per_few_minutes() {
+        let store = DocStore::open(None, None).unwrap();
+        let p = "~/Documents/Docs/a.md";
+        store
+            .sync(p, "0\n", "", &[("0\n", "")], Author::Import)
+            .unwrap();
+        for n in 1..=2 * KEEP_VERSIONS {
+            let text = format!("{n}\n");
+            store
+                .commit(p, &text, "", &[(&text, "")], vec![None], Author::Writing)
+                .unwrap();
+        }
+        // The first one is still there after many more than are kept.
+        let v = store.versions(p).unwrap();
+        assert!(v.len() as i64 <= KEEP_VERSIONS + 1, "{}", v.len());
+        assert_eq!(v[0].text, format!("{}\n", 2 * KEEP_VERSIONS));
+        assert_eq!(v.last().unwrap().text, "0\n");
+        // And the list only shows one per few minutes.
+        let listed = store.history(p).unwrap();
+        assert!((2..=3).contains(&listed.len()), "{}", listed.len());
+        // Something else than writing is a version of its own.
+        store
+            .commit(p, "x\n", "", &[("x\n", "")], vec![None], Author::User)
+            .unwrap();
+        assert_eq!(store.history(p).unwrap().len(), listed.len() + 1);
     }
 
     #[test]

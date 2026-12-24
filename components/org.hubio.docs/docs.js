@@ -4,7 +4,7 @@
 //
 // Un document est gardé en blocs par le cœur (décision 50) : chaque bloc a
 // un identifiant stable et sait qui l'a changé en dernier. L'app le montre
-// bloc par bloc (doc_blocks) : un clic sur un bloc l'édite sur place, et
+// bloc par bloc (doc_blocks) : un clic y met le curseur (write.js), et
 // l'enregistrement ne touche que lui (doc_save, gardé par son empreinte :
 // un bloc qu'un agent a changé entre-temps n'est pas écrasé). Ce qu'un agent
 // a écrit depuis la dernière visite est surligné ; une section qu'il est en
@@ -56,8 +56,7 @@ const state = {
   seen: 0, // la version vue par l'utilisateur (ce qui est plus récent est surligné)
   retires: [], // les blocs partis depuis cette version : [{ after, markdown }]
   change: -1, // le changement montré par ‹ › (rang dans la liste)
-  editedBlock: null, // l'identifiant du bloc édité sur place, « + » pour un ajout
-  blockText: null, // le texte d'un bloc dont l'enregistrement a échoué (on le garde)
+  doc: writing.docOf(null), // the document that is open, for what is saved after it closed
   waitingSince: 0, // depuis quand une section « en attente » est là
   tableCell: null, // la case de tableau éditée : { id, r, c, texte } (r = 0 : l'en-tête)
   history: null, // l'historique ouvert : { versions, choisie, texte }
@@ -189,7 +188,7 @@ async function refresh() {
     if (!seen.has(path)) {
       docs.delete(path);
       change = true;
-      if (path === state.current && !state.changed) close();
+      if (path === state.current && !state.changed && !writing.holds(state.doc)) close();
     }
   }
   const first = state.firstLoad;
@@ -215,9 +214,9 @@ async function docChangedElsewhere() {
   }
   state.draft = docs.get(state.current).content;
   await loadBlocks();
-  // Un bloc en cours d'édition reste tel quel : son enregistrement dira
-  // s'il a changé entre-temps.
-  if (state.editedBlock || state.tableCell) return;
+  // Ce qui s'écrit reste tel quel : son enregistrement dira s'il a changé
+  // entre-temps.
+  if (state.tableCell) return;
   if (state.history) {
     // Une version de plus : la liste se met à jour, la lecture reste.
     loadHistory(true);
@@ -451,7 +450,7 @@ function changeTools(what, at, operations) {
   undo.title = `${at ? `${what} ${timeAgo(at)}` : what}. Click to undo.`;
   undo.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    saveBlocks(operations(), null, "");
+    saveBlocks(operations());
   });
   return undo;
 }
@@ -558,11 +557,6 @@ function blockElement(b) {
   // Un élément imbriqué garde son retrait.
   const indent = /^( *)/.exec(b.markdown)[1].length;
   if (indent && b.kind === "item") div.style.marginLeft = `${Math.min(indent, 12) * 0.625}rem`;
-  if (b.id === state.editedBlock) {
-    div.classList.add("edited");
-    div.appendChild(blockEditor(state.blockText ?? b.markdown, (text) => saveBlock(b, text)));
-    return div;
-  }
   if (b.pending) {
     div.classList.add("pending");
     const point = document.createElement("span");
@@ -575,7 +569,7 @@ function blockElement(b) {
     remove.textContent = "Remove";
     remove.title = "Remove this placeholder";
     remove.addEventListener("click", () =>
-      saveBlocks([{ op: "delete", id: b.id, base: b.base }], b.id, ""),
+      saveBlocks([{ op: "delete", id: b.id, base: b.base }]),
     );
     div.append(point, t, remove);
     return div;
@@ -600,8 +594,14 @@ function blockElement(b) {
       return;
     }
     if (ev.target.closest && ev.target.closest("a")) return;
-    editBlock(b.id);
+    // Un glisser pour sélectionner du texte n'ouvre pas l'édition.
+    const sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed && String(sel).trim()) return;
+    writing.open(b.id, ev);
   });
+  if (b.unsaved?.failed) {
+    div.classList.add("unsaved");
+  }
   return div;
 }
 
@@ -615,17 +615,15 @@ function blockElement(b) {
 
 const copyTable = (t) => ({ ...t, header: [...t.header], aligns: [...t.aligns], rows: t.rows.map((l) => [...l]) });
 
-function addTable() {
-  state.tableCell = { id: "new-block", r: 0, c: 0, text: null };
-  const md = "| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |";
-  saveBlocks([{ op: "insert", at: "end", markdown: md }], null, "");
-}
+const EMPTY_TABLE = "| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |";
 
 /** Change le tableau `b` : `change(t)` modifie une copie, puis le bloc s'écrit. */
 function changeTable(b, t, change, next = null) {
   const fresh = copyTable(t);
   change(fresh);
   state.tableCell = next;
+  // Its text is in `fresh`: the next cell must not take it.
+  ui.preview.querySelector(".cell-editor")?.remove();
   const md = markdownTable.write(fresh);
   if (md === markdownTable.write(t)) {
     renderDoc();
@@ -762,11 +760,11 @@ function cellEditor(td, b, t, r, c) {
   field.addEventListener("blur", () => {
     if (!redrawing && field.isConnected) finish(true, null);
   });
-  // Tout le texte choisi : taper le remplace, comme dans un tableur.
-  setTimeout(() => {
-    field.focus();
-    field.select();
-  }, 0);
+  field.focus();
+  // Tout le texte choisi : taper le remplace, comme dans un tableur. Drawn
+  // again while it is written, the caret stays where it was.
+  if (state.tableCell?.text == null) field.select();
+  else field.setSelectionRange(state.tableCell.from, state.tableCell.to);
 }
 
 function tableElement(div, b, t) {
@@ -801,12 +799,12 @@ function tableElement(div, b, t) {
     td.addEventListener("click", (ev) => {
       if (ev.target.closest("a, .handle")) return;
       ev.stopPropagation();
-      if (state.editedBlock) return;
       state.tableCell = { id: b.id, r, c, text: null };
       cellEditor(td, b, t, r, c);
     });
     if (state.tableCell && state.tableCell.id === b.id && state.tableCell.r === r && state.tableCell.c === c) {
-      setTimeout(() => cellEditor(td, b, t, r, c), 0);
+      // Once in the page, and at once: a key typed meanwhile would be lost.
+      onceDrawn = () => cellEditor(td, b, t, r, c);
     }
     return td;
   };
@@ -891,7 +889,7 @@ function tableElement(div, b, t) {
     }, { id: b.id, r: 0, c: t.header.length, text: null }));
   button("Markdown", "Edit this table as Markdown", () => {
     state.tableCell = null;
-    editBlock(b.id);
+    writing.open(b.id);
   });
   div.appendChild(actions);
   if (byAgent(b)) {
@@ -904,120 +902,41 @@ function tableElement(div, b, t) {
   return div;
 }
 
-/** Un champ pour éditer un bloc sur place : Ctrl+Entrée ou quitter le champ
- *  enregistre, Échap annule. */
-function blockEditor(text, validate) {
-  const field = document.createElement("textarea");
-  field.className = "block-editor";
-  field.spellcheck = false;
-  field.value = text;
-  let finished = false;
-  const fit = () => {
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight + 2}px`;
-  };
-  const finish = (keep) => {
-    if (finished) return;
-    finished = true;
-    if (keep) validate(field.value);
-    else {
-      state.editedBlock = null;
-      state.blockText = null;
-      renderDoc();
-    }
-  };
-  field.addEventListener("input", fit);
-  field.addEventListener("keydown", (ev) => {
-    ev.stopPropagation();
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      finish(false);
-    } else if (
-      (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) ||
-      (ev.key.toLowerCase() === "s" && ev.ctrlKey)
-    ) {
-      ev.preventDefault();
-      finish(true);
-    }
-  });
-  // Un champ que le redessin retire ne s'enregistre pas (son texte est
-  // gardé dans etat.blockText s'il le faut).
-  field.addEventListener("blur", () => {
-    if (!redrawing && field.isConnected) finish(true);
-  });
-  setTimeout(() => {
-    fit();
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
-  }, 0);
-  return field;
-}
-
-function editBlock(id) {
-  if (state.editedBlock) return;
-  // Un glisser pour sélectionner du texte n'ouvre pas l'édition.
-  const sel = window.getSelection && window.getSelection();
-  if (sel && !sel.isCollapsed && String(sel).trim()) return;
-  state.editedBlock = id;
-  state.blockText = null;
-  renderDoc();
-}
-
 /** Enregistre le texte d'un bloc (vide : le bloc part). */
 function saveBlock(b, text) {
   // Seulement les espaces de fin : un retrait (élément de liste) compte.
-  if (text.trimEnd() === b.markdown.trimEnd()) {
-    if (state.editedBlock === b.id) {
-      state.editedBlock = null;
-      state.blockText = null;
-      renderDoc();
-    }
-    return;
-  }
-  const op = text.trim()
-    ? { op: "replace", id: b.id, base: b.base, markdown: text }
-    : { op: "delete", id: b.id, base: b.base };
-  return saveBlocks([op], b.id, text);
+  if (text.trimEnd() === b.markdown.trimEnd()) return;
+  writing.replace(b, text);
 }
 
 /** Ce que l'utilisateur doit lire d'un refus (les messages du cœur parlent
  *  aux agents). */
 function reason(e) {
   const m = e.message || String(e);
-  if (/changed since/.test(m)) return "This block changed meanwhile (an agent?). Your text is kept here: check what stands now, then save again.";
+  if (/changed since/.test(m)) return "This changed while you were writing. Both texts are shown: choose one.";
   if (/code block|\$\$ formula/.test(m)) return "Close the code block (```) or the formula ($$) first.";
   if (/merge into or swallow/.test(m)) return "This text would merge with the next block: add a blank line or close what you opened.";
   if (/changed while editing/.test(m)) return "The doc changed while saving. Your text is kept: save again.";
   return `Couldn't save: ${m}`;
 }
 
-/** Écrit des opérations par blocs. `id` : le bloc édité (« + » pour un
- *  ajout), `text` : ce que l'utilisateur a tapé, gardé si ça échoue. */
-async function saveBlocks(edits, id, text) {
+/** Écrit des opérations par blocs, après ce qui s'écrit déjà. */
+function saveBlocks(edits) {
   const path = state.current;
   if (!path) return;
-  let succeeded = true;
-  try {
-    await hubio.call("doc_save", { path, edits });
-  } catch (e) {
-    succeeded = false;
-    message(reason(e), true);
-  }
-  if (path !== state.current) return;
-  if (state.editedBlock === id) {
-    if (succeeded) {
-      state.editedBlock = null;
-      state.blockText = null;
-    } else {
-      // On reste dans le champ, avec le texte tapé.
-      state.blockText = text;
+  return writing.inTurn(async () => {
+    try {
+      await hubio.call("doc_save", { path, edits });
+    } catch (e) {
+      message(reason(e), true);
     }
-  }
-  await reloadCurrent();
+    if (path === state.current) await reloadCurrent();
+  });
 }
 
-/** Relit le document ouvert (texte et blocs) après une écriture. */
-async function reloadCurrent() {
+/** Relit le document ouvert (texte et blocs) après une écriture. `quiet` :
+ *  sans redessiner, pendant qu'on y écrit. */
+async function reloadCurrent(quiet = false, loaded = null) {
   const path = state.current;
   if (!path) return;
   try {
@@ -1028,12 +947,10 @@ async function reloadCurrent() {
     console.log(`Docs: ${path} unreadable (${e.message})`);
   }
   await loadBlocks();
+  if (path === state.current) loaded?.(state.blocks);
   renderList();
-  // Un autre bloc s'édite entre-temps : on ne le détruit pas.
-  if (state.editedBlock && !state.blockText && !state.blocks.some((b) => b.id === state.editedBlock) && state.editedBlock !== "+") {
-    state.editedBlock = null;
-  }
-  renderDoc();
+  if (quiet) renderHead();
+  else renderDoc();
 }
 
 /** L'utilisateur a vu ce que les agents ont écrit. */
@@ -1046,19 +963,38 @@ function markSeen() {
   renderDoc();
 }
 
+/** What the cell being written needs once it is in the page. */
+let onceDrawn = null;
+
 /** Le document, bloc par bloc, dans l'aperçu. */
 function renderBlocks() {
-  // Le texte du bloc en cours d'édition survit au redessin.
-  const field = ui.preview.querySelector(".block-editor");
-  if (field && state.editedBlock) state.blockText = field.value;
   const editedCell = ui.preview.querySelector(".cell-editor");
-  if (editedCell && state.tableCell) state.tableCell.text = editedCell.value;
+  if (editedCell && state.tableCell) {
+    const { value: text, selectionStart: from, selectionEnd: to } = editedCell;
+    Object.assign(state.tableCell, { text, from, to });
+  }
   redrawing = true;
   try {
-    drawBlocks();
+    onceDrawn = null;
+    writing.around(drawBlocks);
+    onceDrawn?.();
   } finally {
     redrawing = false;
   }
+}
+
+/** From the keyboard too: Tab goes from block to block, Enter writes there. */
+function reachable(el, b) {
+  if (READ_ONLY || b.pending) return;
+  el.tabIndex = 0;
+  el.addEventListener("keydown", (ev) => {
+    if (ev.target !== el || ev.ctrlKey || ev.altKey) return;
+    const next = { ArrowDown: el.nextElementSibling, ArrowUp: el.previousElementSibling }[ev.key];
+    if (ev.key === "Enter") writing.open(b.id);
+    else if (next?.classList.contains("block")) next.focus();
+    else return;
+    ev.preventDefault();
+  });
 }
 
 function drawBlocks() {
@@ -1076,47 +1012,28 @@ function drawBlocks() {
     for (const r of retires.get(key) || []) ui.preview.appendChild(removedElement(r));
   };
   ghosts("");
-  // Un tableau qu'on vient d'ajouter : sa première case s'édite.
-  if (state.tableCell && state.tableCell.id === "new-block") {
-    const t = [...state.blocks].reverse().find((b) => b.kind === "table");
-    state.tableCell = t ? { id: t.id, r: 0, c: 0, text: null } : null;
-  }
-  for (const b of state.blocks) {
-    ui.preview.appendChild(blockElement(b));
+  for (const b of writing.shown()) {
+    const el = b.flow ? b.flow.el : blockElement(b);
+    ui.preview.appendChild(el);
+    if (!b.flow) reachable(el, b);
+    const refused = b.mine || (b.unsaved?.failed && b.unsaved);
+    if (refused) ui.preview.appendChild(writing.refusal(refused));
     ghosts(b.id);
   }
   markGroups();
-  // Écrire à la fin.
-  if (state.editedBlock === "+") {
-    const div = document.createElement("div");
-    div.className = "block edited";
-    div.appendChild(
-      blockEditor(state.blockText ?? "", (text) => {
-        if (!text.trim()) {
-          state.editedBlock = null;
-          state.blockText = null;
-          renderDoc();
-          return;
-        }
-        saveBlocks([{ op: "insert", at: "end", markdown: text }], "+", text);
-      }),
-    );
-    ui.preview.appendChild(div);
-  } else {
-    const additions = document.createElement("div");
-    additions.className = "additions";
-    const more = document.createElement("button");
-    more.className = "add";
-    more.textContent = state.blocks.length ? "+ Write more" : "+ Write";
-    more.addEventListener("click", () => editBlock("+"));
-    const table = document.createElement("button");
-    table.className = "add";
-    table.textContent = "+ Table";
-    table.title = "Add a table at the end";
-    table.addEventListener("click", addTable);
-    additions.append(more, table);
-    ui.preview.appendChild(additions);
-  }
+  // Écrire à la fin : toute la place qui reste.
+  const more = document.createElement("button");
+  more.className = "add write-end";
+  more.textContent = writing.isWriting() ? "" : "Write here…";
+  more.setAttribute("aria-label", "Write at the end");
+  more.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    writing.openEnd();
+  });
+  // From the keyboard.
+  more.addEventListener("click", () => writing.openEnd());
+  ui.preview.appendChild(more);
   markdown.fixMath(ui.preview);
 }
 
@@ -1205,6 +1122,29 @@ function renderDoc() {
   if (!(state.isOpen)) $("app").classList.remove("opened");
   ui.doc.classList.toggle("is-hidden", !state.isOpen);
   if (!state.isOpen) return;
+  renderHead();
+  if (state.history && !state.edition) {
+    ui.preview.classList.remove("is-hidden");
+    ui.editor.classList.add("is-hidden");
+    drawHistory();
+    return;
+  }
+  ui.preview.classList.toggle("is-hidden", state.edition);
+  ui.editor.classList.toggle("is-hidden", !state.edition);
+  if (state.edition) {
+    if (ui.editor.value !== state.draft) ui.editor.value = state.draft;
+  } else if (state.blocks && !state.changed) {
+    renderBlocks();
+  } else {
+    ui.preview.innerHTML =
+      markdown.render(state.draft) ||
+      '<p class="subtle">Empty doc. Click “Source” to write.</p>';
+    markdown.fixMath(ui.preview);
+  }
+}
+
+/** The bar above the document. */
+function renderHead() {
   const title = markdown.title(state.draft);
   ui.title.textContent = title || (state.current ? nameOf(state.current) : "New doc");
   const itsHubs = !HUB && state.current ? hubsOf(state.current) : [];
@@ -1222,24 +1162,6 @@ function renderDoc() {
   ui.toggle.textContent = state.edition ? "Done" : "Source";
   ui.history.classList.toggle("is-hidden", !state.current || state.edition);
   ui.history.textContent = state.history ? "Close history" : "History";
-  if (state.history && !state.edition) {
-    ui.preview.classList.remove("is-hidden");
-    ui.editor.classList.add("is-hidden");
-    drawHistory();
-    return;
-  }
-  ui.preview.classList.toggle("is-hidden", state.edition);
-  ui.editor.classList.toggle("is-hidden", !state.edition);
-  if (state.edition) {
-    if (ui.editor.value !== state.draft) ui.editor.value = state.draft;
-  } else if (state.blocks && state.current && !state.changed) {
-    renderBlocks();
-  } else {
-    ui.preview.innerHTML =
-      markdown.render(state.draft) ||
-      '<p class="subtle">Empty doc. Click “Source” to write.</p>';
-    markdown.fixMath(ui.preview);
-  }
 }
 
 // ---- L'historique ----------------------------------------------------------------
@@ -1272,9 +1194,11 @@ async function loadHistory(quiet = false) {
   }
 }
 
+const UNSAVED = "Some of your text isn't saved: it is marked in red.";
+
 async function openHistory() {
   if (!state.current) return;
-  state.editedBlock = null;
+  await writing.finish();
   state.tableCell = null;
   state.history = { versions: null, chosen: null, text: null };
   renderDoc();
@@ -1380,6 +1304,11 @@ function drawHistory() {
 
 /** Rend vrai si l'on peut quitter le doc ouvert (rien de perdu). */
 async function leaveDoc() {
+  // It waits there, unless there is no such file yet.
+  if (!(await writing.finish()) && !state.doc.path) {
+    message(UNSAVED, true);
+    return false;
+  }
   if (!state.changed) return true;
   return save();
 }
@@ -1393,7 +1322,7 @@ async function open(path) {
   newOnes.delete(path);
   Object.assign(state, {
     current: path, isOpen: true, edition: false, draft: doc.content, changed: false,
-    blocks: null, editedBlock: null, blockText: null, seen: Infinity, waitingSince: 0, history: null,
+    doc: writing.docOf(path), blocks: null, tableCell: null, seen: Infinity, waitingSince: 0, history: null,
   });
   if (!READ_ONLY) keep(SETTINGS.last, path);
   renderList();
@@ -1408,25 +1337,26 @@ async function open(path) {
   // Une version vue plus haute que le document (recréé) : depuis le début.
   if (state.seen !== (Number(seen) || 0)) await loadBlocks(state.seen);
   if (path !== state.current) return;
-  if (!state.editedBlock) renderDoc();
+  renderDoc();
 }
 
 async function newDoc() {
   if (READ_ONLY) return;
   if (!(await leaveDoc())) return;
   Object.assign(state, {
-    current: null, isOpen: true, edition: true, draft: "# ", changed: false,
-    blocks: null, editedBlock: null, blockText: null, seen: 0, rev: 0,
+    current: null, isOpen: true, edition: false, draft: "", changed: false,
+    doc: writing.docOf(null), blocks: [], retires: [], tableCell: null, history: null, seen: 0, rev: 0,
   });
+  $("app").classList.add("opened");
   renderList();
-  renderDoc();
-  ui.editor.focus();
+  writing.begin();
 }
 
 function close() {
+  writing.forget(state.doc);
   Object.assign(state, {
     current: null, isOpen: false, edition: false, draft: "", changed: false,
-    blocks: null, editedBlock: null, blockText: null,
+    doc: writing.docOf(null), blocks: null, tableCell: null,
   });
   if (!READ_ONLY) keep(SETTINGS.last, null);
   renderList();
@@ -1435,12 +1365,32 @@ function close() {
 
 async function toggle() {
   if (!state.isOpen) return;
+  if (!state.edition && !(await writing.finish())) return message(UNSAVED, true);
   // Quitter la source enregistre (les blocs se relisent ensuite).
   if (state.edition && state.changed && state.current && !(await save())) return;
   state.edition = !state.edition;
-  state.editedBlock = null;
+  state.tableCell = null;
   renderDoc();
   if (state.edition) ui.editor.focus();
+}
+
+/** Crée le fichier d'un doc, au nom de son titre, et rend son chemin. */
+async function createFile(content) {
+  // fs_write n'écrase jamais : dans un hub, l'app ne voit pas toutes les
+  // docs du dossier, donc un nom pris se découvre à l'écriture.
+  let written = null;
+  for (const path of freePaths(markdown.title(content))) {
+    try {
+      await hubio.call("fs_write", { path, content: content });
+      written = path;
+      break;
+    } catch (e) {
+      // Nom pris (ici, ou par un fichier rangé dans un autre hub).
+      if (!/existe|exists/i.test(e.message)) throw e;
+    }
+  }
+  if (!written) throw new Error("no free name for this doc");
+  return written;
 }
 
 /** Enregistre le doc ouvert. Une nouvelle doc est créée avec fs_write
@@ -1457,21 +1407,8 @@ async function save() {
         close();
         return true;
       }
-      // fs_write n'écrase jamais : dans un hub, l'app ne voit pas toutes les
-      // docs du dossier, donc un nom pris se découvre à l'écriture.
-      let written = null;
-      for (const path of freePaths(markdown.title(content))) {
-        try {
-          await hubio.call("fs_write", { path, content: content });
-          written = path;
-          break;
-        } catch (e) {
-          // Nom pris (ici, ou par un fichier rangé dans un autre hub).
-          if (!/existe|exists/i.test(e.message)) throw e;
-        }
-      }
-      if (!written) throw new Error("no free name for this doc");
-      state.current = written;
+      state.current = await createFile(content);
+      state.doc = writing.docOf(state.current);
     }
   } catch (e) {
     message(`Couldn't save: ${e.message}`, true);
@@ -1487,8 +1424,16 @@ async function save() {
   return true;
 }
 
+/** Ctrl+S: by blocks, what waits; else the whole text. */
+async function saveAll() {
+  if (state.edition || state.changed || !state.blocks) return save();
+  const done = await writing.finish();
+  if (state.current || !done) message(done ? "Saved" : UNSAVED, !done);
+}
+
 async function moveToTrash() {
   if (!state.current) return;
+  if (!(await writing.finish())) return message(UNSAVED, true);
   const path = state.current;
   try {
     await hubio.call("fs_trash", { path });
@@ -1558,7 +1503,7 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   const key = ev.key.toLowerCase();
-  const action = { s: save, n: newDoc, e: toggle, f: () => ui.filter.focus() }[key];
+  const action = { s: saveAll, n: newDoc, e: toggle, f: () => ui.filter.focus() }[key];
   if (action) {
     ev.preventDefault();
     action();

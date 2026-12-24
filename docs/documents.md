@@ -227,3 +227,22 @@ regardait : le document ouvert et le texte sélectionné.
   (« this » = la sélection) ; pour changer le texte, il délègue avec le
   chemin et le texte, et le thread édite ces blocs (`doc_edit`). La
   demande l'affiche en citation au-dessus du texte (`RequestText.svelte`).
+
+## Écrire dans l'app Docs
+
+`components/org.hubio.docs/write.js` fait des blocs un texte continu : le bloc
+où l'on est devient un champ qui a l'allure de ce qu'il écrit, sans ses signes
+Markdown. Chaque bloc s'enregistre seul (`doc_save`), en le quittant ou après
+une pause, l'un après l'autre.
+
+- **Un bloc seulement ouvert ne change pas**, pas même d'une espace.
+- **L'utilisateur ne perd rien et n'écrase rien.** Un refus (le bloc a changé
+  depuis) garde son texte sous celui qui est là, avec « Use mine » et « Keep
+  what is there ». Si le bloc a disparu, son texte revient à sa place. Le texte
+  refusé attend aussi quand on ouvre un autre doc.
+- `doc_save` rend `edits` : pour chaque opération, les blocs qu'elle a laissés
+  avec leur empreinte. L'app repart de ce qu'elle a écrit, jamais de ce qu'un
+  autre a écrit depuis.
+- `typing: true` marque les enregistrements en cours d'écriture : l'historique
+  n'en montre qu'un pour cinq minutes, et ils partent les premiers quand il y a
+  plus de 50 versions, sauf celui qui suit un agent.

@@ -121,6 +121,8 @@ pub(crate) struct Block {
     /// Pendant un `doc_edit` : sa place dans le document lu (`None` pour un
     /// bloc neuf ou modifié).
     pub orig: Option<usize>,
+    /// The edit of the call that made it.
+    pub edit: Option<usize>,
 }
 
 /// Un document découpé : `lead` (lignes vides du début) puis les blocs.
@@ -351,6 +353,7 @@ impl Doc {
                 sep: String::new(),
                 id: String::new(),
                 orig: None,
+                edit: None,
             });
         }
         let mut doc = Doc { lead, blocks };
@@ -1127,7 +1130,11 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
 /// l'a montré, `base`).
 enum Mode {
     Agent(Option<u64>),
-    App(std::collections::BTreeMap<String, String>),
+    App {
+        bases: std::collections::BTreeMap<String, String>,
+        /// Line by line, while the user writes.
+        typing: bool,
+    },
 }
 
 fn edit_doc(
@@ -1138,7 +1145,7 @@ fn edit_doc(
 ) -> Result<ToolRun, ToolError> {
     let task = match &mode {
         Mode::Agent(t) => *t,
-        Mode::App(_) => None,
+        Mode::App { .. } => None,
     };
     let path = HomePath::parse(path)?;
     check_path(&path)?;
@@ -1162,7 +1169,7 @@ fn edit_doc(
     // L'utilisateur gagne : un bloc que la tâche n'a pas lu tel qu'il est
     // maintenant n'est ni remplacé ni supprimé.
     let seen = match (ctx.docs(), task) {
-        _ if let Mode::App(bases) = &mode => Some(bases.clone()),
+        _ if let Mode::App { bases, .. } = &mode => Some(bases.clone()),
         (Some(store), Some(t)) if stable => Some(store.seen(t, &tilde).unwrap_or_default()),
         // Sans tâche, rien n'a été lu : ni remplacement ni suppression.
         (Some(_), None) if stable => Some(Default::default()),
@@ -1205,6 +1212,9 @@ fn edit_doc(
             ToolError::Invalid(m) => ToolError::Invalid(format!("edit {n}: {m}")),
             other => other,
         })?;
+        for b in doc.blocks.iter_mut().filter(|b| b.orig.is_none()) {
+            b.edit.get_or_insert(n);
+        }
     }
     let mut after = doc.text();
     if !after.is_empty() && !after.ends_with('\n') {
@@ -1248,7 +1258,7 @@ fn edit_doc(
     // défait elle-même ; la base garde ses versions).
     let before_hash = match &mode {
         Mode::Agent(_) => Some(keep(ctx, &before)?),
-        Mode::App(_) => None,
+        Mode::App { .. } => None,
     };
     replace_file(ctx, &path, &after)?;
     // Les identifiants du texte écrit : ceux des blocs tels que les
@@ -1270,7 +1280,8 @@ fn edit_doc(
             .map(|b| (b.raw.as_str(), b.sep.as_str()))
             .collect();
         let author = match &mode {
-            Mode::App(_) => crate::doc_store::Author::User,
+            Mode::App { typing: true, .. } => crate::doc_store::Author::Writing,
+            Mode::App { .. } => crate::doc_store::Author::User,
             Mode::Agent(t) => crate::doc_store::Author::Task(t.unwrap_or_default()),
         };
         match store.commit(&tilde, &lf, &reparsed.lead, &pairs, kept, author) {
@@ -1339,19 +1350,44 @@ fn edit_doc(
         .iter()
         .map(|b| json!({"id": b.id, "kind": b.kind.name(), "text": preview(&b.raw)}))
         .collect();
-    let mut done = ok(json!({
+    let mut result = json!({
         "path": tilde,
         "changed": true,
         "rev": &digest(&after)[..8],
         "blocks": new.blocks.len(),
         "written": written,
-    }));
+    });
+    if let Mode::App { .. } = &mode {
+        result["edits"] = json!(made_by(&doc, &new, edits.len()));
+    }
+    let mut done = ok(result);
     done.undo = before_hash.map(|before| UndoEntry::Revert {
         path: path.tilde(),
         before,
         after: digest(&after),
     });
     Ok(done)
+}
+
+/// The blocks that each edit left, in order, with their fingerprint: what an
+/// app needs to go on from what it wrote, and from nothing another wrote since.
+/// Empty for all when the text didn't parse back to the same blocks.
+fn made_by(doc: &Doc, new: &Doc, edits: usize) -> Vec<Vec<Value>> {
+    let mut made = vec![Vec::new(); edits];
+    let same = doc.blocks.len() == new.blocks.len()
+        && doc
+            .blocks
+            .iter()
+            .zip(&new.blocks)
+            .all(|(a, b)| a.raw.trim_end() == b.raw.trim_end());
+    if same {
+        for (a, b) in doc.blocks.iter().zip(&new.blocks) {
+            if let Some(blocks) = a.edit.and_then(|n| made.get_mut(n)) {
+                blocks.push(json!({"id": b.id, "base": crate::doc_store::block_digest(&b.raw)}));
+            }
+        }
+    }
+    made
 }
 
 // ---- Pour les apps : doc_blocks et doc_save ---------------------------------
@@ -1542,6 +1578,10 @@ enum AppEdit {
 struct SaveArgs {
     path: String,
     edits: Vec<AppEdit>,
+    /// The user is writing, and this is one of many saves: those of a few
+    /// minutes count as one version in the history.
+    #[serde(default)]
+    typing: bool,
 }
 
 struct DocSave;
@@ -1595,7 +1635,15 @@ impl Tool for DocSave {
                 }
             })
             .collect();
-        let mut run = edit_doc(ctx, &a.path, &edits, Mode::App(bases))?;
+        let mut run = edit_doc(
+            ctx,
+            &a.path,
+            &edits,
+            Mode::App {
+                bases,
+                typing: a.typing,
+            },
+        )?;
         // L'utilisateur défait dans son app, pas par « Undo changes ».
         run.undo = None;
         Ok(run)
@@ -1663,7 +1711,8 @@ impl Tool for DocVersions {
         sync_ids(ctx, &path, &work, &mut doc)?;
         let versions = store.versions(&tilde).map_err(store_error)?;
         let Some(rev) = a.rev else {
-            let list: Vec<Value> = versions
+            let shown = store.history(&tilde).map_err(store_error)?;
+            let list: Vec<Value> = shown
                 .iter()
                 .map(|v| {
                     json!({
@@ -2245,6 +2294,37 @@ mod tests {
     /// Agent, puis utilisateur, puis agent sur le même bloc : la retouche de
     /// l'utilisateur reste la sienne ; deux blocs retirés reviennent dans
     /// l'ordre ; un `---` retiré parmi deux se voit.
+    #[test]
+    fn an_app_learns_what_each_of_its_edits_became() {
+        let (d, ctx, _) = setup("# T\n\nOne.\n\nTwo.\n\nSame.\n\nSame.\n");
+        ctx.set_docs(Arc::new(
+            crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
+        ));
+        let apps = Registry::for_apps();
+        let p = "~/Documents/Docs/a.md";
+        let call = |tool: &str, args: Value| -> Value {
+            let out = apps.get(tool).unwrap().run(&ctx, &args).unwrap();
+            serde_json::from_str(&out.output).unwrap()
+        };
+        let b = call("doc_blocks", json!({"path": p}));
+        let at = |k: usize, op: &str| json!({"op": op, "id": b["blocks"][k]["id"], "base": b["blocks"][k]["base"]});
+        let mut replace = at(1, "replace");
+        // The first of the three stays as it was: it counts all the same.
+        replace["markdown"] = "One.\n\nOne and a half.\n\n- x".into();
+        let insert = json!({"op": "insert", "after": b["blocks"][3]["id"], "markdown": "Same."});
+        let done = call(
+            "doc_save",
+            json!({"path": p, "edits": [replace, at(2, "delete"), insert], "typing": true}),
+        );
+        let now = call("doc_blocks", json!({"path": p}));
+        let block =
+            |k: usize| json!({"id": now["blocks"][k]["id"], "base": now["blocks"][k]["base"]});
+        assert_eq!(
+            done["edits"],
+            json!([[block(1), block(2), block(3)], [], [block(5)]])
+        );
+    }
+
     #[test]
     fn docs_app_never_shows_the_users_changes_as_an_agents() {
         let (d, ctx, _) = setup("# T\n\nPara one.\n\nKeep.\n\nB1.\n\nB2.\n\n---\n\nEnd.\n\n---\n");
