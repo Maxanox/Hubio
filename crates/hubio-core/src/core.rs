@@ -425,7 +425,7 @@ pub(crate) struct WakeTask {
     pub consent: Option<(TaskId, bool)>,
     /// The files behind what it is told, when the user let the cloud read
     /// them all ([`Core::cloud_agreed`]).
-    pub agreed: Option<std::collections::BTreeSet<String>>,
+    pub agreed: Option<crate::models::CloudAgreed>,
 }
 
 /// Qui voit quels événements.
@@ -2615,25 +2615,6 @@ impl Core {
             return Verdict {
                 decision: Decision::Allow,
                 reason: "this task created that hub".into(),
-            };
-        }
-        // Nor for a thread in the hub the user is asking from: they said
-        // where by writing there.
-        if verdict.decision == Decision::Ask
-            && is_attach(capability)
-            && t.conversation.as_deref() == Some(capability.scope())
-            && t.hub.as_deref() == Some(capability.scope())
-            && manifest.id.as_str() == crate::components::NATIVE_AGENT
-            && t.parent.is_none()
-            && t.wake.is_none()
-            && t.message.is_none()
-            && t.routine.is_none()
-            && !t.labels.untrusted
-            && policy.safety.profile != crate::safety::Profile::Strict
-        {
-            return Verdict {
-                decision: Decision::Allow,
-                reason: "asked from that hub".into(),
             };
         }
         if verdict.decision != Decision::Ask || is_attach(capability) || files_in_hub {

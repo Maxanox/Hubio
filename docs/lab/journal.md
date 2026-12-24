@@ -369,8 +369,7 @@ semaine.
   Faire cocher une ligne d'une liste demandait quatre accords ; il en reste un,
   celui de la modification.
 - **Demander depuis un hub n'oblige plus à approuver un thread dans ce hub** :
-  tu as déjà dit où en écrivant là. Après un contenu écrit par d'autres, au
-  réveil, pour une routine ou en Strict, la question reste.
+  il y naissait déjà sans question quand le modèle ne nommait pas le hub.
 - **Changer un doc à toi demande toujours**, même si tu viens de le demander :
   c'est le prochain réglage à discuter, car ce changement s'annule aussi.
 

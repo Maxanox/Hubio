@@ -388,6 +388,13 @@ fn day_of(ts_ms: u64) -> u64 {
 /// last exchange of the same conversation that used it.
 pub(crate) const AGREED_FOR_MS: u64 = 60 * 60 * 1000;
 
+/// What a yes to the cloud model still covers further on in a conversation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct CloudAgreed {
+    pub files: BTreeSet<String>,
+    pub until_ms: u64,
+}
+
 impl Core {
     /// Ajoute une dépense dans le nuage au compte du jour.
     pub(crate) fn add_cloud_spend(&mut self, ts_ms: u64, micro: u64) {
@@ -424,20 +431,51 @@ impl Core {
     }
 
     /// The files the user let the cloud model read for this request of a
-    /// hub's conversation: on its own card, or on an earlier one of the same
-    /// conversation. `None`: nothing was agreed for all it knows.
-    pub(crate) fn cloud_agreed(&self, task: TaskId) -> Option<BTreeSet<String>> {
+    /// conversation: those its own card named, and those agreed earlier in
+    /// the same conversation. `None`: nothing was agreed for all it knows.
+    pub(crate) fn cloud_agreed(&self, task: TaskId) -> Option<CloudAgreed> {
         if self.tasks.get(&task)?.cloud_consent != Some(true) {
             return self.cloud_still_agreed(task);
         }
-        let mut files: BTreeSet<String> = self.private_reads(task).0.into_iter().collect();
-        files.extend(self.agreed_before(task).unwrap_or_default());
-        Some(files)
+        let mut agreed = self.agreed_before(task).unwrap_or(CloudAgreed {
+            files: BTreeSet::new(),
+            until_ms: 0,
+        });
+        // What it read after the yes went out under it, but no card named it.
+        let events = self.events.get(&task)?;
+        let yes = events.iter().rposition(|e| {
+            e.kind == "request_resolved"
+                && serde_json::from_value(e.body["request"].clone())
+                    .ok()
+                    .and_then(|r: crate::protocol::RequestId| self.requests.get(&r))
+                    .is_some_and(|(p, _)| {
+                        p.tool.is_none() && p.capability.to_string() == crate::core::CLOUD_PRIVATE
+                    })
+        });
+        if let Some(yes) = yes {
+            agreed.files.extend(self.private_reads_in(task, yes).0);
+            agreed.until_ms = agreed.until_ms.max(events[yes].ts_ms + AGREED_FOR_MS);
+        }
+        Some(agreed)
+    }
+
+    /// Whether the user said no to the cloud for this request, a thread it
+    /// started or what one brought back.
+    pub(crate) fn cloud_refused(&self, task: TaskId) -> bool {
+        let family = self.with_threads(task);
+        self.tasks.values().any(|t| {
+            t.cloud_consent == Some(false)
+                && (family.contains(&t.id)
+                    || t.follows.is_some_and(|f| family.contains(&f))
+                    || t.wake
+                        .as_ref()
+                        .is_some_and(|w| w.threads.iter().any(|c| family.contains(c))))
+        })
     }
 
     /// What was noted as agreed when the task was born (a thread, a wake) or
     /// by `hub_history`, if it was.
-    fn agreed_before(&self, task: TaskId) -> Option<BTreeSet<String>> {
+    fn agreed_before(&self, task: TaskId) -> Option<CloudAgreed> {
         self.events
             .get(&task)?
             .iter()
@@ -449,19 +487,21 @@ impl Core {
     /// only from replies and files the user already let the cloud read there,
     /// so there is nothing new to ask. The same goes for a thread started
     /// from there, and for what it brings back. Another file, a search, a
-    /// list, or something untrusted: the card is back.
-    fn cloud_still_agreed(&self, task: TaskId) -> Option<BTreeSet<String>> {
+    /// list, something untrusted, or a routine: the card is back. Whoever
+    /// sends checks the time too (`until_ms`).
+    fn cloud_still_agreed(&self, task: TaskId) -> Option<CloudAgreed> {
         let t = self.tasks.get(&task)?;
         if t.cloud_consent.is_some()
             || t.labels.untrusted
             || t.message.is_some()
             || t.purpose.is_some()
+            || t.routine.is_some()
             || self.policy.safety.profile == crate::safety::Profile::Strict
         {
             return None;
         }
         let born = self.events.get(&task)?.first()?;
-        let born_agreed = born.body["cloud_agreed"].is_array();
+        let born_agreed = born.body["cloud_agreed"].is_object();
         if !born_agreed
             && (t.parent.is_some() || t.wake.is_some() || self.birth_labels(task).private)
         {
@@ -473,7 +513,7 @@ impl Core {
                 && e.body["add"]["private"] == true
                 && e.body["cloud_agreed"].is_null()
         });
-        (!other_label && self.read_only_these(task, &agreed)).then_some(agreed)
+        (!other_label && self.read_only_these(task, &agreed.files)).then_some(agreed)
     }
 
     /// La carte « Send to the cloud? » d'une tâche privée sans modèle local :
@@ -486,10 +526,22 @@ impl Core {
             (None, true) => "your private files and untrusted content".to_owned(),
             _ => "your private files".to_owned(),
         };
+        // Said only where it holds ([`Core::cloud_still_agreed`]).
+        let goes_on = !t.labels.untrusted
+            && t.parent.is_none()
+            && t.wake.is_none()
+            && t.routine.is_none()
+            && t.message.is_none()
+            && self.policy.safety.profile != crate::safety::Profile::Strict
+            && !self.private_reads(task).0.is_empty();
+        let how_far = if goes_on {
+            ", and for these files if you go on with this conversation within the hour"
+        } else {
+            ""
+        };
         let reason = format!(
             "This task read {read} and there is no local model: send it to the cloud model \
-             chosen in Settings to continue? Only for this task, and these files when you \
-             go on with the same conversation."
+             chosen in Settings to continue? Only for this task{how_far}."
         );
         let (request, new) = self.cloud_consent_card(
             component,
@@ -590,7 +642,9 @@ impl Core {
         let consent = !self.policy.models.local
             && ((t.cloud_consent == Some(true)
                 && (!t.labels.untrusted || (t.cloud_consent_untrusted && !both_denied)))
-                || self.cloud_still_agreed(task).is_some());
+                || self
+                    .cloud_still_agreed(task)
+                    .is_some_and(|a| crate::core::now_ms() < a.until_ms));
         let reask = t.cloud_consent == Some(true) && !consent && !self.policy.models.local;
         let task_labels = if consent {
             Labels {

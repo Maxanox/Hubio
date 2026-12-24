@@ -730,6 +730,20 @@ impl Core {
             }
         }
 
+        // Its own hub is where a task's threads work anyway: naming it asks
+        // for nothing more than leaving it out.
+        if name == DELEGATE_TOOL {
+            let own = match self.broker.ops.get(&key) {
+                Some(seen) => seen.arguments["hub"].is_null(),
+                None => self.tasks.get(&task).is_some_and(|t| {
+                    t.hub.is_some() && t.hub.as_deref() == arguments["hub"].as_str().map(str::trim)
+                }),
+            };
+            if let (true, Some(args)) = (own, arguments.as_object_mut()) {
+                args.remove("hub");
+            }
+        }
+
         // Une opération déjà vue : jamais refaite.
         if let Some(rec) = self.broker.ops.get(&key) {
             if rec.tool != name || rec.arguments != arguments {
@@ -1610,13 +1624,18 @@ impl Core {
     /// What a task read of the user's: the files it names, and whether there
     /// is more than them (a search, a list, what the one who asked knew).
     pub(crate) fn private_reads(&self, task: TaskId) -> (Vec<String>, bool) {
+        self.private_reads_in(task, usize::MAX)
+    }
+
+    /// The same, in its first events only.
+    pub(crate) fn private_reads_in(&self, task: TaskId, first: usize) -> (Vec<String>, bool) {
         let asked_by = self.tasks.get(&task).and_then(|t| t.parent);
         let mut more = asked_by
             .and_then(|p| self.tasks.get(&p))
             .is_some_and(|p| p.labels.private);
         let mut files: Vec<String> = Vec::new();
         let mut called: BTreeMap<String, Vec<Capability>> = BTreeMap::new();
-        for e in self.events.get(&task).into_iter().flatten() {
+        for e in self.events.get(&task).into_iter().flatten().take(first) {
             match e.kind.as_str() {
                 "tool_called" => {
                     if let Ok(c) = serde_json::from_value::<Called>(e.body.clone()) {

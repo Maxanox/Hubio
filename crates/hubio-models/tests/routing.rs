@@ -339,7 +339,7 @@ fn the_cloud_consent_is_asked_again_for_untrusted_content() {
 fn a_yes_to_the_cloud_holds_for_the_same_file_in_the_conversation() {
     let w = world();
     let mut core = core(&w, false);
-    for name in ["a.md", "b.md"] {
+    for name in ["a.md", "b.md", "c.md"] {
         std::fs::write(w.dir.path().join("home/Notes").join(name), "x").unwrap();
     }
     // A request of the conversation, with what was said before.
@@ -378,6 +378,9 @@ fn a_yes_to_the_cloud_holds_for_the_same_file_in_the_conversation() {
     let r = invoke(&mut core, t, "1");
     answer(&mut core, &r, "once");
     assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+    // Read after the yes: it goes out under it, but no card named it.
+    read(&mut core, t, "c.md");
+    assert_eq!(invoke(&mut core, t, "2")["status"], "done");
     finish(&mut core, t);
 
     // Twice in a row, so that the second goes through one without a card.
@@ -391,6 +394,9 @@ fn a_yes_to_the_cloud_holds_for_the_same_file_in_the_conversation() {
 
     let t = ask(&mut core);
     list(&mut core, t, "~/Notes");
+    assert_eq!(invoke(&mut core, t, "1")["status"], "pending");
+    let t = ask(&mut core);
+    read(&mut core, t, "c.md");
     assert_eq!(invoke(&mut core, t, "1")["status"], "pending");
     let t = ask(&mut core);
     read(&mut core, t, "b.md");

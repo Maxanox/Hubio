@@ -1408,7 +1408,7 @@ impl Core {
         let mut exchanges = Vec::new();
         // What the user let the cloud read earlier in this conversation, as
         // long as everything private recalled here was part of it.
-        let mut agreed = Some(std::collections::BTreeSet::new());
+        let mut agreed = Some(BTreeSet::new());
         let mut last_agreed = 0;
         for p in before.into_iter().skip(skip) {
             let events = self.events.get(&p.id).map(Vec::as_slice).unwrap_or(&[]);
@@ -1429,14 +1429,17 @@ impl Core {
             if reply.is_some() {
                 labels = labels.union(p.labels);
             }
-            if p.cloud_consent == Some(false) {
+            if self.cloud_refused(p.id) || (p.routine.is_some() && p.labels.private) {
                 agreed = None;
             } else if reply.is_some() && p.labels.private {
                 agreed = agreed.zip(self.cloud_agreed(p.id)).map(|(mut all, more)| {
-                    all.extend(more);
+                    all.extend(more.files);
                     all
                 });
-                last_agreed = events.last().map_or(0, |e| e.ts_ms);
+                last_agreed = events
+                    .iter()
+                    .rfind(|e| e.kind == "task_completed")
+                    .map_or(0, |e| e.ts_ms);
             }
             // What other hubs answered to the messages sent from it.
             let reply = reply.map(|r| {
@@ -1474,14 +1477,18 @@ impl Core {
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
         let (memory, recalled) = self.recall_memories(agent);
         labels = labels.union(recalled);
-        let agreed = agreed.filter(|files| {
-            !files.is_empty()
-                && !recalled.private
-                && crate::core::now_ms() < last_agreed + crate::models::AGREED_FOR_MS
-        });
+        let until_ms = last_agreed + crate::models::AGREED_FOR_MS;
+        let agreed = agreed
+            .filter(|files| {
+                !files.is_empty() && !recalled.private && crate::core::now_ms() < until_ms
+            })
+            .map(|files| crate::models::CloudAgreed { files, until_ms });
         let current = self.task(task)?.labels;
         // A wake already private may recall more than was agreed: say so.
-        let beyond = labels.private && agreed.is_none() && self.cloud_agreed(task).is_some();
+        let beyond = labels.private
+            && agreed.is_none()
+            && self.task(task)?.cloud_consent.is_none()
+            && self.cloud_agreed(task).is_some();
         if current.union(labels) != current || beyond {
             self.emit(
                 task,

@@ -123,10 +123,10 @@ Toutes ouvertes à l'interface par le pont `hubio://core/` :
 
 Hubio (`org.hubio.assistant`) les déclare tous. Rattacher une tâche lui
 donne les accords du hub : aucun accord « pour la tâche » ou « dans ce
-hub » ne le couvre, seule une règle écrite par l'utilisateur le peut. Deux cas
-ne demandent rien : un hub que la tâche vient de créer, et le hub d'où
-l'utilisateur écrit (sa demande figure dans la conversation de ce hub, sans
-rien de non fiable, hors Strict, ni réveil, ni routine).
+hub » ne le couvre, seule une règle écrite par l'utilisateur le peut. Rien
+n'est demandé pour un hub que la tâche vient de créer. Et un thread naît dans
+le hub de la tâche qui le lance : `task_delegate` qui nomme ce même hub ne
+demande donc rien de plus que sans le nommer (`base.delegate` décide).
 Hubio ne rattache que sa propre tâche ou un thread qu'il a lancé, et jamais
 une tâche ou un thread déjà dans un autre hub. Il peut archiver un
 hub, pas le ressortir (cela réveillerait ses accords). Aucun outil ne
