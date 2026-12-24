@@ -71,7 +71,8 @@ one thing to know now, and a few points.
    `leave_alone`: keep it at the same position with the same size. Give
    ALL the blocks in their new order, a `summary` the user reads on the
    Home ("Moved Games up"), and a short `reason` ("It's Friday evening"),
-   both said to them: "you", never "the user".
+   both said to them ("you", never "the user") and, like the brief, in the
+   language of `write_in`.
    If the Home already suits the moment, don't call `home_arrange`.
 4. End with one line, without a tool: what you changed, or that nothing
    needed to change. Say only what a tool actually did; if a tool refused,

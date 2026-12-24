@@ -191,7 +191,7 @@ home_tool!(
     "update",
     ToolEffect::Write,
     ArrangeArgs,
-    "Arranges the Home: moves, resizes, adds or hides blocks, never a pinned one. Give ALL the blocks in their new order. The user sees your summary with Undo, Keep and Don't do this again. Only change what helps now; if nothing needs to move, don't call it."
+    "Arranges the Home: moves, resizes, adds or hides blocks, never a pinned one. Give ALL the blocks in their new order. The user sees your summary and reason, both in the language of `write_in`, with Undo, Keep and Don't do this again. Only change what helps now; if nothing needs to move, don't call it."
 );
 home_tool!(
     HomeBrief,
