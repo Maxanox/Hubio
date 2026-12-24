@@ -1256,6 +1256,7 @@ function renderList() {
   const n = docs.size;
   const where = HUB ? `Hub ${state.hub ? `“${state.hub.name}”` : ""}` : FOLDER;
   ui.foot.textContent = `${where} · ${n} doc${n > 1 ? "s" : ""}`;
+  hubioPane.reveal(ui.list, state.isOpen === false ? null : state.current);
   sayTrail();
 }
 

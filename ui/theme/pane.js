@@ -89,4 +89,17 @@
       shut,
     };
   };
+
+  // What is open is in sight in its list, once each time something else is
+  // opened: after that, the list stays where the person scrolled it.
+  let shown = null;
+  window.hubioPane.reveal = (list, id) => {
+    const on = list.querySelector(".active, .is-active");
+    if (!id) shown = null;
+    if (!id || id === shown || !on || !list.clientHeight) return;
+    shown = id;
+    const [box, room] = [on.getBoundingClientRect(), list.getBoundingClientRect()];
+    if (box.top < room.top || box.bottom > room.bottom)
+      list.scrollTop += box.top - room.top - (room.height - box.height) / 2;
+  };
 })();
