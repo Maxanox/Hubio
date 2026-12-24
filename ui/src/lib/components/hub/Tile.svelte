@@ -105,7 +105,7 @@
 	/** Ticked here, until the core says it too. */
 	let ticked = $state.raw<Record<string, boolean>>({});
 	const keyOf = (s: BoardStep) => `${s.nth} ${s.text}`;
-	const shown = $derived((steps?.next ?? []).slice(0, high ? (wide ? 10 : 8) : 3));
+	const shown = $derived((steps?.next ?? []).slice(0, high ? (wide ? 10 : 8) : steps && steps.next.length <= 5 ? 5 : 3));
 	/** The steps by part, in the order of the list. */
 	const parts = $derived.by(() => {
 		const out: { name?: string; late?: boolean; by?: number; steps: BoardStep[] }[] = [];
@@ -172,8 +172,17 @@
 		name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 	// ---- States
-	const color: Record<Tone, string> = { good: 'var(--hb-ok)', waiting: 'var(--hb-warn)', bad: 'var(--hb-danger)', plain: 'var(--hb-text-3)' };
-	const lead = $derived(states?.states.find((s) => s.tone === 'waiting') ?? states?.states[0]);
+	// Amber is for approvals only: what is still open wears the accent, then
+	// other hues, so that “To do” and “In progress” are told apart.
+	const color: Record<Tone, string> = { good: 'var(--hb-ok)', waiting: 'var(--hb-accent)', bad: 'var(--hb-danger)', plain: 'var(--hb-text-3)' };
+	const open = $derived(states?.states.filter((s) => s.tone === 'waiting') ?? []);
+	const colorOf = (s: StatesData['states'][number]) => {
+		const i = open.indexOf(s);
+		return i > 0 ? `rgb(${hue(i === 1 ? 5 : 2).join(' ')})` : color[s.tone];
+	};
+	const lead = $derived(
+		open.length > 1 ? { count: open.reduce((t, s) => t + s.count, 0), name: 'still open' } : (open[0] ?? states?.states[0])
+	);
 </script>
 
 <article class={['tile', kind, size]} style="--hub: {rgb}; --tone: {tone}{dress}" title={card ? `${card.name}, by Hubio. ${tile.why}` : tile.why}>
@@ -279,15 +288,15 @@
 			{/if}
 		</div>
 		<div class="bar split">
-			{#each states.states as s (s.name)}<span style:flex-grow={s.count} style:background={color[s.tone]}></span>{/each}
+			{#each states.states as s (s.name)}<span style:flex-grow={s.count} style:background={colorOf(s)}></span>{/each}
 		</div>
 		<ul class="answers">
 			{#each states.states.slice(0, high ? 6 : 3) as s (s.name)}
 				<li>
-					<span class="dot" style:background={color[s.tone]}></span>
+					<span class="dot" style:background={colorOf(s)}></span>
 					<span class="what">{s.name}</span>
 					<span class="faces">
-						{#each s.who.slice(0, wide ? 5 : 3) as w (w)}<span class="face" title={w} style:color={color[s.tone]}><i style:background={color[s.tone]}></i><b>{initials(w)}</b></span>{/each}
+						{#each s.who.slice(0, wide ? 5 : 3) as w (w)}<span class="face" title={w} style:color={colorOf(s)}><i style:background={colorOf(s)}></i><b>{initials(w)}</b></span>{/each}
 					</span>
 					<span class="who ellipsis">{s.who.join(', ')}{s.count > s.who.length ? '…' : ''}</span>
 					<span class="num">{s.count}</span>

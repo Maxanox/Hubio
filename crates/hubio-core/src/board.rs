@@ -634,7 +634,7 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
                     id: format!("steps:{target}"),
                     block: of(
                         BlockKind::Steps,
-                        if st.next.len() > 4 { BlockSize::Tall } else { BlockSize::Small },
+                        if st.next.len() > 5 { BlockSize::Tall } else { BlockSize::Small },
                     ),
                     score: if late > 0 { 0.88 } else { 0.7 },
                     why: if late > 0 { "Some of it is late" } else { "Next to do" }.into(),
@@ -1159,7 +1159,7 @@ fn waiting_names(states: &Value) -> Vec<&str> {
 /// The size asked for, unless there is too little to fill it.
 fn fitting(t: &Tile, size: BlockSize) -> BlockSize {
     let little = match t.block.kind {
-        BlockKind::Steps => t.data["next"].as_array().is_none_or(|n| n.len() <= 3),
+        BlockKind::Steps => t.data["next"].as_array().is_none_or(|n| n.len() <= 5),
         BlockKind::Member => {
             t.data["whole"] == true && t.data["starts"].as_str().is_some_and(|s| s.len() < 400)
         }
@@ -1993,10 +1993,10 @@ impl Core {
 /// What a tile shows, without what comes from files from outside.
 fn told_of(data: &Value, outside: &dyn Fn(&str) -> bool) -> Value {
     let mut v = data.clone();
-    if let Some(marks) = v["marks"].as_array_mut() {
+    if let Some(marks) = v.get_mut("marks").and_then(Value::as_array_mut) {
         marks.retain(|m| !m["path"].as_str().is_some_and(outside));
     }
-    if let Some(targets) = v["targets"].as_array_mut() {
+    if let Some(targets) = v.get_mut("targets").and_then(Value::as_array_mut) {
         targets.retain(|t| !t.as_str().is_some_and(outside));
     }
     v

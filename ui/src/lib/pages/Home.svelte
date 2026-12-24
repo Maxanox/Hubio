@@ -263,16 +263,26 @@
 						? `${next.title}, at ${hour(atOf(next)!)}.`
 						: lateTitle || 'All quiet.'
 	);
+	/** Never “on track” when a hub is late. */
+	const restLine = $derived(
+		lateHubs.length === 0
+			? 'Everything else is on track.'
+			: lateHubs.length === 1
+				? `${lateHubs[0].name} is behind.`
+				: `${lateHubs.length} hubs are behind.`
+	);
 	const subtitle = $derived(
 		waitingTasks.length + owed > 0
-			? progressing.length > 0
-				? 'Everything else is on track.'
+			? progressing.length > 0 || lateHubs.length > 0
+				? restLine
 				: 'Nothing else is running.'
 			: progressing.length > 0
 				? `${progressing.length} ${progressing.length === 1 ? 'thread' : 'threads'} working.`
 				: todayCount > 0
 					? `${todayCount} ${todayCount === 1 ? 'thing' : 'things'} for today.`
-					: 'Nothing waits for you.'
+					: lateTitle
+						? 'Nothing else waits for you.'
+						: 'Nothing waits for you.'
 	);
 	function headway(t: Task): [number, number] | null {
 		const items = t.todo;
@@ -512,7 +522,7 @@
 				<span class="by-hubio">Written by Hubio</span>
 			</header>
 			{#if briefLate}
-				<p class="title">{owedTitle}<br /><span class="sub">Everything else is on track.</span></p>
+				<p class="title">{owedTitle}<br /><span class="sub">{restLine}</span></p>
 			{:else if news.length > 0 && !briefWaiting}
 				<p class="title">{newsTitle}<br /><span class="sub">{waitingTasks.length + owed + progressing.length === 0 ? 'Nothing else is waiting.' : 'Since the last brief.'}</span></p>
 			{:else}
