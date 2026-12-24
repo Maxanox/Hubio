@@ -2199,6 +2199,9 @@ impl Core {
                                     })
                                     .collect();
                                 v["says"] = json!(says);
+                            } else if let Some(parts) = self.cloud_question(p) {
+                                let says: String = parts.into_iter().map(|p| p.text).collect();
+                                v["says"] = json!(says);
                             }
                             Some(v)
                         }

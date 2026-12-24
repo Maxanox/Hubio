@@ -1525,6 +1525,49 @@ impl Core {
         out
     }
 
+    /// What a task read of the user's: the files it names, and whether there
+    /// is more than them (a search, a list, what the one who asked knew).
+    pub(crate) fn private_reads(&self, task: TaskId) -> (Vec<String>, bool) {
+        let asked_by = self.tasks.get(&task).and_then(|t| t.parent);
+        let mut more = asked_by
+            .and_then(|p| self.tasks.get(&p))
+            .is_some_and(|p| p.labels.private);
+        let mut files: Vec<String> = Vec::new();
+        let mut called: BTreeMap<String, Vec<Capability>> = BTreeMap::new();
+        for e in self.events.get(&task).into_iter().flatten() {
+            match e.kind.as_str() {
+                "tool_called" => {
+                    if let Ok(c) = serde_json::from_value::<Called>(e.body.clone()) {
+                        called.insert(c.op, c.capabilities);
+                    }
+                }
+                "tool_returned" => {
+                    let Ok(r) = serde_json::from_value::<Returned>(e.body.clone()) else {
+                        continue;
+                    };
+                    if !r.labels.private {
+                        continue;
+                    }
+                    let read: Vec<&Capability> = called
+                        .get(&r.op)
+                        .into_iter()
+                        .flatten()
+                        .filter(|c| c.kind() == "fs" && c.action() == "read")
+                        .collect();
+                    more |= read.is_empty();
+                    for c in read {
+                        if !files.iter().any(|f| f == c.scope()) {
+                            files.push(c.scope().to_owned());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        more |= files.is_empty();
+        (files, more)
+    }
+
     /// Lance l'exécution d'une opération autorisée.
     fn start(
         &mut self,

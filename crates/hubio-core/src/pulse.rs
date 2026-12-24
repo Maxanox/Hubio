@@ -224,6 +224,22 @@ fn clip(text: &str, max: usize) -> String {
 
 /// Le dernier morceau d'un chemin (`~/Downloads/a.pdf` → `a.pdf`) ; a doc
 /// has its title only.
+/// "Budget.xlsx, Checklist and 2 more".
+fn names_of(files: &[String], unit: &str) -> Vec<Part> {
+    const SHOWN: usize = 3;
+    let mut out = Vec::new();
+    for (i, f) in files.iter().take(SHOWN).enumerate() {
+        if i > 0 {
+            out.push(t(if i + 1 == files.len() { " and " } else { ", " }));
+        }
+        out.push(d(file_name(f), 40));
+    }
+    if files.len() > SHOWN {
+        out.push(t(format!(" and {} more{unit}", files.len() - SHOWN)));
+    }
+    out
+}
+
 fn file_name(path: &str) -> &str {
     if crate::hubs::is_doc_path(path) {
         return path
@@ -494,6 +510,35 @@ impl Core {
     }
 
     /// La tâche de départ du thread de `task`, si c'est un thread.
+    /// The question before a private task goes to the cloud model, with what
+    /// it read: "Let the cloud model read Budget.xlsx and Checklist".
+    pub(crate) fn cloud_question(&self, p: &crate::core::PendingRequest) -> Option<Vec<Part>> {
+        let outside = p
+            .component
+            .as_str()
+            .starts_with(crate::connections::ID_PREFIX);
+        if p.tool.is_some() || outside || p.capability.to_string() != crate::core::CLOUD_PRIVATE {
+            return None;
+        }
+        let (files, more) = self.private_reads(p.task);
+        let mut words = if files.is_empty() {
+            vec![t(
+                "Let the cloud model read what this task found in your files",
+            )]
+        } else {
+            let mut words = vec![t("Let the cloud model read ")];
+            words.extend(names_of(&files, ""));
+            if more {
+                words.push(t(", with what else this task found"));
+            }
+            words
+        };
+        if p.labels.untrusted {
+            words.push(t(", some of it written by others"));
+        }
+        Some(words)
+    }
+
     fn pulse_thread(&self, task: TaskId) -> Option<TaskId> {
         let t = self.tasks.get(&task)?;
         if t.purpose.is_some() || self.is_hubio_request(task) {
@@ -1157,6 +1202,9 @@ impl Core {
                     .chain([t("?")])
                     .collect();
             }
+            if let Some(words) = self.cloud_question(pending) {
+                what = words.into_iter().chain([t("?")]).collect();
+            }
             // The user knows a hub by its name.
             if let Some(args) = pending.arguments.as_ref()
                 && let Some(hub) = args["hub"].as_str()
@@ -1182,13 +1230,10 @@ impl Core {
                         let task = args["task"].as_u64().unwrap_or_default();
                         let files = self.files_written(task);
                         what = vec![t("Put a thread")];
-                        for (i, f) in files.iter().take(3).enumerate() {
-                            let last = i + 1 == files.len();
-                            what.push(t(if last { " and " } else { ", " }));
-                            what.push(d(file_name(f), 40));
-                        }
-                        if files.len() > 3 {
-                            what.push(t(format!(" and {} more files", files.len() - 3)));
+                        if !files.is_empty() {
+                            what.push(t(", with "));
+                            what.extend(names_of(&files, " files"));
+                            what.push(t(","));
                         }
                         what.extend([t(" in "), hub, t("?")]);
                     }

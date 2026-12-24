@@ -406,7 +406,7 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 			if (!p.tool && p.capability === 'model:cloud:private')
 				return isConnected(p.component)
 					? 'Send it what it read'
-					: 'Send this task to the cloud model';
+					: 'Let the cloud model read what this task found in your files';
 			return readable(p.reason || p.capability);
 	}
 }

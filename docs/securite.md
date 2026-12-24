@@ -121,7 +121,7 @@ Le lieu ne passe toujours que du nuage vers le local, jamais l'inverse.
   (`hub:<id>`) ou que fait un agent (`agent:<id>`) passe au modèle local,
   avant le plafond de dépense. `local_first` : le local s'il existe (et
   permis à l'agent), sinon le nuage ; `local_only` : sinon refusé, sans
-  carte « Send this task to the cloud model ». La plus stricte gagne.
+  carte « Let the cloud model read … » (qui nomme les fichiers lus). La plus stricte gagne.
   `set_safety` prend `model_sources` ; `get_safety` les rend ; audit
   `model_source_added` / `model_source_removed`. **Pour un dossier**, on le
   marque `private` dans les sources d'étiquettes, avec `model.private` à
@@ -154,8 +154,8 @@ agent et chaque capability exacte qui demandait (`resolve` avec
   refuse les deux. Un clic ne doit pas faire croire que la prochaine fois
   passera, ni rendre silencieuse une tâche sans étiquette ;
 - pour un plan, un rattachement à un hub, un rangement dans un hub par un
-  autre agent que Hubio, la mémoire, la carte « Send this task to the cloud
-  model » ;
+  autre agent que Hubio, la mémoire, la carte « Let the cloud
+  model read … » ;
 - pour une demande directe (`request_capability`, dont l'agent choisit la
   portée) ou une portée ou une action ouverte (`*`) ;
 - quand il ne changerait rien (règle plus stricte de `policy.toml`,

@@ -250,6 +250,10 @@ fn without_a_local_model() {
     let pending = call(&mut core, json!({"method": "list_pending"}));
     assert_eq!(pending.as_array().unwrap().len(), 1, "{pending}");
     assert_eq!(pending[0]["capability"], "model:cloud:private");
+    assert_eq!(
+        pending[0]["says"],
+        "Let the cloud model read what this task found in your files"
+    );
     assert!(w.cloud.lock().unwrap().is_empty());
     // Pas « pour tout le hub ».
     let refused = core.handle(
@@ -273,6 +277,11 @@ fn without_a_local_model() {
     list(&mut core, t, "~/Downloads");
     let r = invoke(&mut core, t, "1");
     assert_eq!(r["status"], "pending", "{r}");
+    let pending = call(&mut core, json!({"method": "list_pending"}));
+    assert_eq!(
+        pending[0]["says"],
+        "Let the cloud model read what this task found in your files, some of it written by others"
+    );
     call(
         &mut core,
         json!({"method": "resolve", "params": {"request": r["request"], "decision": "deny"}}),
