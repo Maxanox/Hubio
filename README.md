@@ -91,6 +91,7 @@ This one came from a single sentence.
 | **Pulse** | The centre of the top bar comes alive when something happens: a question, a timer, a thread that ends. [More](docs/pulse.md) |
 | **Map** | Everything Hubio knows, at a glance: an island per hub or folder, a dot per thing, its ties when you point at it. [More](docs/map.md) |
 | **Memory** | Hubio remembers what you want it to. You can read, correct or erase every line. [More](docs/memoire.md) |
+| **Profile** | Your name, email, address and the like, in fields you or Hubio fill. The OS uses them, and each app only reads the ones you allow. [More](docs/profil.md) |
 | **Your choice of model** | A local model with llama.cpp, or Gemini, Mistral, or any provider compatible with OpenAI's API. [More](docs/reglages.md) |
 | **Signed store** | Apps and agents come from a registry whose signatures ([TUF](https://theupdateframework.io/)) the core checks itself. [More](docs/store.md) |
 

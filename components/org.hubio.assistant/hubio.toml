@@ -26,7 +26,7 @@
 # adresse qu'il compose lui-même demande (docs/recherche-web.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.12.0"
+version = "0.13.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -52,6 +52,7 @@ capabilities = [
   "os:*:open",
   # Sa mémoire (Settings › Memory) : retenir, corriger, oublier, relire ce
   # qu'il sait de l'utilisateur. Gardée par le cœur (`memory.rs`).
+  # The typed fields of the profile (Settings › Profile) are part of it.
   "memory:*:read",
   "memory:*:write",
   "memory:*:delete",
@@ -83,6 +84,7 @@ tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agen
          "os_search", "os_related", "os_open", "os_timeline",
          "home_get", "home_arrange", "home_brief",
          "memory_save", "memory_update", "memory_forget", "memory_read",
+         "profile_set", "profile_read",
          "web_search", "web_read"]
 plan = "never"
 

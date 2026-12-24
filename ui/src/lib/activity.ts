@@ -29,6 +29,8 @@ const TOOLS: Record<string, string> = {
 	memory_update: 'Correcting a memory',
 	memory_forget: 'Forgetting a memory',
 	memory_read: 'Looking at what it remembers',
+	profile_set: 'Updating your profile',
+	profile_read: 'Reading your profile',
 	web_search: 'Searching the Web',
 	web_read: 'Reading a web page'
 };
@@ -141,6 +143,8 @@ const PAST: Record<string, string> = {
 	memory_update: 'Corrected a memory',
 	memory_forget: 'Forgot a memory',
 	memory_read: 'Looked at what it remembers',
+	profile_set: 'Updated your profile',
+	profile_read: 'Read your profile',
 	web_search: 'Searched the Web',
 	web_read: 'Read a web page'
 };
@@ -162,6 +166,15 @@ function parseArgs(raw: string): Record<string, unknown> | null {
 	}
 }
 
+/** `birth_date` → "birth date". */
+const fieldName = (id: string) => id.replace(/_/g, ' ');
+/** What a profile_set call writes: "phone: +33…", or "phone emptied". */
+function profileChange(a: Record<string, unknown>): string | undefined {
+	if (typeof a.field !== 'string') return undefined;
+	const field = fieldName(a.field);
+	return typeof a.value === 'string' ? court(`${field}: ${a.value}`, 160) : `${field} emptied`;
+}
+
 /** Sur quoi porte un appel d'outil, tiré de ses arguments. */
 export function target(tool: string, raw: string, name: (id?: string) => string | undefined = (id) => id): string | undefined {
 	const a = parseArgs(raw);
@@ -175,6 +188,8 @@ export function target(tool: string, raw: string, name: (id?: string) => string 
 	if (tool === 'hub_message' && typeof a.message === 'string') return court(a.message);
 	// Ce que Hubio retient : le texte du souvenir, entier ou presque.
 	if ((tool === 'memory_save' || tool === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
+	if (tool === 'profile_set') return profileChange(a);
+	if (tool === 'profile_read' && Array.isArray(a.fields)) return a.fields.map((f) => fieldName(String(f))).join(', ');
 	for (const k of KEYS) {
 		const v = a[k];
 		if (typeof v === 'string' && v.trim()) return court(v);

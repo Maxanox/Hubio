@@ -51,6 +51,7 @@ pub mod memory;
 pub mod models;
 pub mod os_tools;
 pub mod policy;
+pub mod profile;
 pub mod pulse;
 pub mod recent;
 pub mod safety;

@@ -868,6 +868,15 @@ avant le prototype ».
     l'agent quand la carte est terne. Écarté : des couleurs libres seules
     (essai : des gradients sombres qui se ressemblent) et des images
     envoyées par l'app. Voir [widgets.md](widgets.md).
+73. **Ce qu'on sait de l'utilisateur a aussi des champs typés.** Maxence
+    (2026-12-24) : prénom, téléphone, adresse… dans une structure faite
+    d'avance, vide au départ, que Hubio ou lui remplit, et dont l'OS et les
+    apps permises se servent. C'est de la mémoire (même base, mêmes
+    réglages), mais du code peut compter dessus : formats vérifiés, jamais de
+    valeur venue d'un contenu non fiable. Une liste fermée plutôt que des
+    clés libres, que chaque app nommerait autrement ; un droit par champ
+    plutôt qu'un pour tout. Pour chaque champ, l'utilisateur choisit si Hubio
+    le connaît toujours, au besoin ou jamais. Voir [profil.md](profil.md).
 
 ## Choix faits en posant le squelette
 

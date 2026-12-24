@@ -1437,6 +1437,9 @@ impl Core {
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
         let (memory, recalled) = self.recall_memories(agent);
         labels = labels.union(recalled);
+        // The typed fields it may start with (Settings › Profile).
+        let (profile, recalled) = self.recall_profile(agent);
+        labels = labels.union(recalled);
         // The task lists left unfinished here, so it can pick one up again.
         let (lists, from_lists) = self.recalled_lists(task)?;
         labels = labels.union(from_lists);
@@ -1448,7 +1451,9 @@ impl Core {
                 json!({"add": labels, "from": "hub_history"}),
             )?;
         }
-        Ok(json!({"hub": hub, "exchanges": exchanges, "memory": memory, "lists": lists}))
+        Ok(
+            json!({"hub": hub, "exchanges": exchanges, "memory": memory, "profile": profile, "lists": lists}),
+        )
     }
 
     /// La tâche et tous ses threads (descendants), elle d'abord.

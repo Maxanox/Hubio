@@ -65,6 +65,9 @@
 		ex.steps.filter((s) => s.tool === 'memory_save' && s.status === 'done' && s.detail && s.memory !== 'known')
 	);
 
+	/** The profile fields filled during this reply (from the tool's event). */
+	const profileNotes = $derived(ex.steps.filter((s) => s.tool === 'profile_set' && s.status === 'done' && s.detail));
+
 	/** A message Hubio sent from another hub: its words, not the user's. */
 	const message = $derived(ex.task.message);
 	/** Woken by the answer to a message sent to another hub, not by a thread. */
@@ -119,6 +122,12 @@
 				Noted: {s.detail}
 				{#if s.memory === 'not_recalled'}(not recalled automatically){/if}
 				· <a class="link" href={resolve('/settings') + '?section=memory'}>Memory</a>
+			</p>
+		{/each}
+		{#each profileNotes as s (s.key)}
+			<p class="note">
+				Saved in your profile: {s.detail}
+				· <a class="link" href={resolve('/settings') + '?section=profile'}>Profile</a>
 			</p>
 		{/each}
 		{#if ex.compacted && !ex.working}

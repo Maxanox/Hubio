@@ -577,7 +577,7 @@
 
 <div class="home">
 	<header class="head">
-		<h1>{greeting}</h1>
+		<h1>{greeting}{home?.user_name ? `, ${home.user_name}` : ''}</h1>
 		{#if error || session.error}<p class="error">{error || session.error}</p>{/if}
 		<span class="spacer"></span>
 		{#if edition}

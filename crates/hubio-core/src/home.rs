@@ -753,6 +753,8 @@ impl Core {
         // L'état du dernier passage, pour l'interface (« Arranging… »).
         if let Some(obj) = v.as_object_mut() {
             obj.insert("widgets".into(), json!(self.home_widgets()));
+            // Who the greeting is for (Settings › Profile).
+            obj.insert("user_name".into(), json!(self.user_name()));
             let last = self.home.schedule.task.and_then(|t| self.tasks.get(&t));
             obj.insert(
                 "last_run".into(),

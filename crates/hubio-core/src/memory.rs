@@ -132,7 +132,7 @@ impl Entry {
 
 /// La base des souvenirs.
 pub struct Memory {
-    conn: Connection,
+    pub(crate) conn: Connection,
     path: Option<PathBuf>,
     pub settings: MemorySettings,
     /// La base n'a pas pu s'ouvrir : la mémoire est indisponible (rien ne
@@ -215,6 +215,7 @@ impl Memory {
         // Pas de WAL : un texte effacé n'y traîne pas après « Forget ».
         conn.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON;")?;
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(crate::profile::SCHEMA)?;
         let settings = match conn
             .query_row(
                 "SELECT value FROM setting WHERE key = 'settings'",
@@ -379,6 +380,7 @@ impl Memory {
              (SELECT id FROM memory WHERE forgotten = 1 AND updated_ms < ?1)",
             params![before_ms as i64],
         )?;
+        crate::profile::purge(&self.conn, before_ms)?;
         self.conn.execute(
             "DELETE FROM memory WHERE forgotten = 1 AND updated_ms < ?1",
             params![before_ms as i64],
@@ -445,7 +447,7 @@ impl Core {
     }
 
     /// La base des souvenirs s'est ouverte.
-    fn memory_ready(&self) -> anyhow::Result<()> {
+    pub(crate) fn memory_ready(&self) -> anyhow::Result<()> {
         match &self.memory.unavailable {
             Some(e) => anyhow::bail!("memory unavailable: {e}"),
             None => Ok(()),
@@ -701,18 +703,18 @@ impl Core {
         Ok(t)
     }
 
-    pub(crate) fn run_memory_tool(
-        &mut self,
+    /// The labels and the origin of what this task writes in the memory or
+    /// the profile, once checked that it may use them.
+    pub(crate) fn memory_writer(
+        &self,
         caller: &ComponentId,
         task: TaskId,
-        op: &str,
-        name: &str,
-        args: &Value,
-    ) -> Result<ToolRun, ToolError> {
+        writes: bool,
+    ) -> Result<(Labels, &'static str), ToolError> {
         let t = self.memory_caller(caller, task)?;
         // Un passage de Hubio pour le Home (brief, arrangement) n'est pas
         // une conversation avec l'utilisateur : il lit, n'écrit pas.
-        if t.purpose.is_some() && name != tools::READ_TOOL {
+        if t.purpose.is_some() && writes {
             return Err(ToolError::Invalid(
                 "nothing is remembered from this run: only in a conversation".into(),
             ));
@@ -734,6 +736,18 @@ impl Core {
         } else {
             "chat"
         };
+        Ok((labels, origin))
+    }
+
+    pub(crate) fn run_memory_tool(
+        &mut self,
+        caller: &ComponentId,
+        task: TaskId,
+        op: &str,
+        name: &str,
+        args: &Value,
+    ) -> Result<ToolRun, ToolError> {
+        let (labels, origin) = self.memory_writer(caller, task, name != tools::READ_TOOL)?;
         let done = |output: Value, labels: Labels, undo: Option<UndoEntry>| ToolRun {
             output: output.to_string(),
             labels,
@@ -982,9 +996,15 @@ impl Core {
     /// sans entrée au journal, le changement ne se déferait plus ; on le
     /// défait tout de suite.
     pub(crate) fn forget_unrecorded(&mut self, undo: Option<&UndoEntry>) {
-        if let Some(u) = undo.filter(|u| Self::describe_memory_change(u).is_some())
-            && let Err(e) = self.memory_undo(u)
-        {
+        let Some(u) = undo else { return };
+        let undone = if Self::describe_memory_change(u).is_some() {
+            self.memory_undo(u)
+        } else if Self::describe_profile_change(u).is_some() {
+            self.profile_undo(u)
+        } else {
+            return;
+        };
+        if let Err(e) = undone {
             eprintln!("hubiod: memory change not recorded nor undone: {e:#}");
         }
     }
