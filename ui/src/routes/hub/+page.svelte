@@ -1050,8 +1050,8 @@
 		display: flex;
 		flex-direction: column;
 		height: 100%;
+		/* Its backdrop is the layout's: it goes on under the bar. */
 		color: var(--hb-text);
-		background-color: var(--hb-bg);
 	}
 	.lost {
 		display: flex;

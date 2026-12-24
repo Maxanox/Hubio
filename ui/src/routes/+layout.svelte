@@ -193,6 +193,8 @@
 		position: relative;
 		height: 100vh;
 		--hb-topbar: 2.5rem;
+		background-color: var(--hb-bg);
+		background-image: var(--hb-backdrop);
 		/* La largeur de la conversation rangée à droite d'une app. */
 		--hb-chat-side: clamp(22rem, 30vw, 28rem);
 	}
