@@ -86,6 +86,9 @@ pub struct BriefPoint {
     /// The thread this point is about, as home_get lists it (optional): the Home then shows its live progress and opens it on a click.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<u64>,
+    /// The hub this point is about, by its id in home_get (optional): a click opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
     /// true if the user has something to do (an approval, an answer).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waiting: bool,

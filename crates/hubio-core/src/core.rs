@@ -2320,6 +2320,7 @@ impl Core {
             Request::ListHubs { archived } => Response::ok(self.hub_cards(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub_view(&id)?),
             Request::HubBoard { id } => return self.hub_board(&id),
+            Request::HubGlances => return self.hub_glances(),
             Request::HubBoardAct { id, action, tile } => {
                 return self.hub_board_act(&id, &action, tile.as_deref());
             }

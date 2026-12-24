@@ -181,9 +181,8 @@ fn default_blocks() -> Vec<HomeBlock> {
         ("today", BlockSize::L),
         ("agenda", BlockSize::S),
         ("pickup", BlockSize::S),
+        ("hubs", BlockSize::M),
         ("recent", BlockSize::S),
-        ("hubs", BlockSize::S),
-        ("continue", BlockSize::S),
         ("game", BlockSize::S),
     ]
     .into_iter()
@@ -253,6 +252,12 @@ pub struct BriefPoint {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<TaskId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
+    /// What was to be done first in that hub when it was written: once it is
+    /// done, the brief is out of date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waiting: bool,
 }
@@ -1020,6 +1025,17 @@ impl Core {
             }
             v
         });
+        let mut facts = self.home_facts(now);
+        if !scheduled && let Some(hubs) = facts["hubs"].as_array_mut() {
+            // A conversation has its own rules on what it may know: what the
+            // files of the hubs say is for the Home's passes.
+            for h in hubs.iter_mut().filter_map(Value::as_object_mut) {
+                h.remove("now");
+            }
+        }
+        let told = facts["hubs"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|h| !h["now"].is_null()));
         let output = json!({
             "now": local.describe(),
             "blocks": shown,
@@ -1028,12 +1044,15 @@ impl Core {
             "you_may": may,
             "arranged_by": self.home.arranged_by.name(),
             "brief": brief,
-            "facts": self.home_facts(now),
+            "facts": facts,
         });
         self.home.facts_given = Some((task, waiting));
         Ok(ToolRun {
             output: output.to_string(),
-            labels: crate::protocol::Labels::default(),
+            labels: crate::protocol::Labels {
+                private: told,
+                ..Default::default()
+            },
             undo: None,
         })
     }
@@ -1146,7 +1165,13 @@ impl Core {
         let hubs: Vec<Value> = hubs
             .into_iter()
             .take(8)
-            .map(|h| json!({"hub": h.id, "name": h.name}))
+            .map(|h| {
+                let mut v = json!({"hub": h.id, "name": h.name});
+                if let Some(now) = self.hub_glance_told(&h.id) {
+                    v["now"] = now;
+                }
+                v
+            })
             .collect();
         json!({
             "approvals_waiting": approvals,
@@ -1275,6 +1300,13 @@ impl Core {
             ));
         }
         for p in &a.points {
+            if let Some(h) = &p.hub
+                && !self.hubs.hubs.contains_key(h)
+            {
+                return Err(ToolError::Invalid(format!(
+                    "{h} is not a hub: use the ids home_get gives"
+                )));
+            }
             if let Some(t) = p.thread {
                 let known = self.tasks.get(&t).is_some_and(|x| x.parent.is_some());
                 if !known {
@@ -1300,6 +1332,8 @@ impl Core {
                 .map(|p| BriefPoint {
                     text: p.text.trim().to_owned(),
                     thread: p.thread.map(|t| self.thread_root(t).unwrap_or(t)),
+                    first: p.hub.as_deref().and_then(|h| self.hub_first(h)),
+                    hub: p.hub.clone(),
                     waiting: p.waiting,
                 })
                 .collect(),
@@ -1491,6 +1525,9 @@ impl Core {
             json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions,
                    "limits": limits, "agent": agent, "purpose": HOME_PURPOSE}),
         )?;
+        if self.hubs_told() {
+            self.emit(id, "cloud_consent", json!({"untrusted": false}))?;
+        }
         let sched = &mut self.home.schedule;
         if sched.day != local.day_key() {
             sched.day = local.day_key();
@@ -1761,7 +1798,7 @@ mod tests {
     fn games_first() -> Value {
         json!({"blocks": [
             {"kind": "game", "size": "M"}, {"kind": "today", "size": "L"}, {"kind": "agenda", "size": "S"}, {"kind": "pickup", "size": "S"},
-            {"kind": "recent", "size": "S"}, {"kind": "hubs", "size": "S"}, {"kind": "continue", "size": "S"}],
+            {"kind": "hubs", "size": "M"}, {"kind": "recent", "size": "S"}],
             "summary": "Moved Games up", "reason": "It's Friday evening"})
     }
 

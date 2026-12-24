@@ -80,10 +80,24 @@ export interface Board {
 	hidden: { id: string; name: string }[];
 }
 
+/** A hub in one look (`hub_glances`), the most pressing first. */
+export interface HubGlance {
+	hub: string;
+	name: string;
+	day: { title: string; days: number; at_ms: number; event: boolean } | null;
+	steps: { done: number; all: number } | null;
+	/** What is to be done first. */
+	first: { text: string; path: string; late: boolean; by_ms?: number | null } | null;
+	/** Who hasn't answered yet. */
+	call: string[];
+	glance: Board['glance'];
+}
+
 export type BoardAction = 'hide' | 'show' | 'compose' | 'undo' | 'off' | 'on' | 'tell' | 'untell';
 
 export const board = {
 	get: (id: string) => call<Board>('hub_board', { id }),
+	glances: () => call<{ hubs: HubGlance[] }>('hub_glances').then((r) => r.hubs),
 	act: (id: string, action: BoardAction, tile?: string) =>
 		call<Board>('hub_board_act', { id, action, ...(tile ? { tile } : {}) })
 };

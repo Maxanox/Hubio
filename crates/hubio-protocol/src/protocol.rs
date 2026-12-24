@@ -1446,6 +1446,9 @@ pub enum Request {
     HubBoard {
         id: HubId,
     },
+    /// The hubs in one look, the most pressing first: the days left, what is
+    /// late, what to do first in each. For the Home.
+    HubGlances,
     /// What the user does with it: `hide` or `show` a `tile`, `compose`,
     /// `tell` or `untell` (what its files say may go to the cloud model for
     /// this), `undo`, `off`, `on`.
@@ -1660,6 +1663,7 @@ impl Request {
             Request::RemoveFromHub { .. } => "remove_from_hub",
             Request::PreviewHubMember { .. } => "preview_hub_member",
             Request::HubBoard { .. } => "hub_board",
+            Request::HubGlances => "hub_glances",
             Request::HubBoardAct { .. } => "hub_board_act",
             Request::SetTaskHub { .. } => "set_task_hub",
             Request::GrantInHub { .. } => "grant_in_hub",
@@ -1793,6 +1797,7 @@ impl Request {
             | Request::RemoveFromHub { .. }
             | Request::PreviewHubMember { .. }
             | Request::HubBoard { .. }
+            | Request::HubGlances
             | Request::HubBoardAct { .. }
             | Request::SetTaskHub { .. }
             | Request::GrantInHub { .. }

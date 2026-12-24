@@ -156,6 +156,7 @@ pub const UI_METHODS: &[&str] = &[
     "remove_from_hub",
     "preview_hub_member",
     "hub_board",
+    "hub_glances",
     "hub_board_act",
     "app_context",
     "set_task_hub",

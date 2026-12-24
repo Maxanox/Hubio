@@ -1140,6 +1140,9 @@ export interface HomeBriefPoint {
   text: string;
   /** Le thread dont parle le point : son avancement se lit en direct. */
   thread?: number;
+  /** The hub it is about, and what was to be done first there. */
+  hub?: string;
+  first?: string;
   /** L'utilisateur a quelque chose à faire. */
   waiting?: boolean;
 }

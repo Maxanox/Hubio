@@ -63,6 +63,8 @@ const MAX_READ: usize = 24;
 const DOC_BYTES: usize = 256 * 1024;
 /// Tiles shown at most.
 const MAX_TILES: usize = 9;
+/// Hubs the Home looks into.
+const MAX_GLANCES: usize = 12;
 /// Files understood kept in memory.
 const KEPT: usize = 128;
 
@@ -157,6 +159,9 @@ pub struct Boards {
     /// "Let Hubio compose the overview of my hubs", turned off.
     #[serde(default)]
     off: bool,
+    /// What the Home was told of each hub last, for Hubio's passes there.
+    #[serde(skip)]
+    glances: BTreeMap<String, Value>,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -896,6 +901,46 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
     out
 }
 
+/// A hub in one look, and how pressing it is.
+fn look(s: &Snapshot) -> (f64, Value) {
+    let files = read_files(s);
+    let tiles = tiles_of(s, &files);
+    let score = |t: &Tile| match t.block.kind {
+        // The Home has the threads already.
+        BlockKind::Threads | BlockKind::Member | BlockKind::Resources | BlockKind::Web => 0.0,
+        _ => t.score,
+    };
+    let first = tiles.iter().find_map(|t| {
+        if t.block.kind != BlockKind::Steps {
+            return None;
+        }
+        let next = t.data["next"].as_array()?.first()?;
+        let mut v = json!({"text": next["text"], "path": t.block.member.as_ref()?.target});
+        v["late"] = json!(next["late"] == true);
+        v["by_ms"] = next["by_ms"].clone();
+        Some(v)
+    });
+    let call = tiles
+        .iter()
+        .filter(|t| t.block.kind == BlockKind::States)
+        .flat_map(|t| waiting_names(&t.data))
+        .take(3)
+        .collect::<Vec<_>>();
+    let day = main_day(s).map(|d| {
+        json!({"title": d.title, "days": days_to(s.now, d.at_ms), "at_ms": d.at_ms, "event": d.event})
+    });
+    let share = tiles.iter().find(|t| t.block.kind == BlockKind::Steps).map(|t| {
+        json!({"done": t.data["done"], "all": t.data["all"]})
+    });
+    let v = json!({
+        "hub": s.hub.id, "name": s.hub.name, "day": day, "steps": share, "first": first,
+        "call": call,
+        // The days have their own place.
+        "glance": glance(s, &tiles).into_iter().filter(|g| g["tile"] != "next" || g["tone"] == "bad").collect::<Vec<_>>(),
+    });
+    (tiles.iter().map(score).fold(0.0, f64::max), v)
+}
+
 /// What the hub looks like: when it changes, Hubio has something to say.
 fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
     let mut said = date(s.now).to_string();
@@ -1229,6 +1274,76 @@ impl Core {
                 Response::ok(v)
             })
         })))
+    }
+
+    /// `hub_glances`: the hubs in one look, for the Home.
+    pub(crate) fn hub_glances(&self) -> anyhow::Result<Step> {
+        let now = now_ms();
+        let mut hubs: Vec<&Hub> = self.hubs.hubs.values().filter(|h| !h.archived).collect();
+        hubs.sort_by_key(|h| std::cmp::Reverse(h.updated_ms));
+        let snapshots = hubs
+            .into_iter()
+            .take(MAX_GLANCES)
+            .map(|h| self.board_snapshot(&h.id, now))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        Ok(Step::Work(Work::new(move || {
+            let mut all: Vec<(f64, Value)> = snapshots.iter().map(look).collect();
+            all.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let list: Vec<Value> = all.into_iter().map(|(_, v)| v).collect();
+            Box::new(move |core| {
+                core.boards.glances = list
+                    .iter()
+                    .filter_map(|v| Some((v["hub"].as_str()?.to_owned(), v.clone())))
+                    .collect();
+                let points = core.home.brief.iter().flat_map(|b| &b.points);
+                let done = points
+                    .filter_map(|p| Some((p.hub.as_deref()?, p.first.clone())))
+                    .any(|(hub, first)| first.is_some() && first != core.hub_first(hub));
+                if done {
+                    core.home_note_event("what the brief said to do first is done");
+                }
+                Response::ok(json!({"hubs": list}))
+            })
+        })))
+    }
+
+    /// What the Home's pass may know of a hub beyond its name: nothing
+    /// unless the user lets Hubio read it.
+    pub(crate) fn hub_glance_told(&self, id: &str) -> Option<Value> {
+        let board = self.boards.hubs.get(id).cloned().unwrap_or_default();
+        if !self.board_tells(&board) {
+            return None;
+        }
+        let hub = self.hub(id).ok()?;
+        // One file from outside is enough to say nothing of what they say.
+        let outside = hub
+            .members
+            .iter()
+            .map(|m| m.target.as_str())
+            .chain(hub.docs.iter().map(|d| d.path.as_str()))
+            .any(|p| p.starts_with('~') && self.labels.of_path(p).untrusted);
+        if outside {
+            return None;
+        }
+        let g = self.boards.glances.get(id)?;
+        let says: Vec<&str> = (g["glance"].as_array()?.iter())
+            .filter_map(|x| x["text"].as_str())
+            .collect();
+        Some(json!({"says": says, "first_to_do": g["first"]["text"], "late": g["first"]["late"],
+                    "days_left": g["day"]["days"], "no_answer_from": g["call"]}))
+    }
+
+    /// What is to be done first in a hub, as the Home was told last.
+    pub(crate) fn hub_first(&self, id: &str) -> Option<String> {
+        let g = self.boards.glances.get(id)?;
+        let call = g["call"][0].as_str().map(|w| format!("? {w}"));
+        g["first"]["text"].as_str().map(str::to_owned).or(call)
+    }
+
+    /// The user lets Hubio read at least one hub: said once for all, its
+    /// passes don't ask again.
+    pub(crate) fn hubs_told(&self) -> bool {
+        self.boards.hubs.values().any(|b| b.tells)
     }
 
     /// The user is looking at this hub, as it is now.

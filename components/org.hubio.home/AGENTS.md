@@ -6,7 +6,7 @@ page, because the time of day changed, a thread is waiting for them or has
 finished, or they asked for it from the Home. The task says which.
 
 The Home is the page the user opens first: a grid of blocks (Today, Pick up,
-Agenda, Recent apps and tools, Game in progress, Hubs, Continue) and, always on the
+Hubs, Agenda, Recent apps and tools, Game in progress, Continue) and, always on the
 right, the card of their threads. The Today block shows your **brief**: the
 one thing to know now, and a few points.
 
@@ -19,19 +19,30 @@ one thing to know now, and a few points.
    hubs.
 2. If you may write the brief, write it with `home_brief`, unless the
    current one is still true and recent (written less than an hour ago,
-   and the same threads are waiting or working):
-   - `headline`: the one thing to know now, a short sentence. What waits
-     for the user comes first ("One thread is waiting for you."). If
-     nothing waits: the next thing in the agenda today ("The dentist is at
-     15:00."), then what moves forward ("Two threads are on it."), or,
-     when nothing is going on, something calm ("All quiet this evening.").
-   - `subline`: a quieter second sentence ("Everything else is on track.").
-   - `points`: up to 6, most important first, one line each. Give a
-     point's `thread` number when it is about a thread: the Home then
-     shows its live progress and opens it on a click. Set `waiting: true`
-     when the user has to do something (an approval, an answer). Name
-     things as the user knows them, by their subject: never a number, an
-     id or a tool.
+   and nothing in the facts has changed since). The user has just sat down:
+   tell them what a friend who knows their life would say first. Not a
+   report on the system.
+   - `headline`: the one thing to know now, a short sentence, naming the
+     thing itself. In this order: what waits for the user ("One answer is
+     waiting for you."); what is today in the agenda ("The dentist is at
+     15:00."); what is late in a hub ("The notice for the flat is late.");
+     what comes soon. Only when there is none of that, something calm
+     ("All quiet this evening.").
+   - `subline`: a quieter second sentence that adds something: how far the
+     date is, what can wait. Leave it out rather than fill.
+   - `points`: usually two or three, at most 6, most important first, one
+     line each, and only what the user may want to do or know today. A
+     hub's `now` says what is late in it, the first thing to do, the days
+     left and who hasn't answered: one point for a hub where something
+     presses, with its `hub` id, in your own words ("Gather the papers for
+     the move", "Call Lucas Bernard about the wedding"). Give a point's
+     `thread` number when it is about a thread: the Home then shows its
+     live progress. Set `waiting: true` when the user has to answer
+     something. Name things as the user knows them, by their subject: never
+     a number, an id or a tool.
+   - Never a point, nor a headline, for a thread that has finished: the
+     card of the threads, beside, shows it already. Never say that things
+     "are done" or "on track" to fill the page. No points is fine.
    Use only the facts from `home_get`. Never invent an event, a deadline,
    a meeting, a weather report or a price. Write in English, the
    language of the system's interface.

@@ -16,6 +16,11 @@
 	import { NEEDS_MENU, breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { fitWidths } from '#lib/home-fit.js';
+	import HubsCard from '#lib/components/home/HubsCard.svelte';
+	import FileIcon from '#lib/components/files/FileIcon.svelte';
+	import { board, plainWords, type HubGlance } from '#lib/board.js';
+	import { openPath } from '#lib/open-path.js';
+	import type { FileEntry } from '#lib';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
 	import { ink } from '#lib/palette.svelte.js';
@@ -63,6 +68,8 @@
 	const threads = $derived(session.threads);
 
 	let recentUses: RecentUse[] = $state([]);
+	let recentFiles = $state.raw<FileEntry[]>([]);
+	let glances = $state.raw<HubGlance[]>([]);
 	let hubs: HubSummary[] = $state(memo.hubs);
 	let windows: WindowInfo[] = $state(memo.windows);
 	let games: Game[] = $state(memo.steam?.games ?? []);
@@ -81,19 +88,18 @@
 	const KINDS: Record<string, { name: string; what: string; sizes: HomeBlockSize[] }> = {
 		today: { name: 'Today', what: 'What waits for you, what moves forward', sizes: ['M', 'L'] },
 		agenda: { name: 'Agenda', what: 'What is planned and what is to do', sizes: ['S', 'M', 'L'] },
-		pickup: { name: 'Pick up', what: 'The hubs and apps you opened last', sizes: ['S', 'M'] },
+		pickup: { name: 'Pick up', what: 'The files, hubs and apps you had in hand', sizes: ['S', 'M'] },
 		recent: { name: 'Recent apps and tools', what: 'Icons, one click away', sizes: ['S', 'M'] },
 		game: { name: 'Game in progress', what: 'The game you played last, with Play', sizes: ['S', 'M'] },
-		hubs: { name: 'Hubs', what: 'Your hubs and their threads done', sizes: ['S', 'M'] },
+		hubs: { name: 'Hubs', what: 'How far each one is, what to do first', sizes: ['S', 'M'] },
 		continue: { name: 'Continue', what: 'The last app you opened, in big', sizes: ['S', 'M'] }
 	};
 	const DEFAULT: HomeBlock[] = [
 		{ kind: 'today', size: 'L' },
 		{ kind: 'agenda', size: 'S' },
 		{ kind: 'pickup', size: 'S' },
+		{ kind: 'hubs', size: 'M' },
 		{ kind: 'recent', size: 'S' },
-		{ kind: 'hubs', size: 'S' },
-		{ kind: 'continue', size: 'S' },
 		{ kind: 'game', size: 'S' }
 	];
 	/** L'arrangement enregistré (null : celui par défaut). */
@@ -203,8 +209,16 @@
 						: memo.natives.some((a) => a.id === u.id)
 		)
 	);
-	/** « Pick up » : les derniers hubs et apps ouverts. */
-	const continueList = $derived(known.filter((u) => u.kind !== 'tool').slice(0, 4));
+	/** "Pick up": what was being done, never the tool alone. The files and docs
+	 *  changed last, the hubs, and the apps that are a place of their own. */
+	type Pick = { key: string; at_ms: number; use?: RecentUse; file?: FileEntry };
+	const continueList = $derived.by((): Pick[] => {
+		const uses = known
+			.filter((u) => u.kind !== 'tool' && !(u.kind === 'app' && u.id.startsWith('org.hubio.')))
+			.map((u) => ({ key: u.kind + u.id, at_ms: u.at_ms, use: u }));
+		const files = recentFiles.slice(0, 3).map((f) => ({ key: f.path, at_ms: f.modified_ms, file: f }));
+		return [...uses, ...files].sort((a, b) => b.at_ms - a.at_ms).slice(0, 4);
+	});
 	/** Apps et outils récents, en icônes. */
 	const icons = $derived(known.filter((u) => u.kind !== 'hub').slice(0, 8));
 
@@ -213,15 +227,6 @@
 
 	/** Le jeu en cours : le dernier lancé dans Steam. */
 	const lastGame = $derived(games.filter((g) => g.last_played > 0).sort((a, b) => b.last_played - a.last_played)[0]);
-
-	/** Les hubs, du dernier ouvert au plus ancien. */
-	const sortedHubs = $derived.by(() => {
-		const rank = (h: HubSummary) => {
-			const u = recentUses.find((r) => r.kind === 'hub' && r.id === h.id);
-			return u ? u.at_ms : h.updated_ms;
-		};
-		return [...hubs].sort((a, b) => rank(b) - rank(a)).slice(0, 4);
-	});
 
 	// ---- La vue d'ensemble : ce qui attend, ce qui avance ----
 	const waitingTasks = $derived(threads.filter((t) => t.state === 'suspended' && t.suspended !== 'paused'));
@@ -235,6 +240,13 @@
 	 *  or what came after its brief. The bell has them all. */
 	const owed = $derived(session.pending.length + session.waitingQuestions.length);
 	const owedTitle = $derived(owed === 1 ? 'One answer is waiting for you.' : `${owed} answers are waiting for you.`);
+	/** What is late in the hubs: said here first, one line for each. */
+	const lateHubs = $derived(glances.filter((g) => g.first?.late || g.glance.some((x) => x.tone === 'bad')));
+	const lateTitle = $derived.by(() => {
+		const g = lateHubs[0];
+		const bad = g?.glance.find((x) => x.tone === 'bad');
+		return bad ? `${g.name}: ${bad.text}.` : '';
+	});
 	const title = $derived(
 		owed > 0 && waitingTasks.length === 0
 			? owedTitle
@@ -246,7 +258,7 @@
 					? 'Your agents are on it.'
 					: next
 						? `${next.title}, at ${hour(atOf(next)!)}.`
-						: 'All quiet.'
+						: lateTitle || 'All quiet.'
 	);
 	const subtitle = $derived(
 		waitingTasks.length + owed > 0
@@ -270,7 +282,14 @@
 	/** Le brief s'affiche tant que Hubio a le droit de l'écrire. */
 	/** What it says waits was answered since: what we know now instead. */
 	const answered = $derived(!!home?.brief?.approvals?.some((id) => !session.pending.some((p) => p.request === id)));
-	const brief = $derived(home?.brief && !answered && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
+	/** What it said to do first in a hub is done. */
+	const done = $derived(
+		!!home?.brief?.points.some((p) => {
+			const g = p.first && glances.find((x) => x.hub === p.hub);
+			return g && (g.first?.text ?? (g.call[0] ? `? ${g.call[0]}` : undefined)) !== p.first;
+		})
+	);
+	const brief = $derived(home?.brief && !answered && !done && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
 	const MOMENTS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
 	const briefName = $derived(brief ? `${MOMENTS[brief.moment] ?? 'Your'} brief` : 'Today');
 	/** Le thread dont parle un point, au dernier état connu. */
@@ -381,12 +400,23 @@
 			shell.windows().catch(() => ({ available: false, windows })),
 			core.getHomeLayout().catch(() => null)
 		]);
+		void pollHubs();
 		// Hubio a pu arranger le Home ou réécrire le brief entre-temps.
 		if (l && !edition && change('home', l)) receive(l);
 		if (change('recent', r)) recentUses = r;
 		loaded = true;
 		if (change('hubs', h)) hubs = memo.hubs = h;
 		if (change('windows', w.windows)) windows = memo.windows = w.windows;
+	}
+	let hubsAt = 0;
+	/** What the hubs and the files say: read from the disk, so less often. */
+	async function pollHubs() {
+		if (Date.now() - hubsAt < 15_000) return;
+		hubsAt = Date.now();
+		const [g, f] = await Promise.all([board.glances().catch(() => glances), core.filesRecent().then((r) => r.entries, () => recentFiles)]);
+		if (change('glances', g)) glances = g;
+		const mine = f.filter((e) => !e.untrusted).slice(0, 6);
+		if (change('files', mine)) recentFiles = mine;
 	}
 	async function pollGames() {
 		try {
@@ -418,6 +448,22 @@
 
 <!-- Le contenu de chaque genre de bloc ; la grille les pose dans l'ordre de
      l'arrangement (le sien, sinon celui par défaut). -->
+{#snippet matters(room: number)}
+	{#if lateHubs.length && room > 0}
+		<ul class="points">
+			{#each lateHubs.slice(0, room) as g (g.hub)}
+				<li>
+					<button onclick={() => goto(resolve('/hub') + '?id=' + encodeURIComponent(g.hub))}>
+						<span class="bullet late"></span>
+						<span class="text">{g.first?.late ? plainWords(g.first.text) : (g.glance.find((x) => x.tone === 'bad')?.text ?? '')}</span>
+						<span class="nN">{g.first?.late ? 'late, ' : ''}{g.name}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+{/snippet}
+
 {#snippet today(size: HomeBlockSize)}
 		{#if brief}
 			<header class="header">
@@ -447,17 +493,19 @@
 						{@const a = t ? headway(t) : null}
 						{@const awaiting = waitingPoint(p)}
 						<li>
-							<button disabled={!t} onclick={() => t && (openThreadId = t.id)}>
+							<button disabled={!t && !p.hub} onclick={() => (t ? (openThreadId = t.id) : p.hub && goto(resolve('/hub') + '?id=' + encodeURIComponent(p.hub)))}>
 								<span class={['bullet', awaiting && 'pending']}></span>
 								<span class="text">{p.text}</span>
 								{#if t && awaiting}<span class="nN pending">waiting for you</span>
 								{:else if t && t.state === 'done'}<span class="nN"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> done</span>
-								{:else if a}<span class="nN"><b>{a[0]}</b>/{a[1]} steps</span>{/if}
+								{:else if a}<span class="nN"><b>{a[0]}</b>/{a[1]} steps</span>
+								{:else if p.hub}<span class="nN">{hubOf(p.hub)?.name}</span>{/if}
 							</button>
 						</li>
 					{/each}
 				</ul>
 			{/if}
+			{@render matters(size === 'L' ? 3 - Math.min(3, brief.points.length + news.length) : 0)}
 			{#if size === 'L'}<DayStrip {now} />{/if}
 			<footer class="foot">
 				{#if briefWaiting || briefLate}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
@@ -492,6 +540,7 @@
 					{/each}
 				</ul>
 			{/if}
+			{@render matters(size === 'L' ? 3 - Math.min(3, waitingTasks.length + progressing.length) : 0)}
 			{#if size === 'L'}<DayStrip {now} />{/if}
 			<footer class="foot">
 				{#if waitingTasks.length + owed > 0}
@@ -518,17 +567,25 @@
 				<p class="empty">The hubs and apps you open will show up here.</p>
 			{:else}
 				<ul class="rows">
-					{#each continueList as u (u.kind + u.id)}
+					{#each continueList as c (c.key)}
+						{@const u = c.use}
+						{@const f = c.file}
 						<li>
-							<button onclick={() => open(u)}>
-								{#if u.kind === 'hub'}
-									<span class="slot"><HubIcon id={u.id} name={hubOf(u.id)?.name ?? u.id} size="sm" /></span>
-									<span class="text">{hubOf(u.id)?.name}</span>
-								{:else}
-									<span class="slot"><AppIcon id={u.id} kind="app" size="xs" /></span>
-									<span class="text">{appLabel(u.id)}</span>
+							<button onclick={() => (f ? openPath(f.path) : u && open(u))}>
+								{#if f}
+									<span class="slot"><FileIcon entry={f} /></span>
+									<span class="text">{f.path.startsWith('~/Documents/Docs/') ? f.name.replace(/\.md$/, '') : f.name}</span>
+									<span class="when">{timeAgo(f.modified_ms)}</span>
+								{:else if u}
+									{#if u.kind === 'hub'}
+										<span class="slot"><HubIcon id={u.id} name={hubOf(u.id)?.name ?? u.id} size="sm" /></span>
+										<span class="text">{hubOf(u.id)?.name}</span>
+									{:else}
+										<span class="slot"><AppIcon id={u.id} kind="app" size="xs" /></span>
+										<span class="text">{appLabel(u.id)}</span>
+									{/if}
+									{#if isOpen(u)}<span class="live">open</span>{:else}<span class="when">{timeAgo(u.at_ms)}</span>{/if}
 								{/if}
-								{#if isOpen(u)}<span class="live">open</span>{:else}<span class="when">{timeAgo(u.at_ms)}</span>{/if}
 							</button>
 						</li>
 					{/each}
@@ -591,28 +648,8 @@
 		{/if}
 {/snippet}
 
-{#snippet hubsBlock()}
-			<header class="header">
-				<h2 class="etiquette">Hubs</h2>
-				<a class="all" href={resolve('/hubs')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
-			</header>
-			{#if sortedHubs.length === 0}
-				<p class="empty">No hubs yet.</p>
-			{:else}
-				<ul class="rows">
-					{#each sortedHubs as h (h.id)}
-						<li>
-							<a href={resolve('/hub') + '?id=' + encodeURIComponent(h.id)}>
-								<HubIcon id={h.id} name={h.name} size="sm" />
-								<span class="text">{h.name}</span>
-								{#if h.tasks > 0}
-									<span class="nN" title="Threads done"><b>{h.tasks - h.live_tasks}</b>/{h.tasks}</span>
-								{/if}
-							</a>
-						</li>
-					{/each}
-				</ul>
-			{/if}
+{#snippet hubsBlock(across: number)}
+			<HubsCard {hubs} {glances} columns={across} />
 {/snippet}
 
 {#snippet resumeWork()}
@@ -744,7 +781,7 @@
 						{:else if b.kind === 'pickup'}{@render pickup()}
 						{:else if b.kind === 'recent'}{@render recent()}
 						{:else if b.kind === 'game'}{@render game()}
-						{:else if b.kind === 'hubs'}{@render hubsBlock()}
+						{:else if b.kind === 'hubs'}{@render hubsBlock(columns[i] ?? (b.size === 'S' ? 1 : 2))}
 						{:else if b.kind === 'continue'}{@render resumeWork()}{/if}
 					</div>
 					{#if edition}
@@ -1325,6 +1362,9 @@
 	}
 	.bullet.new {
 		background: var(--hb-accent);
+	}
+	.bullet.late {
+		background: var(--hb-danger);
 	}
 	.bullet.pending {
 		background: var(--hb-warn);

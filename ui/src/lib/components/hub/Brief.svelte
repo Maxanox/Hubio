@@ -48,7 +48,7 @@
 			{#if board.names_only && !board.working}
 				<button
 					onclick={() => onact('tell')}
-					title="Hubio knows the names of what is here, not what the files say. Let it read this hub, and what they say goes to your cloud model when it composes this page."
+					title="Hubio knows the names of what is here, not what the files say. Let it read this hub, and what they say goes to your cloud model when it composes this page and your Home."
 				>Let Hubio read this hub</button>
 			{/if}
 		</span>
