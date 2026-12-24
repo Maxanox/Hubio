@@ -56,6 +56,14 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   than `cjk-decimal` (written in decimal), a `value` changed by a script
   without anything else being restyled.
 
+- `:has()` (`relations.rs`): Stylo matches it, but Servo left it off because
+  nothing says when an answer changes, and a rule with one it does not know is
+  dropped as a whole (GitLab was covered by an empty panel). The answers are
+  remembered and asked again when something these selectors name changes, or
+  when an element gains or loses a child. Asking costs 5 to 10 ms on GitLab
+  (87 selectors), and nothing when only the pointer moves. Not done: the sheets
+  of shadow trees match, but are not asked again.
+
 What the first does not do: lines from right to left or vertical, the first side of
 the two-value form, boxes scrolled sideways (the ellipsis scrolls with the
 text), an image or an inline block that crosses the edge (cut as before).

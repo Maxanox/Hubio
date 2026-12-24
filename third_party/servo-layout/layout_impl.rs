@@ -1330,8 +1330,8 @@ impl LayoutThread {
         mut accessibility_damage: Option<&mut AccessibilityDamageMap<'dom>>,
     ) -> (ReflowPhasesRun, IFrameSizes, WebFontSetDifference) {
         let mut snapshot_map = SnapshotMap::new();
-        let _snapshot_setter = match reflow_request.restyle.as_mut() {
-            Some(restyle) => SnapshotSetter::new(restyle, &mut snapshot_map),
+        let snapshot_setter = match reflow_request.restyle.as_mut() {
+            Some(restyle) => SnapshotSetter::new(restyle, &mut snapshot_map, &self.relations.borrow()),
             None => return Default::default(),
         };
 
@@ -1388,7 +1388,7 @@ impl LayoutThread {
         let relations_changed = self
             .relations
             .borrow_mut()
-            .ask_again(root_node, &self.stylist);
+            .ask_again(root_node, &self.stylist, snapshot_setter.may_change_relations);
 
         let layout_context = LayoutContext {
             style_context: self.build_shared_style_context(
@@ -2099,10 +2099,17 @@ impl Debug for LayoutFontMetricsProvider {
 
 struct SnapshotSetter<'dom> {
     elements_with_snapshot: Vec<ServoLayoutElement<'dom>>,
+    /// Hubio (HUBIO.md): see `relations`.
+    may_change_relations: bool,
 }
 
 impl SnapshotSetter<'_> {
-    fn new(restyle: &mut ReflowRequestRestyle, snapshot_map: &mut SnapshotMap) -> Self {
+    fn new(
+        restyle: &mut ReflowRequestRestyle,
+        snapshot_map: &mut SnapshotMap,
+        relations: &Relations,
+    ) -> Self {
+        let mut may_change_relations = false;
         debug!("Draining restyles: {}", restyle.pending_restyles.len());
         let restyles = std::mem::take(&mut restyle.pending_restyles);
 
@@ -2126,6 +2133,8 @@ impl SnapshotSetter<'_> {
             };
 
             debug!("Noting restyle for {:?}: {:?}", element, style_data);
+            may_change_relations = may_change_relations ||
+                relations.may_change(unsafe { element.dangerous_style_element() }, &restyle);
             if let Some(s) = restyle.snapshot {
                 element.set_has_snapshot();
                 snapshot_map.insert(element.as_node().opaque(), s);
@@ -2137,6 +2146,7 @@ impl SnapshotSetter<'_> {
         }
         Self {
             elements_with_snapshot,
+            may_change_relations,
         }
     }
 }

@@ -11,23 +11,27 @@
 //!
 //! So the answers are remembered. Before each styling, the elements that such a
 //! selector looked at (Stylo flags them) are asked again, and where an answer
-//! changed, what the selector styles is styled again. This does not need to know
-//! what changed in the page, and nothing is styled for an answer that stays the
-//! same. A page without `:has()` pays nothing.
+//! changed, what the selector styles is styled again. Nothing is styled for an
+//! answer that stays the same, and nothing is asked when what changed is not in
+//! any of these selectors (a `:hover` most of the time, an animation). A page
+//! without `:has()` pays nothing.
 //!
 //! Not done: the sheets of shadow trees. Their `:has()` match, but only when
 //! something else has the element styled.
 
-use layout_api::{LayoutElement, LayoutNode};
-use rustc_hash::FxHashMap;
+use layout_api::{LayoutElement, LayoutNode, PendingRestyle};
+use rustc_hash::{FxHashMap, FxHashSet};
 use script::layout_dom::{ServoDangerousStyleElement, ServoLayoutNode};
 use selectors::Element as _;
+use selectors::attr::CaseSensitivity;
 use selectors::matching::{
     ElementSelectorFlags, MatchingContext, MatchingForInvalidation, MatchingMode,
     NeedsSelectorFlags, SelectorCaches, matches_selector,
 };
-use selectors::parser::Selector;
+use selectors::parser::{Component, Selector};
+use style::LocalName;
 use style::dom::{OpaqueNode, TElement};
+use style::invalidation::element::element_wrapper::ElementSnapshot as _;
 use style::invalidation::element::invalidation_map::{
     Dependency, DependencyInvalidationKind, NormalDependencyInvalidationKind,
 };
@@ -35,6 +39,8 @@ use style::invalidation::element::restyle_hints::RestyleHint;
 use style::selector_map::SelectorMap;
 use style::selector_parser::SelectorImpl;
 use style::stylist::Stylist;
+use style::values::AtomIdent;
+use stylo_dom::ElementState;
 
 /// Which elements a selector with a `:has()` styles, seen from the one that has it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,12 +70,76 @@ type Yes = Vec<Key>;
 pub(crate) struct Relations {
     questions: FxHashMap<Key, Question>,
     answers: FxHashMap<OpaqueNode, Yes>,
+    words: Words,
+    /// The sheets that `questions` and `words` come from.
+    sheets: Option<usize>,
+}
+
+/// What the answers can depend on, besides which elements there are.
+struct Words {
+    classes: FxHashSet<AtomIdent>,
+    ids: bool,
+    attributes: FxHashSet<LocalName>,
+    states: ElementState,
 }
 
 impl Relations {
-    /// Asks again. True if something has to be styled for it.
-    pub(crate) fn ask_again(&mut self, root: ServoLayoutNode<'_>, stylist: &Stylist) -> bool {
-        let before = std::mem::replace(&mut self.questions, questions(stylist));
+    /// Whether what is about to change in an element can change an answer.
+    /// The sheets are those of the last styling: new ones have it all asked.
+    pub(crate) fn may_change(
+        &self,
+        element: ServoDangerousStyleElement<'_>,
+        restyle: &PendingRestyle,
+    ) -> bool {
+        if self.questions.is_empty() {
+            return false;
+        }
+        // Something was added to it, or removed.
+        if !restyle.damage.is_empty() {
+            return true;
+        }
+        let Some(before) = restyle.snapshot.as_ref() else {
+            return false;
+        };
+        let words = &self.words;
+        let case = CaseSensitivity::AsciiCaseInsensitive;
+        before
+            .state
+            .is_some_and(|state| (state ^ element.state()).intersects(words.states))
+            || before.id_changed && words.ids
+            || before
+                .changed_attrs
+                .iter()
+                .any(|name| words.attributes.contains(name))
+            || before.class_changed
+                && words
+                    .classes
+                    .iter()
+                    .any(|class| before.has_class(class, case) != element.has_class(class, case))
+    }
+
+    /// Asks again, if something `may_change` or the sheets did. True if something
+    /// has to be styled for it.
+    pub(crate) fn ask_again(
+        &mut self,
+        root: ServoLayoutNode<'_>,
+        stylist: &Stylist,
+        may_change: bool,
+    ) -> bool {
+        let sheets = Some(stylist.num_rebuilds());
+        let new_sheets = self.sheets != sheets;
+        if !new_sheets && !may_change {
+            return false;
+        }
+        let mut before = None;
+        if new_sheets {
+            self.sheets = sheets;
+            before = Some(std::mem::replace(&mut self.questions, questions(stylist)));
+            self.words = Words::default();
+            for question in self.questions.values() {
+                self.words.add(&question.selector, question.offset);
+            }
+        }
         let answers = std::mem::take(&mut self.answers);
         if self.questions.is_empty() || answers.is_empty() {
             return false;
@@ -84,7 +154,10 @@ impl Relations {
             let new = self.ask(element, stylist, &mut caches);
             let differs = |key: &Key, other: &Yes| {
                 // A sheet that comes or goes has its elements styled already.
-                before.contains_key(key) && !other.contains(key)
+                before
+                    .as_ref()
+                    .is_none_or(|before| before.contains_key(key))
+                    && !other.contains(key)
             };
             let gained = new.iter().filter(|key| differs(key, old));
             let lost = old.iter().filter(|key| differs(key, &new));
@@ -144,6 +217,54 @@ impl Relations {
     }
 }
 
+impl Default for Words {
+    fn default() -> Self {
+        Self {
+            classes: Default::default(),
+            ids: false,
+            attributes: Default::default(),
+            states: ElementState::empty(),
+        }
+    }
+}
+
+impl Words {
+    fn add(&mut self, selector: &Selector<SelectorImpl>, offset: usize) {
+        for component in selector.iter_raw_match_order().skip(offset) {
+            let mut attribute = |name: &LocalName| {
+                self.attributes.insert(name.clone());
+            };
+            match component {
+                Component::Class(class) => {
+                    self.classes.insert(class.clone());
+                }
+                Component::ID(_) => self.ids = true,
+                Component::AttributeInNoNamespaceExists {
+                    local_name,
+                    local_name_lower,
+                } => {
+                    attribute(local_name);
+                    attribute(local_name_lower);
+                }
+                Component::AttributeInNoNamespace { local_name, .. } => attribute(local_name),
+                Component::AttributeOther(other) => {
+                    attribute(&other.local_name);
+                    attribute(&other.local_name_lower);
+                }
+                Component::NonTSPseudoClass(state) => self.states |= state.state_flag(),
+                Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
+                    list.slice().iter().for_each(|inner| self.add(inner, 0))
+                }
+                Component::NthOf(nth) => {
+                    nth.selectors().iter().for_each(|inner| self.add(inner, 0))
+                }
+                Component::Has(list) => list.iter().for_each(|inner| self.add(&inner.selector, 0)),
+                _ => {}
+            }
+        }
+    }
+}
+
 /// Every element with styles that a `:has()` was asked of.
 #[expect(unsafe_code)]
 fn each_asked<'dom>(
@@ -165,8 +286,9 @@ fn each_asked<'dom>(
         // SAFETY: called before and after the styling, never during: this is the
         // only thread that looks at the page.
         let element = unsafe { element.dangerous_style_element() };
-        if element.has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR) ||
-            element.has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT)
+        if element.has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR)
+            || element
+                .has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT)
         {
             then(node, element);
         }
@@ -189,11 +311,11 @@ fn style_again(element: ServoDangerousStyleElement<'_>, reach: Reach) -> bool {
                 next = sibling.next_sibling_element();
             }
             changed
-        },
+        }
         Reach::Around => {
             let from = element.traversal_parent().unwrap_or(element);
             note(from, RestyleHint::restyle_subtree())
-        },
+        }
     }
 }
 
@@ -292,12 +414,12 @@ fn reach(outer: &Dependency) -> Reach {
     }
     match outer.invalidation_kind() {
         DependencyInvalidationKind::Normal(kind) => match kind {
-            NormalDependencyInvalidationKind::Element |
-            NormalDependencyInvalidationKind::ElementAndDescendants => Reach::Itself,
+            NormalDependencyInvalidationKind::Element
+            | NormalDependencyInvalidationKind::ElementAndDescendants => Reach::Itself,
             NormalDependencyInvalidationKind::Descendants => Reach::Inside,
             NormalDependencyInvalidationKind::Siblings => Reach::After,
-            NormalDependencyInvalidationKind::SlottedElements |
-            NormalDependencyInvalidationKind::Parts => Reach::Around,
+            NormalDependencyInvalidationKind::SlottedElements
+            | NormalDependencyInvalidationKind::Parts => Reach::Around,
         },
         _ => Reach::Around,
     }
