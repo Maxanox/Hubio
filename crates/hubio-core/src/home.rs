@@ -348,6 +348,11 @@ pub struct HomeLayout {
     pub hands_off: Vec<String>,
     #[serde(default)]
     pub schedule: HomeSchedule,
+    /// The approvals that waited when `home_get` gave its facts to a task:
+    /// the brief it then writes speaks of those, not of what waits once it
+    /// is written.
+    #[serde(skip)]
+    pub(crate) facts_given: Option<(TaskId, Vec<RequestId>)>,
 }
 
 fn check(blocks: &[HomeBlock]) -> anyhow::Result<()> {
@@ -962,7 +967,7 @@ impl Core {
     /// `home_get` : ce que Hubio doit savoir pour arranger le Home et
     /// écrire le brief.
     pub(crate) fn home_get_tool(
-        &self,
+        &mut self,
         caller: &ComponentId,
         task: TaskId,
     ) -> Result<ToolRun, ToolError> {
@@ -1025,6 +1030,7 @@ impl Core {
             "brief": brief,
             "facts": self.home_facts(now),
         });
+        self.home.facts_given = Some((task, waiting));
         Ok(ToolRun {
             output: output.to_string(),
             labels: crate::protocol::Labels::default(),
@@ -1281,6 +1287,10 @@ impl Core {
         let now = now_ms();
         let at = now.max(self.home.brief.as_ref().map_or(0, |b| b.updated_ms + 1));
         let previous = self.home.brief.as_ref().map(|b| json!(b));
+        let approvals = match &self.home.facts_given {
+            Some((given, approvals)) if *given == task => approvals.clone(),
+            _ => self.waiting_requests(),
+        };
         self.home.brief = Some(Brief {
             headline: a.headline.trim().to_owned(),
             subline: a.subline.trim().to_owned(),
@@ -1298,7 +1308,7 @@ impl Core {
             task,
             op: op.to_owned(),
             asked: !scheduled,
-            approvals: self.waiting_requests(),
+            approvals,
         });
         self.save_home()
             .map_err(|e| ToolError::Failed(e.to_string()))?;
@@ -1782,6 +1792,15 @@ mod tests {
             json!({"headline": "All quiet.", "subline": "Nothing is running.", "points": []}),
         );
         assert!(ok(&brief), "{brief}");
+        // It speaks of what waited when it read the facts, even if the user
+        // answered before it was written.
+        assert_eq!(core.home.brief.as_ref().unwrap().approvals, Vec::<RequestId>::new());
+        core.home.facts_given = Some((t, vec![7]));
+        let late = tool(&mut core, HUBIO, t, "2b", "home_brief", json!({"headline": "One thread is waiting.", "points": []}));
+        assert!(ok(&late), "{late}");
+        assert_eq!(core.home.brief.as_ref().unwrap().approvals, vec![7]);
+        let undone = tool(&mut core, HUBIO, t, "2c", "changes_undo", json!({"changes": [format!("{t}:2b")]}));
+        assert!(ok(&undone), "{undone}");
         let arranged = tool(&mut core, HUBIO, t, "3", "home_arrange", games_first());
         assert!(ok(&arranged), "{arranged}");
         let h = user(&mut core, "get_home_layout", json!({}));

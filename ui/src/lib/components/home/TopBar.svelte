@@ -160,9 +160,14 @@
 		border-bottom: 1px solid var(--hb-line);
 	}
 	.clock {
+		flex: none;
 		gap: 0.5rem;
 		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
+	}
+	/* Little room: the hour stays whole, the date is a click away. */
+	:global(.is-tight) .clock > span:not(.time) {
+		display: none;
 	}
 	.time {
 		font-weight: 500;

@@ -14,6 +14,7 @@
 	import { goto } from '$app/navigation';
 	import { core, shell, type Game, type HomeAction, type HomeBlock, type HomeBlockSize, type HomeBriefPoint, type HomeLayout, type HomeSettings, type RecentUse, type Resolution, type Task, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
+	import { fitWidths } from '#lib/home-fit.js';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
 	import { ink } from '#lib/palette.svelte.js';
@@ -129,6 +130,12 @@
 	);
 	/** A Home that has just started: a few things to try, until it lives. */
 	const fresh = $derived.by(() => loaded && !edition && threads.length + hubs.length + continueList.length < 3);
+	/** The width of the page: narrow, `.is-tight` leaves two columns of blocks. */
+	let pageWidth = $state(0);
+	const tight = $derived(pageWidth > 0 && pageWidth < 1000);
+	/** A Home the user has not arranged leaves no hole: a block with nothing at
+	 *  its right takes the rest of the row. While editing, the true sizes. */
+	const columns = $derived(edition || fresh || (saved && home?.arranged_by === 'user') ? [] : fitWidths(blocks.map((b) => b.size), tight ? 2 : 3));
 	const missing = $derived(Object.keys(objectKinds).filter((k) => !blocks.some((b) => b.kind === k)));
 
 	async function save(list: HomeBlock[] | null) {
@@ -472,10 +479,10 @@
 						<li>
 							<button onclick={() => open(u)}>
 								{#if u.kind === 'hub'}
-									<HubIcon id={u.id} name={hubOf(u.id)?.name ?? u.id} size="sm" />
+									<span class="slot"><HubIcon id={u.id} name={hubOf(u.id)?.name ?? u.id} size="sm" /></span>
 									<span class="text">{hubOf(u.id)?.name}</span>
 								{:else}
-									<AppIcon id={u.id} kind="app" size="xs" />
+									<span class="slot"><AppIcon id={u.id} kind="app" size="xs" /></span>
 									<span class="text">{appLabel(u.id)}</span>
 								{/if}
 								{#if isOpen(u)}<span class="live">open</span>{:else}<span class="when">{timeAgo(u.at_ms)}</span>{/if}
@@ -591,7 +598,7 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && settings && (settings = false)} />
 
 <div class="home">
-<div class="page">
+<div class="page" bind:clientWidth={pageWidth}>
 	<header class="head">
 		<h1>{greeting}</h1>
 		{#if error || session.error}<p class="error">{error || session.error}</p>{/if}
@@ -673,7 +680,7 @@
 		<div class={['blocks', fresh && 'fresh']}>
 			{#each blocks as b, i (b.kind)}
 				{@const w = widgetOf(b.kind)}
-				<section class={['block-item', w ? (inBricks(w.card) ? 'b-bricks' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'pinned']}>
+				<section class={['block-item', w ? (inBricks(w.card) ? 'b-bricks' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, columns[i] === 3 && 'wide', edition && 'edition', b.pinned && 'pinned']} style:grid-column={columns[i] ? `span ${columns[i] * 3}` : undefined}>
 					<div class="content" inert={edition}>
 						{#if w}
 							<Widget
@@ -841,6 +848,19 @@
 	.t-L {
 		grid-column: span 6;
 		grid-row: span 2;
+	}
+	/* A list as wide as the page reads better on two columns. */
+	.wide .rows {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		column-gap: 2rem;
+	}
+	/* Hub and app icons are not as wide: the names still line up. */
+	.slot {
+		display: inline-flex;
+		flex: none;
+		justify-content: center;
+		width: 1.5rem;
 	}
 	.threads {
 		grid-column: 10 / span 3;
@@ -1390,7 +1410,23 @@
 	}
 
 	/* Little room (a small window, an app beside): the threads under the
-	   blocks, two small blocks side by side. */
+	   blocks, two small blocks side by side; what Hubio changed on its own
+	   line. */
+	:global(.is-tight) .head {
+		flex-wrap: wrap;
+	}
+	:global(.is-tight) .notice {
+		order: 1;
+		flex: 1 0 100%;
+		box-sizing: border-box;
+		margin-left: 0;
+	}
+	:global(.is-tight) .notice .said {
+		flex: 1;
+	}
+	:global(.is-tight) .head .anchor {
+		margin-left: auto;
+	}
 	:global(.is-tight) .blocks {
 		grid-column: 1 / -1;
 		grid-template-columns: repeat(6, minmax(0, 1fr));
