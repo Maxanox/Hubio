@@ -532,14 +532,7 @@ impl Registry {
         let errors: Vec<String> = entry
             .validator
             .iter_errors(args)
-            .map(|e| {
-                let path = e.instance_path().to_string();
-                if path.is_empty() {
-                    e.to_string()
-                } else {
-                    format!("{path} : {e}")
-                }
-            })
+            .flat_map(|e| explain(&e))
             .collect();
         if errors.is_empty() {
             Ok(())
@@ -549,6 +542,50 @@ impl Registry {
                 errors.join(" ; ")
             ))
         }
+    }
+}
+
+/// What is wrong, with its path. For a choice between several shapes (the
+/// edits of a doc, told apart by `op`), "not valid under any of the schemas"
+/// says nothing a model can act on: this says what the shape it chose is
+/// missing, or which shapes there are.
+fn explain(error: &jsonschema::ValidationError) -> Vec<String> {
+    use jsonschema::error::ValidationErrorKind as Kind;
+    let at = |e: &jsonschema::ValidationError, text: String| {
+        let path = e.instance_path().to_string();
+        if path.is_empty() {
+            text
+        } else {
+            format!("{path} : {text}")
+        }
+    };
+    let (Kind::OneOfNotValid { context } | Kind::AnyOf { context }) = error.kind() else {
+        return vec![at(error, error.to_string())];
+    };
+    let mut tags: Vec<String> = Vec::new();
+    let mut meant = Vec::new();
+    for shape in context {
+        let mut other = false;
+        for e in shape {
+            if let Kind::Constant { expected_value } = e.kind() {
+                other = true;
+                let tag = expected_value.to_string();
+                if !tags.contains(&tag) {
+                    tags.push(tag);
+                }
+            }
+        }
+        if !other {
+            meant.push(shape);
+        }
+    }
+    match (&meant[..], tags.is_empty()) {
+        ([shape], false) => shape.iter().flat_map(explain).collect(),
+        ([], false) => vec![at(
+            error,
+            format!("not one of the known kinds: {}", tags.join(", ")),
+        )],
+        _ => vec![at(error, error.to_string())],
     }
 }
 
@@ -718,6 +755,15 @@ mod tests {
         let wrong = json!({"items": [{"title": "Pack", "status": "someday"}]});
         let error = registry.validate("todo_write", &wrong).unwrap_err();
         assert!(error.contains("in_progress"), "{error}");
+
+        // An edit of a doc: what is wrong in the shape that was chosen.
+        let edit =
+            |e: Value| registry.validate("doc_edit", &json!({"path": "~/a.md", "edits": [e]}));
+        let error = edit(json!({"op": "insert", "at": "end", "text": "x"})).unwrap_err();
+        assert!(error.contains("markdown"), "{error}");
+        assert!(!error.contains("oneOf"), "{error}");
+        let error = edit(json!({"op": "append", "markdown": "x"})).unwrap_err();
+        assert!(error.contains("\"insert\", \"delete\""), "{error}");
     }
 
     #[test]

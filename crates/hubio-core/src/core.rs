@@ -222,6 +222,11 @@ pub struct Task {
     /// mémoire seulement : après un redémarrage, l'agent redemande.
     #[serde(skip)]
     pub web_links: std::collections::BTreeSet<String>,
+    /// The docs and tables this task made, with the fingerprint of what it
+    /// last wrote: reading them back teaches it nothing, so they don't make
+    /// it private as long as nobody else changed them. In memory only.
+    #[serde(skip)]
+    pub own_files: std::collections::BTreeMap<String, String>,
     /// La dimension épuisée, quand la tâche est suspendue faute de budget.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exhausted: Option<Dimension>,
@@ -1295,6 +1300,7 @@ impl Core {
                         spent: Budget::default(),
                         reserved: Budget::default(),
                         web_links: Default::default(),
+                        own_files: Default::default(),
                         exhausted: None,
                         last_ts: event.ts_ms,
                         state: TaskState::Running,

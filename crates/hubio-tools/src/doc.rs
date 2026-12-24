@@ -79,6 +79,18 @@ pub(crate) fn digest_bytes(bytes: &[u8]) -> String {
     format!("{:016x}", fnv(bytes))
 }
 
+/// The fingerprint of a file under `~`, the one an undo entry carries.
+/// `None` when it can't be read, or is larger than a doc or a table.
+pub fn file_digest(ctx: &ToolContext, path: &str) -> Option<String> {
+    const MAX: u64 = 5 * 1024 * 1024;
+    let path = HomePath::parse(path).ok()?;
+    let meta = ctx.home().symlink_metadata(path.relative()).ok()?;
+    if !meta.is_file() || meta.len() > MAX {
+        return None;
+    }
+    Some(digest_bytes(&ctx.home().read(path.relative()).ok()?))
+}
+
 // ---- Blocs ------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

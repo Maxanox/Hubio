@@ -1022,7 +1022,7 @@ impl Core {
                 decision: Decision::Allow,
                 reason: "already in this task's hub".into(),
             }
-        } else if !t.labels.untrusted && self.only_a_new_doc(component, &name, &verdicts) {
+        } else if !t.labels.untrusted && self.only_a_new_doc(component, task, &name, &verdicts) {
             let cell = crate::safety::Cell::BaseNewDocs;
             crate::policy::Verdict {
                 decision: self.policy.safety.decision(cell),
@@ -1201,13 +1201,15 @@ impl Core {
     }
 
     /// The call only asks because it writes, and what it writes is a new doc
-    /// or table where they are kept: these tools never replace a file, the
-    /// user finds it there and can undo it. A rule of the user and an agent of
+    /// or table where they are kept, or one this very task made and nobody
+    /// changed since: nothing of the user's is replaced, they find it there and can
+    /// undo it. A rule of the user and an agent of
     /// elsewhere keep their own answer; so must a task that read what others
     /// wrote.
     fn only_a_new_doc(
         &self,
         component: &ComponentId,
+        task: TaskId,
         name: &str,
         verdicts: &[(&Capability, crate::policy::Verdict)],
     ) -> bool {
@@ -1216,22 +1218,28 @@ impl Core {
             hubio_tools::doc::EXPORT_TOOL,
             hubio_tools::sheet::CREATE_TOOL,
         ];
+        const EDITS: [&str; 2] = [hubio_tools::doc::EDIT_TOOL, hubio_tools::sheet::EDIT_TOOL];
         const KEPT: [&str; 2] = ["~/Documents/Docs", "~/Documents/Tables"];
         let writes = crate::safety::Safety::cite(crate::safety::Cell::BaseWrite);
         let mut asked = verdicts
             .iter()
             .filter(|(_, v)| v.decision != Decision::Allow)
             .peekable();
-        asked.peek().is_some()
-            && MAKES.contains(&name)
-            && !self.is_connected(component)
-            && asked.all(|(c, v)| {
-                v.decision == Decision::Ask
-                    && v.reason.starts_with(&writes)
-                    && KEPT
-                        .iter()
-                        .any(|f| c.scope() == *f || c.scope().starts_with(&format!("{f}/")))
-            })
+        if asked.peek().is_none() || self.is_connected(component) {
+            return false;
+        }
+        let edits = EDITS.contains(&name);
+        if !edits && !MAKES.contains(&name) {
+            return false;
+        }
+        asked.all(|(c, v)| {
+            v.decision == Decision::Ask
+                && v.reason.starts_with(&writes)
+                && (!edits || self.is_its_own(task, c.scope()))
+                && KEPT
+                    .iter()
+                    .any(|f| c.scope() == *f || c.scope().starts_with(&format!("{f}/")))
+        })
     }
 
     /// `web_read` d'une tâche non fiable : une adresse que la recherche ou
@@ -1529,6 +1537,71 @@ impl Core {
         response
     }
 
+    /// What this capability read is a file the task itself made, as it left
+    /// it (for an edit: as it was just before).
+    fn reads_its_own(
+        &self,
+        task: TaskId,
+        capability: &Capability,
+        undo: Option<&hubio_tools::UndoEntry>,
+    ) -> bool {
+        let Some(left) = self
+            .tasks
+            .get(&task)
+            .and_then(|t| t.own_files.get(capability.scope()))
+        else {
+            return false;
+        };
+        if capability.kind() != "fs" {
+            return false;
+        }
+        match undo {
+            Some(hubio_tools::UndoEntry::Revert { path, before, .. }) => {
+                path == capability.scope() && before == left
+            }
+            _ => self.is_its_own(task, capability.scope()),
+        }
+    }
+
+    /// The task made this file, and it stands as it left it.
+    fn is_its_own(&self, task: TaskId, path: &str) -> bool {
+        self.tasks
+            .get(&task)
+            .and_then(|t| t.own_files.get(path))
+            .is_some_and(|left| self.file_digest(path).as_ref() == Some(left))
+    }
+
+    /// Keeps the fingerprint of a file the task just made, or edited after
+    /// making it. An edit of a file somebody else changed since drops it.
+    fn note_own_file(&mut self, task: TaskId, undo: Option<&hubio_tools::UndoEntry>) {
+        use hubio_tools::UndoEntry;
+        let path = match undo {
+            Some(UndoEntry::Remove { path }) => path,
+            Some(UndoEntry::Revert { path, before, .. }) => {
+                let Some(t) = self.tasks.get_mut(&task) else {
+                    return;
+                };
+                if t.own_files.get(path) != Some(before) {
+                    t.own_files.remove(path);
+                    return;
+                }
+                path
+            }
+            _ => return,
+        };
+        let digest = self.file_digest(path);
+        if let Some(t) = self.tasks.get_mut(&task) {
+            match digest {
+                Some(d) => t.own_files.insert(path.clone(), d),
+                None => t.own_files.remove(path),
+            };
+        }
+    }
+
+    fn file_digest(&self, path: &str) -> Option<String> {
+        hubio_tools::doc::file_digest(self.broker.ctx.as_deref()?, path)
+    }
+
     fn record_result(
         &mut self,
         ticket: &ToolTicket,
@@ -1561,7 +1634,9 @@ impl Core {
             .get(&ticket.request)
             .map(|(p, _)| p.capabilities.clone())
             .unwrap_or_default();
-        let (touched, mut source) = self.labels.of_call(&capabilities);
+        let mut read = capabilities.clone();
+        read.retain(|c| !self.reads_its_own(ticket.task, c, undo.as_ref()));
+        let (touched, mut source) = self.labels.of_call(&read);
         let mut labels = labels.union(touched);
         // A search goes down into folders that have their own labels: the
         // names it found there count as listing them.
@@ -1647,6 +1722,7 @@ impl Core {
                 json!({"type": "hub_follow_up", "task": ticket.task, "hub": hub, "path": created, "ok": false, "error": e.to_string()}),
             )?;
         }
+        self.note_own_file(ticket.task, undo.as_ref());
         let output = ToolOutput {
             content,
             is_error,
@@ -3434,6 +3510,33 @@ mod tests {
         core.tasks.get_mut(&child).unwrap().labels.untrusted = false;
         let r = call(&mut core, &general, child, "w", "fs_write", note);
         assert_eq!(r["status"], "done", "{r}");
+        // It goes on with the doc it made; another thread asks first.
+        let more = json!({"path": "~/Documents/Docs/Riemann hypothesis.md", "edits": [{"op": "insert", "at": "end", "markdown": "Zeros."}]});
+        let r = call(
+            &mut core,
+            &general,
+            child,
+            "w2",
+            hubio_tools::doc::EDIT_TOOL,
+            more.clone(),
+        );
+        assert_eq!(r["status"], "done", "{r}");
+        let elsewhere = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Edit it", "budget": 10, "agent": "org.hubio.general-agent"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let r = call(
+            &mut core,
+            &general,
+            elsewhere,
+            "w3",
+            hubio_tools::doc::EDIT_TOOL,
+            more,
+        );
+        assert_eq!(r["status"], "pending", "{r}");
         let made = core.files_made(child);
         assert!(
             made.contains("Riemann hypothesis.md: <Item id=\"x"),
@@ -3478,6 +3581,19 @@ mod tests {
         // Écrire seulement ne rend pas la tâche privée : le nuage reste
         // possible si l'utilisateur le préfère.
         assert!(!core.task(child).unwrap().labels.private);
+        // Reading back what it wrote teaches it nothing...
+        let own = json!({"path": "~/Documents/Docs/Riemann hypothesis.md"});
+        let r = call(&mut core, &general, child, "l0", "doc_read", own.clone());
+        assert_eq!(r["status"], "done", "{r}");
+        assert!(!core.task(child).unwrap().labels.private);
+        // ...until the user writes in it.
+        let file = f.home.join("Documents/Docs/Riemann hypothesis.md");
+        let was = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, format!("{was}\nMy secret.\n")).unwrap();
+        let r = call(&mut core, &general, child, "l1", "doc_read", own);
+        assert_eq!(r["status"], "done", "{r}");
+        assert!(core.task(child).unwrap().labels.private);
+        core.tasks.get_mut(&child).unwrap().labels.private = false;
         // Lire, oui.
         let r = call(
             &mut core,
@@ -3522,7 +3638,10 @@ mod tests {
         assert_eq!(r["status"], "done", "{r}");
         let on_disk =
             std::fs::read_to_string(f.home.join("Documents/Docs/Riemann hypothesis.md")).unwrap();
-        assert_eq!(on_disk, "# Riemann hypothesis\n\n## Statement\n");
+        assert_eq!(
+            on_disk,
+            "# Riemann hypothesis\n\n## Statement\n\nZeros.\n\nMy secret.\n"
+        );
         // Le changement se défait comme les autres.
         let changes = core.changes_of(child, false);
         assert!(
