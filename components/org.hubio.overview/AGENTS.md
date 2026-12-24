@@ -90,6 +90,12 @@ or a tile, not even its figure (the list already says how many steps
 are left), never decorate. Its words say what the figure is: "steps", not
 "boxes", when the list has steps of all kinds.
 
+First find the picture. What is the one fact? Then think of six real things
+from the world of this hub (for a move: a van, boxes, keys, a letterbox, a
+lamp, a roll of tape) and take the one whose plain shape can hold the fact:
+boxes piled as they get packed, a fuse that shortens. If none can, the one a
+stranger would name at once. The first idea is what anyone would make.
+
 It must look designed, like the best widget on a phone: one flat, confident
 colour that fits the subject, one big figure, one picture that *is* the data.
 `card` is JSON text with a `theme`, a `font` and a `view` of bricks. Start
@@ -114,6 +120,20 @@ Small, people to call:
 {"title": "To call", "theme": "rose", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "{answers.first}", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "Waiting for a yes or a no", "size": 13, "color": "muted"}]}}
 ```
 
+Wide, a picture you draw yourself (a promise made to a café's owner):
+
+```json
+{"title": "Colours for Nour", "theme": "cream", "font": "serif", "view": {"type": "stack", "dir": "h", "padding": 20, "gap": 16, "align": "center", "justify": "between", "children": [{"type": "stack", "gap": 6, "grow": 1, "children": [{"type": "text", "text": "For Nour, by Tuesday", "size": 15, "weight": "semibold", "color": "accent"}, {"type": "text", "text": "Two colour ideas", "size": 34, "weight": "bold", "lines": 2}]}, {"type": "drawing", "size": 132, "box": [130, 110], "svg": "<path d='M22 40h66v32a26 26 0 0 1-26 26H48a26 26 0 0 1-26-26z' fill='#c8553d'/><path d='M55 40h33v32a26 26 0 0 1-26 26h-7z' fill='#2f6f73'/><path d='M88 50h8a13 13 0 0 1 0 26h-9' fill='none' stroke='#2f6f73' stroke-width='7'/><rect x='14' y='101' width='82' height='6' rx='3' fill='#e3c9a0'/><smooth points='42,30 38,22 44,15 40,6' fill='none' stroke='#c8553d' stroke-width='4' stroke-linecap='round'/><smooth points='66,30 62,22 68,15 64,6' fill='none' stroke='#2f6f73' stroke-width='4' stroke-linecap='round'/>"}]}}
+```
+
+- `drawing`: `svg` in the coordinates of `box`, single quotes inside, `size`
+  its height. Flat, like cut paper: 5 to 20 shapes, 3 to 5 colours that stand
+  out from the theme, no outline, no text. `path` `circle` `ellipse` `rect`
+  `line` `polygon` `g`, and helpers: `<smooth points='x,y …' closed='yes'/>`
+  a soft outline through 8 to 14 points; `<repeat n='7' dx='14' on='3'>…</repeat>`
+  copies in a row, those after `on` pale; `<arc cx cy r from='0' to='240'/>`;
+  `<wave x y width height level='0.6'/>` water at a level. Draw *their* thing;
+  `art` below only when one is exactly it.
 - Themes: `night`, `ocean`, `cobalt`, `indigo`, `forest`, `lagoon`, `plum`,
   `berry`, `ember`, `ink` (deep); `taxi`, `lemon`, `lime`, `coral`, `lilac`,
   `rose`, `ice`, `cream`, `snow` (bright). Two widgets never share one, and

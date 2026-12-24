@@ -354,7 +354,7 @@ fn design_notes(c: &PreviewCard) -> Vec<String> {
     }
     for (path, v) in &views {
         let shows = |x: &Value| {
-            kind(x, &["art", "ring", "chart", "dots", "bar", "path"])
+            kind(x, &["drawing", "art", "ring", "chart", "dots", "bar", "path"])
                 || (kind(x, &["icon"]) && size(x) >= 28.0)
                 // Une plaque de couleur posée sur la carte (une porte, un score).
                 || (kind(x, &["stack"])
@@ -363,12 +363,12 @@ fn design_notes(c: &PreviewCard) -> Vec<String> {
         };
         if !any(v, &shows) {
             notes.push(format!(
-                "{path}: only words; add the shape that shows the fact (art, chart, ring, dots, bar with steps)"
+                "{path}: only words; add the shape that shows the fact (a drawing, chart, ring, dots, bar with steps)"
             ));
         }
         if !any(v, &|x| {
             (kind(x, &["text", "time"]) && size(x) >= 34.0)
-                || (kind(x, &["art"]) && size(x) >= 90.0)
+                || (kind(x, &["art", "drawing"]) && (size(x) >= 90.0 || x["fit"] == "cover"))
         }) {
             notes.push(format!(
                 "{path}: no hero; make the one thing to read 40 to 80 px"

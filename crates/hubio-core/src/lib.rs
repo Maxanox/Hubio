@@ -43,6 +43,7 @@ pub mod connections;
 pub mod content;
 pub mod core;
 pub mod docs_migration;
+mod drawing;
 pub mod file_manager;
 mod files;
 pub mod home;

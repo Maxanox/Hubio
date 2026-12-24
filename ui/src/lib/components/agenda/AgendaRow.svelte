@@ -14,7 +14,7 @@
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import RepeatIcon from '@lucide/svelte/icons/repeat';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import LayersIcon from '@lucide/svelte/icons/layers';
+	import { hubIcon } from '../hub/HubIcon.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
 	let {
@@ -53,6 +53,7 @@
 	/** The same thing may be on several pages kept ready: each its icons. */
 	const number = n();
 	const hub = $derived(item.hub ? memo.hubs.find((h) => h.id === item.hub)?.name : undefined);
+	const hubLook = $derived(hubIcon(item.hub ?? '', hub ?? ''));
 
 	// ---- Changing it
 	let title = $state('');
@@ -123,7 +124,7 @@
 			<span class="name">{item.title}</span>
 			{#if item.note && !plain && !open}<span class="note">{item.note}</span>{/if}
 		</svelte:element>
-		{#if hub && !plain}<span class="hb-chip"><LayersIcon class="size-3" color={ink.muted} data-n="hub-{number}" /> {hub}</span>{/if}
+		{#if hub && !plain}{@const HubMark = hubLook.icon}<span class="hb-chip"><HubMark class="size-3" color={hubLook.color} data-n="hub-{number}" /> {hub}</span>{/if}
 		{#if item.repeat && at}<span class="mini" title={repeatText(item.repeat, at)}><RepeatIcon class="size-3" color={ink.faint} data-n="rep-{number}" /></span>{/if}
 		{#if item.by !== 'user' && !plain}<span class="mini" title={item.by === 'hubio' ? 'Added by Hubio' : 'Added by a connected agent'}><SparklesIcon class="size-3" color={ink.accent} data-n="by-{number}" /></span>{/if}
 		{#if live}<span class="when now">now</span>{:else if when}<span class={['when', late && 'late']}>{when}</span>{/if}
