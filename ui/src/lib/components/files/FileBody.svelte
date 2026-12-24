@@ -105,6 +105,22 @@
 		overflow: hidden;
 		font-size: var(--hb-text-sm);
 	}
+	/* In the panel, a title at the size of the panel. */
+	.body:not(.whole) .doc :global(h1) {
+		margin: 0 0 0.5rem !important;
+		font-size: 1.125rem !important;
+		line-height: 1.3 !important;
+	}
+	.body:not(.whole) .doc :global(h2),
+	.body:not(.whole) .doc :global(h3) {
+		margin: 0.75rem 0 0.25rem !important;
+		font-size: var(--hb-text-md) !important;
+		line-height: 1.35 !important;
+	}
+	.body:not(.whole) .doc :global(.reply-md) {
+		font-size: var(--hb-text-sm);
+		line-height: 1.5;
+	}
 	.nothing {
 		padding: 2rem 0;
 		text-align: center;

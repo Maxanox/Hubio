@@ -634,6 +634,43 @@ impl Core {
         )
     }
 
+    /// A new doc or table an agent is about to call `Guest_list_wedding`: the
+    /// user reads this name everywhere, so it is written as they would.
+    fn file_like_name(
+        &self,
+        component: &ComponentId,
+        tool: &str,
+        arguments: &Value,
+    ) -> Option<String> {
+        if !matches!(tool, "fs_write" | hubio_tools::sheet::CREATE_TOOL)
+            || self.is_connected(component)
+        {
+            return None;
+        }
+        let path = arguments["path"].as_str()?;
+        let (folder, file) = path.rsplit_once('/')?;
+        let kept = ["~/Documents/Docs", "~/Documents/Tables"]
+            .iter()
+            .any(|k| folder == *k || folder.starts_with(&format!("{k}/")));
+        (kept && file.contains('_') && !file.contains(' ')).then(|| {
+            format!(
+                "not written yet: name it as the user would, with spaces and accents rather than “_”, for example “{folder}/{}”. If the user asked for this exact name, call again with the same arguments.",
+                file.replace('_', " ")
+            )
+        })
+    }
+
+    /// The task already got this very refusal: it means what it says.
+    fn already_told(&mut self, task: TaskId, message: &str) -> anyhow::Result<bool> {
+        let told = blob_ref(&self.journal.put_blob(message)?);
+        Ok(self
+            .events
+            .get(&task)
+            .into_iter()
+            .flatten()
+            .any(|e| e.kind == "tool_rejected" && e.body["message"] == told))
+    }
+
     fn check_and_call_tool(
         &mut self,
         component: &ComponentId,
@@ -733,6 +770,11 @@ impl Core {
             });
         }
         if let Some(message) = self.agenda_past(&name, &arguments) {
+            return reply(ToolState::Invalid { message });
+        }
+        if let Some(message) = self.file_like_name(component, &name, &arguments)
+            && !self.already_told(task, &message)?
+        {
             return reply(ToolState::Invalid { message });
         }
         // La liste de tâches de l'agent ne sort pas de la tâche : ni
@@ -3495,6 +3537,21 @@ mod tests {
         );
         // Hubio, lui, reste où il était.
         assert_eq!(core.task(parent).unwrap().hub, None);
+
+        // A file-like name is sent back once, then taken as meant.
+        let named = json!({"path": "~/Documents/Docs/My_sheet.md", "content": "# Mine"});
+        let r = call(&mut core, &general, child, "n0", "fs_write", named.clone());
+        assert_eq!(r["status"], "invalid", "{r}");
+        assert!(r.to_string().contains("Docs/My sheet.md"), "{r}");
+        core.policy.safety.profile = crate::safety::Profile::Strict;
+        let r = call(&mut core, &general, child, "n1", "fs_write", named);
+        assert_eq!(r["status"], "pending", "{r}");
+        let request = r["request"].as_u64().unwrap();
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "resolve", "params": {"request": request, "decision": "deny"}}),
+        );
 
         // A new doc is written without asking, unless Settings › Safety says
         // so or the task read what others wrote; it goes in the hub.
