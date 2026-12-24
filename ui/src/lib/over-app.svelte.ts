@@ -45,6 +45,12 @@ export class OverApp {
 		shell.popup(all, { dim: 0, radius: 0 }).catch(() => {});
 	}
 
+	/** The shell shows only the app in front again, unless a page asks: the
+	 *  question stays, and gives it back itself. */
+	static #clear(back: boolean) {
+		if (!OverApp.#asking) shell.popup(null, { back }).catch(() => {});
+	}
+
 	/** Where the question of a page is; null: answered, the page has the
 	 *  keyboard again, or what was open under the question. */
 	static ask(at: Rect | null, dim = 0, radius = 12) {
@@ -79,14 +85,22 @@ export class OverApp {
 	#el: HTMLElement | null = null;
 	#frame = 0;
 
-	constructor({ dims = false } = {}) {
+	/** Closes it when another opens: only one is open at a time. */
+	#gives: (() => void) | null;
+	static #opened: OverApp | null = null;
+
+	constructor({ dims = false, gives = null }: { dims?: boolean; gives?: (() => void) | null } = {}) {
 		this.#dims = dims;
+		this.#gives = gives;
 	}
 
 	/** It opens. Returns what is behind, or null outside the shell. */
 	async begin() {
 		OverApp.closeAsks?.();
 		OverApp.closeCapture?.();
+		const before = OverApp.#opened;
+		OverApp.#opened = this;
+		if (before && before !== this && before.#open) before.#gives?.();
 		this.#open = true;
 		this.#since = performance.now();
 		this.#behind(windows);
@@ -108,7 +122,7 @@ export class OverApp {
 		else if (OverApp.#shown) {
 			// Left by what was there before.
 			OverApp.#shown = null;
-			shell.popup(null).catch(() => {});
+			OverApp.#clear(false);
 		}
 		this.#watch();
 	}
@@ -130,7 +144,7 @@ export class OverApp {
 		if (OverApp.#shown !== this) return null;
 		OverApp.#shown = null;
 		if (!back && app !== null) shell.home().catch(() => {});
-		shell.popup(null, { back }).catch(() => {});
+		OverApp.#clear(back);
 		return back ? null : app;
 	}
 
@@ -143,7 +157,7 @@ export class OverApp {
 			if (OverApp.#shown !== this || this.#open) return;
 			OverApp.#shown = null;
 			this.#app = null;
-			shell.popup(null, { back: true }).catch(() => {});
+			OverApp.#clear(true);
 		}, 1500);
 	}
 

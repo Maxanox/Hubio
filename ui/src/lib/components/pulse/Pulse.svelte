@@ -19,6 +19,7 @@
 	import { page } from '$app/state';
 	import SiteMark from '#lib/components/hub/SiteMark.svelte';
 	import { covered, OverApp } from '#lib/over-app.svelte.js';
+	import { windows } from '#lib/floating.svelte.js';
 	import { core, type PulseAction, type PulseEntry, type PulsePart } from '#lib';
 	import { pulse, type Center } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -219,7 +220,7 @@
 	let looking = $state(false);
 	let byHover = false;
 	/** Unfolded over the app in front. */
-	const over = new OverApp();
+	const over = new OverApp({ gives: () => closed() && over.pass() });
 
 	async function open(hovered = false) {
 		cancelPeek();
@@ -229,12 +230,16 @@
 		await over.begin();
 	}
 	function close(bringBack = true) {
+		if (closed()) over.end(bringBack);
+	}
+	/** Folds the view. False: it was not open. */
+	function closed() {
 		cancelPeek();
-		if (!pulse.open) return;
+		if (!pulse.open) return false;
 		pulse.open = false;
 		pulse.siteCard = false;
 		byHover = false;
-		over.end(bringBack);
+		return true;
 	}
 	function cancelPeek() {
 		clearTimeout(hover);
@@ -313,6 +318,12 @@
 	// The page of the card went away (closed, archived): the card closes.
 	$effect(() => {
 		if (pulse.open && pulse.siteCard && !pulse.site?.card) untrack(() => close(false));
+	});
+	// Another app came in front: the view does not stay cut behind it.
+	const front = $derived(windows.list.find((w) => w.focused && !w.home)?.id ?? null);
+	$effect(() => {
+		void front;
+		untrack(() => close());
 	});
 	// Changer de page (un raccourci, un lien d'ailleurs) ferme la vue.
 	$effect(() => {
