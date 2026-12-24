@@ -9,7 +9,7 @@
 	// Servo gives those of whole elements, and of others further down.
 	import { onMount, tick } from 'svelte';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { isServo } from '#lib/servo-compat.js';
 	import { passageOf, type Passage } from '#lib/quotes.js';
 	import { n } from './hub/Block.svelte';
@@ -203,7 +203,7 @@
 		border-radius: var(--hb-radius-lg);
 		border: 1px solid var(--hb-line-strong);
 		background: var(--hb-menu);
-		box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.45);
+		box-shadow: 0 0.375rem 1.25rem var(--hb-shadow);
 	}
 	.reply-box.focus {
 		border-color: var(--hb-accent);

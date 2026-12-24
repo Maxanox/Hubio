@@ -6,7 +6,7 @@
 	import { proposal, type NameOf } from '#lib/hubs.js';
 	import { session } from '#lib/session.svelte.js';
 	import HubMessageCard from './HubMessageCard.svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { n } from './Block.svelte';
 

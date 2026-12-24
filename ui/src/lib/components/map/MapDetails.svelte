@@ -3,7 +3,7 @@
 	// tied to and what its labels change for Hubio.
 	import type { OsItem, OsLink } from '#lib';
 	import { groupTitle } from '#lib/map.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import HubIcon, { hubIcon } from '../hub/HubIcon.svelte';
 	import { KINDS } from './kinds.js';
 	import XIcon from '@lucide/svelte/icons/x';

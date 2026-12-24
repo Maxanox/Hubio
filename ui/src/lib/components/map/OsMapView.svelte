@@ -17,7 +17,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import { threadTitle } from '#lib/thread-list.js';
 	import { stripTags } from '#lib/objects.js';
-	import { ink } from '#lib/palette.js';
+	import { ink, isLight } from '#lib/palette.svelte.js';
 	import { hubIcon } from '../hub/HubIcon.svelte';
 	import MapDetails from './MapDetails.svelte';
 	import { KINDS, KIND_ORDER, type MapKind } from './kinds.js';
@@ -231,7 +231,7 @@
 	const paths = new Map<MapKind, Path2D>();
 	const rgb = (id: string, title: string) => hubIcon(id, title).color.slice(4, -1);
 	const colors = $derived(
-		new Map((drawn?.groups ?? []).map((g) => [g.id, g.hub ? rgb(g.id.slice(4), g.title) : '178, 182, 196']))
+		new Map((drawn?.groups ?? []).map((g) => [g.id, g.hub ? rgb(g.id.slice(4), g.title) : isLight() ? '104, 108, 124' : '178, 182, 196']))
 	);
 	const ALPHA = [0.12, 0.36, 0.56, 0.78, 1];
 
@@ -240,7 +240,7 @@
 		if (!frame) frame = requestAnimationFrame(draw);
 	}
 	$effect(() => {
-		void [drawn, view, width, height, middle, focus, near, kept, foundRefs, kind, colors];
+		void [drawn, view, width, height, middle, focus, near, kept, foundRefs, kind, colors, ink.accent, ink.text];
 		schedule();
 	});
 
@@ -304,7 +304,7 @@
 				c.moveTo(a.x, a.y);
 				c.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 - bend, b.x, b.y);
 			}
-			c.strokeStyle = 'rgba(142, 150, 255, 0.5)';
+			c.strokeStyle = ink.accent.replace('rgb', 'rgba').replace(')', ', 0.5)');
 			c.lineWidth = 1.25;
 			c.stroke();
 		}
@@ -357,7 +357,7 @@
 			const p = screen(ring);
 			c.beginPath();
 			c.arc(p.x, p.y, icons ? size * 0.98 : size + 4, 0, Math.PI * 2);
-			c.strokeStyle = 'rgb(236, 237, 241)';
+			c.strokeStyle = ink.text;
 			c.lineWidth = 1.5;
 			c.stroke();
 		}
@@ -630,7 +630,7 @@
 
 <style>
 	.map {
-		background-image: radial-gradient(56rem 28rem at 40% -8rem, rgb(142 150 255 / 0.1), transparent 70%);
+		background-image: var(--hb-backdrop);
 	}
 	.stage {
 		position: relative;
@@ -897,7 +897,7 @@
 		border: 1px solid var(--hb-line-strong);
 		border-radius: var(--hb-radius-sm);
 		background: var(--hb-menu);
-		box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.4);
+		box-shadow: 0 0.5rem 1.5rem var(--hb-shadow);
 		pointer-events: none;
 	}
 	.tip-title {

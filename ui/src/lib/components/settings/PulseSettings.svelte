@@ -6,7 +6,7 @@
 	import { onMount } from 'svelte';
 	import { core, type AppInfo, type PulseClass, type PulsePrefs } from '#lib';
 	import { pulse } from '#lib/pulse.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';

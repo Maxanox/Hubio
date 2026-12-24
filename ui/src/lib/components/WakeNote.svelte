@@ -109,7 +109,7 @@
 		border-radius: var(--hb-radius-md);
 		background: var(--hb-menu);
 		border: 1px solid var(--hb-line-strong);
-		box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45);
+		box-shadow: 0 0.75rem 2rem var(--hb-shadow);
 		transform-origin: top left;
 	}
 	.row {

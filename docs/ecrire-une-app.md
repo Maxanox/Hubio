@@ -176,7 +176,8 @@ arguments voyagent dans l'URL, encodés.
 ### Le thème : `hubio://theme/hubio.css`
 
 Toute fenêtre, d'app comme de l'accueil, peut charger le thème de Hubio, que
-le shell sert tel quel (source : `ui/theme/hubio.css`) :
+le shell sert (source : `ui/theme/hubio.css`), avec le look choisi dans
+Settings › Appearance :
 
 ```html
 <link rel="stylesheet" href="hubio://theme/hubio.css">
@@ -188,7 +189,9 @@ rayons, tailles de texte) et des classes pour les éléments courants :
 `hb-btn` (`primary`, `quiet`, `danger`), `hb-input`, `hb-label`, `hb-chip`,
 `hb-card`, `hb-row`, `hb-kbd`, `hb-title`, `hb-text`, `hb-hint`. La règle,
 pour qu'une app ait l'allure du système : aucune couleur en dur, toujours un
-jeton ; une liste dans un panneau latéral, le contenu dans une colonne de
+jeton, et l'app suit le thème de l'utilisateur, clair ou sombre, même
+ouverte ([appearance.md](appearance.md)). Un SVG en ligne ne lit pas les
+jetons sous Servo : `rgb(126, 129, 142)` se lit sur les deux. Une liste dans un panneau latéral, le contenu dans une colonne de
 lecture de 44rem. `docs.css` ne contient que la mise en page de Docs.
 
 Le shell sert aussi KaTeX (source : `ui/theme/katex/`, version 0.16) pour

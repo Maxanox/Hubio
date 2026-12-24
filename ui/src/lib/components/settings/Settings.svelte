@@ -13,7 +13,7 @@
 	import Audit from '#lib/components/Audit.svelte';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import CloudIcon from '@lucide/svelte/icons/cloud';
@@ -21,7 +21,8 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import PaletteIcon from '@lucide/svelte/icons/palette';
+	import AppearanceSettings from './AppearanceSettings.svelte';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
@@ -54,6 +55,7 @@
 
 	const SECTIONS = [
 		['models', 'Models', CpuIcon],
+		['interface', 'Appearance', PaletteIcon],
 		['safety', 'Safety', ShieldCheckIcon],
 		['connected', 'Connected agents', PlugIcon],
 		['limits', 'Limits', GaugeIcon],
@@ -62,7 +64,6 @@
 		['webpages', 'Web pages', AppWindowIcon],
 		['audit', 'Audit log', ScrollTextIcon],
 		['privacy', 'Privacy', LockIcon],
-		['interface', 'Interface', SparklesIcon],
 		['pulse', 'Pulse', ActivityIcon],
 		['shortcuts', 'Shortcuts', KeyboardIcon],
 		['updates', 'Updates', RefreshIcon],
@@ -1089,9 +1090,13 @@
 					</section>
 				{:else if section === 'interface'}
 					<header>
-						<h1 class="hb-title">Interface</h1>
-						<p class="hb-text">How big Hubio is on screen, how it moves, and how it searches the Web.</p>
+						<h1 class="hb-title">Appearance</h1>
+						<p class="hb-text">
+							Make Hubio yours. Everything applies right away, to Hubio and every app. You can also ask Hubio: “make it
+							warmer”.
+						</p>
 					</header>
+					<AppearanceSettings />
 					<section class="flex flex-col gap-3">
 						<h2 class="hb-label">Size</h2>
 						<button

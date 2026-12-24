@@ -10,7 +10,7 @@ html, body { margin: 0; height: 100%; }
 /* ---- Colonne des notes ---- */
 #side {
   width: 19rem; flex: none; display: flex; flex-direction: column;
-  background: rgb(255 255 255 / 0.02); border-right: 1px solid var(--hb-line);
+  background: var(--hb-sunken); border-right: 1px solid var(--hb-line);
 }
 .header {
   display: flex; align-items: center; justify-content: space-between;
@@ -79,7 +79,7 @@ html, body { margin: 0; height: 100%; }
 /* ---- Zone principale ---- */
 #main-part {
   flex: 1; min-width: 0; display: flex; flex-direction: column;
-  background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.1), transparent 70%);
+  background-image: var(--hb-backdrop);
 }
 .empty {
   margin: auto; max-width: 26rem; padding: 1.5rem; text-align: center;
@@ -110,7 +110,7 @@ html, body { margin: 0; height: 100%; }
 #message {
   position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
   padding: 0.5rem 0.875rem; border-radius: var(--hb-radius-md); font-size: var(--hb-text-sm);
-  background: rgb(30 31 38); border: 1px solid var(--hb-line-strong);
+  background: var(--hb-menu); border: 1px solid var(--hb-line-strong);
 }
 #message.error { color: var(--hb-danger); }
 
@@ -194,11 +194,11 @@ input:placeholder-shown::selection { background: transparent; }
   display: flex; align-items: center; justify-content: center;
   border-right: 1px solid var(--hb-line); border-bottom: 1px solid var(--hb-line);
 }
-.grid th.inside { color: var(--hb-text); background: rgb(142 150 255 / 0.12); }
+.grid th.inside { color: var(--hb-text); background: rgb(var(--hb-accent-c) / 0.12); }
 .grid th:hover { color: var(--hb-text); }
 .cell {
   position: relative; min-height: 26px; padding: 0 0.375rem;
-  border-right: 1px solid rgb(255 255 255 / 0.05); border-bottom: 1px solid rgb(255 255 255 / 0.05);
+  border-right: 1px solid var(--hb-line); border-bottom: 1px solid var(--hb-line);
   cursor: cell; overflow: hidden;
 }
 /* Centrée par la hauteur de ligne (la case n'est plus une case de tableau). */
@@ -213,7 +213,7 @@ input:placeholder-shown::selection { background: transparent; }
 .cell.italic .v { font-style: italic; }
 .cell.back { padding-top: 0.25rem; padding-bottom: 0.25rem; }
 .cell.back .v { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
-.cell.chosen { box-shadow: inset 0 0 0 999px rgb(142 150 255 / 0.12); }
+.cell.chosen { box-shadow: inset 0 0 0 999px rgb(var(--hb-accent-c) / 0.12); }
 .cell.active { box-shadow: inset 0 0 0 2px var(--hb-accent); }
 /* L'éditeur reste dans le flux de la case : sous Servo, une case de tableau
    (même en position: relative) n'est pas le bloc conteneur d'un enfant en
@@ -244,7 +244,7 @@ input:placeholder-shown::selection { background: transparent; }
 .cell.agent {
   background-image:
     linear-gradient(225deg, var(--hb-accent) 5px, transparent 5px),
-    linear-gradient(rgb(142 150 255 / 0.1), rgb(142 150 255 / 0.1));
+    linear-gradient(rgb(var(--hb-accent-c) / 0.1), rgb(var(--hb-accent-c) / 0.1));
 }
 .review {
   display: flex; align-items: center; gap: 0.375rem; flex: none;
@@ -266,7 +266,7 @@ input:placeholder-shown::selection { background: transparent; }
 /* ---- Les onglets des feuilles ---- */
 .tabs {
   display: flex; align-items: center; gap: 0.125rem; flex: none; height: 2.25rem;
-  padding: 0 0.5rem; border-top: 1px solid var(--hb-line); background: rgb(255 255 255 / 0.015);
+  padding: 0 0.5rem; border-top: 1px solid var(--hb-line); background: var(--hb-sunken);
 }
 .tab-list { display: flex; align-items: center; gap: 0.125rem; min-width: 0; overflow-x: auto; }
 .tab {

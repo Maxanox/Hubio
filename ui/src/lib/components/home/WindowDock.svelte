@@ -6,7 +6,7 @@
 	import AppIcon from './AppIcon.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
 	import HouseIcon from '@lucide/svelte/icons/house';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 
 	let {
 		available,

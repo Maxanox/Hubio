@@ -77,7 +77,7 @@
 		overflow: hidden;
 		background: var(--hb-menu);
 		border: 1px solid var(--hb-line-strong);
-		box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+		box-shadow: 0 24px 60px var(--hb-shadow);
 		transition:
 			width var(--hb-motion-2) var(--grow),
 			height var(--hb-motion-2) var(--grow),

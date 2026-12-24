@@ -20,7 +20,7 @@
 	import { pulse, type Center } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import PulseIcon from './PulseIcon.svelte';
 	import Counter from '../Counter.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -799,7 +799,7 @@
 		height: 1.125rem;
 		border-radius: 0.3125rem;
 		background: var(--hb-accent);
-		color: rgb(255 255 255);
+		color: var(--hb-on-accent);
 		font-size: 0.625rem;
 		font-weight: 600;
 	}
@@ -888,7 +888,7 @@
 	.pulse.live {
 		background: var(--hb-menu);
 		border-color: var(--hb-line-strong);
-		box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+		box-shadow: 0 6px 20px var(--hb-shadow);
 	}
 	.pulse.t-warn {
 		border-color: var(--hb-warn-line);
@@ -904,7 +904,7 @@
 	}
 	.pulse.big {
 		border-radius: 20px;
-		box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+		box-shadow: 0 24px 60px var(--hb-shadow);
 		cursor: default;
 	}
 	.pulse.calm {

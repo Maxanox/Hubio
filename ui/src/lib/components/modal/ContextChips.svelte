@@ -9,7 +9,7 @@
 		label: string;
 		/** Une icône Lucide. */
 		icon: Component<Record<string, unknown>>;
-		/** Couleur de l'icône (#lib/palette.js) ; ink.muted par défaut. */
+		/** Couleur de l'icône (#lib/palette.svelte.js) ; ink.muted par défaut. */
 		tint?: string;
 		/** « attend ton accord » : la pastille prend l'ambre. */
 		attention?: boolean;
@@ -24,7 +24,7 @@
 	// au-dessus du champ (comme dans l'app Claude), et où en est Hubio quand
 	// on a remonté le fil.
 	import type { Snippet } from 'svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 
 	let {
@@ -86,7 +86,7 @@
 		border-radius: 999px;
 		border: 1px solid var(--hb-line-strong);
 		background: var(--hb-menu);
-		box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.35);
+		box-shadow: 0 0.375rem 1.25rem var(--hb-shadow);
 		color: var(--hb-text-2);
 		font-family: inherit;
 		font-size: var(--hb-text-sm);
