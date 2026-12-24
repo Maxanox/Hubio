@@ -522,6 +522,36 @@ impl Bridge {
         })
     }
 
+    /// Whether the links of this window open: the apps that come with the
+    /// system only. In one that Hubio made, an address could carry away what
+    /// the app knows.
+    pub fn opens_links(&self) -> bool {
+        matches!(&self.role, Role::App { id, dir, web: None, .. }
+            if *dir == self.components_root.join(id))
+    }
+
+    /// `hubio://system/open?path=~/…`: a file named in a document, opened by
+    /// the home page where such a file is read. Right after a click only.
+    fn open_for_app(&self, view: Option<&(Arc<Views>, u64)>, query: &str) -> BridgeResponse {
+        let Some((views, id)) = view.filter(|_| self.opens_links()) else {
+            return BridgeResponse::error(403, "this app does not open files elsewhere");
+        };
+        let Some(path) = query_param(query, "path")
+            .filter(|p| p.starts_with("~/") && p.len() <= 1000 && !p.contains('\0'))
+        else {
+            return BridgeResponse::error(400, "path: a file of the home folder");
+        };
+        if !views.just_clicked(*id) {
+            return BridgeResponse::error(409, "nothing was clicked here");
+        }
+        views.command(crate::session::ViewCommand::TellHome {
+            function: "__hubioOpenFile",
+            value: json!({ "path": path }),
+            keyboard: false,
+        });
+        BridgeResponse::json(200, &json!({"ok": true}))
+    }
+
     /// Le pont de la WebView d'une visite : rien de Hubio, le Web `https://`
     /// seulement. Réservé au pont de l'accueil.
     pub fn visit_bridge(&self) -> anyhow::Result<Self> {
@@ -730,6 +760,7 @@ impl Bridge {
                     "hubs" => app_hubs(core.as_ref(), own),
                     "untag" => app_untag(core.as_ref(), own, hub.as_deref(), query),
                     "content-box" => content_box(view.as_ref(), query),
+                    "open" => self.open_for_app(view.as_ref(), query),
                     _ => app_system(core.as_ref(), own, path),
                 };
             }
@@ -2821,6 +2852,16 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         )
         .unwrap();
         assert_eq!(b.window_identity().0, "Tableau");
+        // Its links go nowhere, and it opens no file elsewhere.
+        assert!(!b.opens_links());
+        assert_eq!(
+            b.handle("hubio://system/open?path=~%2FDownloads%2Fa.pdf")
+                .status,
+            403
+        );
+        let docs =
+            Bridge::for_app_in("org.hubio.docs", repo.join("components"), None, None).unwrap();
+        assert!(docs.opens_links());
         assert_eq!(b.handle("hubio://app/user.tableau/index.html").status, 200);
         let sdk = b.handle("hubio://sdk/hubio.js");
         assert_eq!(

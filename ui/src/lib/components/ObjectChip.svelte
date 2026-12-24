@@ -11,10 +11,8 @@
 	// pastille dans le fil du texte. Un hub, une app et un thread s'ouvrent
 	// d'un clic ; un agent et un fichier sont seulement nommés.
 	import { resolve } from '$app/paths';
-	import { goto } from '$app/navigation';
 	import { core } from '#lib';
-	import { files } from '#lib/files.svelte.js';
-	import { appFor } from '#lib/files.js';
+	import { openPath } from '#lib/open-path.js';
 	import { stripTags, type CitedObject } from '#lib/objects.js';
 	import Self from './ObjectChip.svelte';
 	import { memo } from '#lib/memo.js';
@@ -94,14 +92,6 @@
 
 	/** L'icône que l'app fournit (toujours en <img> : son SVG ne s'exécute pas). */
 	const icon = $derived(object.tag === 'App' ? memo.apps.find((a) => a.id === object.id)?.icon : undefined);
-
-	/** A doc or a table opens in its app, any other file in Files. */
-	function openPath(path: string) {
-		if (session.modal) session.closeWithoutReturn();
-		const app = appFor(path);
-		if (app) void goto(resolve('/app') + '?id=' + app + '&item=' + encodeURIComponent(path));
-		else void files.show(path, true);
-	}
 </script>
 
 {#if object.tag === 'Item'}

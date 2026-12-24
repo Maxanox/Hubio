@@ -2748,7 +2748,12 @@ impl WebViewDelegate for ViewDelegate {
         if allowed {
             request.allow();
         } else {
-            eprintln!("hubio-shell: navigation refused to {}", short_url(url));
+            // A link in a document of the user: a visit, if they clicked it.
+            let visited = self.bridge.opens_links()
+                && matches!((self.view, &self.views), (Some(id), Some(v)) if v.visit_from_app(id, url).is_some());
+            if !visited {
+                eprintln!("hubio-shell: navigation refused to {}", short_url(url));
+            }
             request.deny();
         }
     }

@@ -34,7 +34,7 @@ const ui = {
   title: $("title"), path: $("path"), state: $("state"), preview: $("preview"),
   editor: $("editor"), toggle: $("toggle"), save: $("save"),
   trash: $("trash"), remove: $("remove"), message: $("message"), place: $("place"),
-  history: $("history"),
+  history: $("history"), outline: $("outline"),
 };
 
 /** Les docs connus : chemin (~/…) → { path, name, size, content, title, excerpt }. */
@@ -107,9 +107,10 @@ function* freePaths(title) {
 
 // ---- Lecture du dossier ----------------------------------------------------------
 
-function docOf(path, size, content) {
+function docOf(path, size, content, modified = Date.now()) {
   return {
     path,
+    modified,
     name: nameOf(path),
     size,
     content,
@@ -118,9 +119,9 @@ function docOf(path, size, content) {
   };
 }
 
-async function readDoc(path, size) {
+async function readDoc(path, size, modified) {
   const { content } = await hubio.readText(path);
-  const doc = docOf(path, size, content);
+  const doc = docOf(path, size, content, modified);
   docs.set(path, doc);
   return doc;
 }
@@ -138,7 +139,7 @@ async function visibleEntries() {
       // sans casser la liste.
       try {
         const st = await hubio.call("fs_stat", { path: m.target });
-        if (st.exists && st.kind === "fichier") outputs.push({ path: m.target, size: st.size });
+        if (st.exists && st.kind === "fichier") outputs.push({ path: m.target, size: st.size, modified: st.modified_ms });
       } catch (e) {
         console.log(`Docs: ${m.target} unreadable (${e.message})`);
       }
@@ -155,7 +156,7 @@ async function visibleEntries() {
   try {
     const entries = (await hubio.call("fs_list", { dir: FOLDER })).entries.filter(isDoc);
     state.missingFolder = false;
-    return entries.map((e) => ({ path: docPath(e.name), size: e.size }));
+    return entries.map((e) => ({ path: docPath(e.name), size: e.size, modified: e.modified_ms }));
   } catch (e) {
     // Le dossier n'existe pas encore : il sera créé au premier enregistrement.
     if (/No such file|introuvable|not found|os error 2/i.test(e.message)) {
@@ -166,7 +167,7 @@ async function visibleEntries() {
   }
 }
 
-/** Relit les docs ; ne relit que celles dont la taille a changé. */
+/** Relit les docs ; ne relit que ceux dont la taille ou l'heure a changé. */
 async function refresh() {
   const before = JSON.stringify(state.hubs);
   const entries = await visibleEntries();
@@ -175,9 +176,11 @@ async function refresh() {
   for (const e of entries) {
     seen.add(e.path);
     const known = docs.get(e.path);
-    if (known && known.size === e.size) continue;
-    await readDoc(e.path, e.size);
+    if (known && known.size === e.size && known.modified === e.modified) continue;
+    const { content } = await readDoc(e.path, e.size, e.modified);
     change = true;
+    // Written here: only its time is new.
+    if (known && known.content === content) continue;
     if (!known && !state.firstLoad && !READ_ONLY) {
       newOnes.add(e.path);
       message(`New doc: ${docs.get(e.path).title}`);
@@ -1035,7 +1038,116 @@ function drawBlocks() {
   // From the keyboard.
   more.addEventListener("click", () => writing.openEnd());
   ui.preview.appendChild(more);
+  drawLinkedFrom();
+  drawOutline();
   markdown.fixMath(ui.preview);
+}
+
+// ---- Links between docs, and the parts of one ----------------------------------------
+
+const unescaped = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s; // A lone %: the name as it is.
+  }
+};
+
+/** The file a link of a doc says: beside it, or from the home folder. */
+function linkedPath(to) {
+  const path = unescaped(to).replace(/^\.\//, "");
+  return path.startsWith("~/") ? path : docPath(path);
+}
+
+/** The docs with a link to `path`. */
+function linkedFrom(path) {
+  const title = stripAccents(docs.get(path)?.title || "");
+  return newestFirst().filter((d) => {
+    if (d.path === path || !d.content.includes("[")) return false;
+    for (const m of d.content.matchAll(/\]\((?:<([^<>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))\)|\[\[([^\[\]\n]+)\]\]/g)) {
+      if (m[3] ? stripAccents(m[3]) === title : linkedPath(m[1] ?? m[2]) === path) return true;
+    }
+    return false;
+  });
+}
+
+function drawLinkedFrom() {
+  const from = state.current ? linkedFrom(state.current) : [];
+  if (!from.length) return;
+  const box = document.createElement("div");
+  box.className = "linked-from";
+  box.appendChild(Object.assign(document.createElement("span"), { textContent: "Linked from" }));
+  for (const d of from) {
+    const b = document.createElement("button");
+    b.className = "link";
+    b.textContent = d.title;
+    b.addEventListener("click", () => open(d.path));
+    box.appendChild(b);
+  }
+  ui.preview.appendChild(box);
+}
+
+async function follow(a) {
+  const title = a.dataset.title;
+  const path = title
+    ? newestFirst().find((d) => stripAccents(d.title) === stripAccents(title))?.path
+    : linkedPath(a.dataset.file);
+  if (path && docs.has(path)) return open(path);
+  if (!path) return message(`No doc is called “${title}”.`, true);
+  try {
+    await hubio.openFile(path);
+  } catch (e) {
+    message(`Couldn't open it: ${e.message}`, true);
+  }
+}
+
+/** The titles of a long doc, in the margin when it has room (docs.css). */
+function drawOutline() {
+  const titles = [];
+  for (const b of writing.shown()) {
+    const m = /^ {0,3}(#{1,3})\s+(.+)/.exec(b.flow ? b.flow.mark + b.flow.text : b.markdown || "");
+    if (m) titles.push({ id: b.id, level: m[1].length, text: markdown.title(m[0]) });
+  }
+  // The first one is the name of the doc.
+  if (titles[0]?.level === 1) titles.shift();
+  outlineAsked = 0;
+  ui.outline.textContent = "";
+  ui.outline.classList.toggle("is-hidden", titles.length < 3);
+  if (titles.length < 3) return;
+  const top = Math.min(...titles.map((t) => t.level));
+  for (const t of titles) {
+    const b = document.createElement("button");
+    b.textContent = t.text;
+    b.dataset.to = t.id;
+    b.title = t.text;
+    b.style.paddingLeft = `${0.75 + (t.level - top) * 0.75}rem`;
+    b.addEventListener("click", () => {
+      const el = blockOf(t.id);
+      if (el) ui.preview.scrollTop += el.getBoundingClientRect().top - ui.preview.getBoundingClientRect().top - 24;
+      // Near the end it can't come to the top: it is the one asked for still.
+      outlineAsked = Date.now();
+      for (const x of ui.outline.children) x.classList.toggle("is-on", x === b);
+    });
+    ui.outline.appendChild(b);
+  }
+  markOutline();
+}
+
+const blockOf = (id) => [...ui.preview.querySelectorAll(".block")].find((x) => x.dataset.id === id);
+
+let outlineAsked = 0;
+/** The part that is being read. */
+function markOutline() {
+  if (Date.now() - outlineAsked < 400 || ui.outline.classList.contains("is-hidden")) return;
+  const top = ui.preview.getBoundingClientRect().top + 96;
+  let on = null;
+  for (const b of ui.outline.children) {
+    const el = blockOf(b.dataset.to);
+    if (el && (!on || el.getBoundingClientRect().top <= top)) on = b;
+  }
+  // At the very end, the last one, however short.
+  if (ui.preview.scrollTop > 0 && ui.preview.scrollTop + ui.preview.clientHeight >= ui.preview.scrollHeight - 2) on = ui.outline.lastChild;
+  for (const b of ui.outline.children) b.classList.toggle("is-on", b === on);
 }
 
 // ---- Affichage -------------------------------------------------------------------
@@ -1061,9 +1173,13 @@ function elementOf(n) {
   return b;
 }
 
+/** The last changed first: what one works on is on top. */
+const newestFirst = () =>
+  [...docs.values()].sort((a, b) => (b.modified || 0) - (a.modified || 0) || a.title.localeCompare(b.title, "en"));
+
 function renderList() {
   const filter = stripAccents(ui.filter.value.trim());
-  const all = [...docs.values()].sort((a, b) => a.title.localeCompare(b.title, "en"));
+  const all = newestFirst();
   const visible = filter
     ? all.filter((n) => stripAccents(`${n.title} ${n.content}`).includes(filter))
     : all;
@@ -1122,6 +1238,7 @@ function renderDoc() {
   ui.empty.classList.toggle("is-hidden", state.isOpen);
   if (!(state.isOpen)) $("app").classList.remove("opened");
   ui.doc.classList.toggle("is-hidden", !state.isOpen);
+  ui.outline.classList.add("is-hidden");
   if (!state.isOpen) return;
   renderHead();
   if (state.history && !state.edition) {
@@ -1484,6 +1601,12 @@ ui.preview.addEventListener("click", (ev) => {
   renderDoc();
   if (state.current) save();
 });
+
+ui.preview.addEventListener("click", (ev) => {
+  const a = ev.target.closest && ev.target.closest("a[data-file], a[data-title]");
+  if (a) follow(a);
+});
+ui.preview.addEventListener("scroll", markOutline);
 
 ui.filter.addEventListener("input", renderList);
 ui.filter.addEventListener("focus", () => ui.filter.parentElement.classList.add("focus"));

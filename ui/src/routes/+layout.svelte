@@ -19,6 +19,7 @@
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
 	import FindBar from '#lib/components/asks/FindBar.svelte';
+	import { openPath } from '#lib/open-path.js';
 	import Capture from '#lib/components/asks/Capture.svelte';
 	import PageAsks from '#lib/components/asks/PageAsks.svelte';
 	import DragGhost from '#lib/components/DragGhost.svelte';
@@ -99,7 +100,11 @@
 		const stopPulse = pulse.watch();
 		const stopBeside = beside.watch();
 		window.addEventListener('click', settingsLink, true);
+		// A file named in a document, clicked in an app of the system.
+		const w = window as unknown as { __hubioOpenFile?: (file: { path: string }) => void };
+		w.__hubioOpenFile = ({ path }) => openPath(path);
 		return () => {
+			delete w.__hubioOpenFile;
 			stopSession();
 			stopWindows();
 			stopPulse();

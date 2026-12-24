@@ -132,6 +132,17 @@ dans un petit champ qui montrait ses signes Markdown.
 
 ![Écrire dans Docs](docs.webp)
 
+![Un doc avec des liens et son plan dans la marge](docs-links.webp)
+
+- **Les liens s'ouvrent.** Avant, un clic sur un lien d'un doc ne faisait rien.
+  Une page s'ouvre en visite par-dessus, un autre doc s'ouvre à sa place, un
+  tableau dans Tables. Une adresse collée telle quelle devient un lien.
+- **`[[` relie deux docs** : on tape le début du nom, Entrée. Sous un doc,
+  « Linked from » dit lesquels y renvoient.
+- Un long doc montre son plan dans la marge ; un clic y mène.
+- Les docs changés en dernier sont en haut de la liste. Et un agent qui
+  remplace un mot par un autre de même longueur se voit tout de suite : avant,
+  l'app ne regardait que la taille du fichier.
 - Si un agent change le passage que tu écris, rien n'est écrasé : les deux
   textes sont montrés, et tu choisis.
 - L'historique compte quelques minutes d'écriture comme une seule version.

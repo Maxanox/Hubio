@@ -72,6 +72,13 @@ window.hubio = {
     return answer.result;
   },
 
+  /** Opens a file of the user (`~/…`) where it is read: another app, or
+   *  Files. Only right after a click, and only for the apps of the system. */
+  async openFile(path) {
+    const answer = await (await fetch(`hubio://system/open?path=${encodeURIComponent(path)}`)).json();
+    if (!answer.ok) throw new Error(answer.error || "unknown error");
+  },
+
   /** Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de
    *  la vue) : il y centre sa barre d'intention. Sans effet si l'app n'est
    *  pas ouverte depuis l'accueil. */

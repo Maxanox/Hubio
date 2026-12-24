@@ -887,10 +887,20 @@ const writing = (() => {
       el?.remove();
       el = null;
     };
+    /** `[[` and the start of a name: the other docs. */
+    function docsFor(f) {
+      const asked = !isPlain(f.kind) && /\[\[([^\[\]\n]{0,60})$/.exec(f.text.slice(0, f.field.selectionStart));
+      if (!asked) return null;
+      const word = stripAccents(asked[1].trim());
+      return newestFirst()
+        .filter((d) => d.path !== state.current && stripAccents(d.title).includes(word))
+        .slice(0, 8)
+        .map((d) => [d.title, "doc", undefined, { name: d.name, from: asked.index }]);
+    }
     function look(f) {
       const asked = f.kind === "p" && /^\/([\w -]*)$/.exec(f.text);
       const word = asked && asked[1].toLowerCase();
-      list = asked ? CHOICES.filter(([name]) => name.toLowerCase().includes(word)) : [];
+      list = asked ? CHOICES.filter(([name]) => name.toLowerCase().includes(word)) : docsFor(f) || [];
       close();
       if (!list.length) return;
       at = 0;
@@ -939,8 +949,13 @@ const writing = (() => {
     return { isOpen, close, look, pressed: onKey };
   })();
 
-  function pick(f, [, kind, mark]) {
+  function pick(f, [name, kind, mark, doc]) {
     menu.close();
+    if (kind === "doc") {
+      const link = `[${name.replace(/[\[\]]/g, "")}](${/[\s()<>]/.test(doc.name) ? `<${doc.name}>` : doc.name})`;
+      const rest = f.text.slice(f.field.selectionStart).replace(/^\]\]/, "");
+      return become(f, { text: f.text.slice(0, doc.from) + link + rest }, doc.from + link.length);
+    }
     if (mark !== undefined) return become(f, { kind, mark, text: "" }, 0);
     if (kind === "code") return become(f, { kind, mark: "```\n", end: "\n```", text: "" }, 0);
     if (kind === "math") return become(f, { kind, mark: "$$\n", end: "\n$$", text: "" }, 0);

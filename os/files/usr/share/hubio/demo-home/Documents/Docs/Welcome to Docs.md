@@ -9,6 +9,7 @@ and edit them.
 - [x] Open Docs
 - [ ] Click anywhere here, and write
 - [ ] Type `#` and a space for a title, `-` for a list, or `/` to see all there is
+- [ ] Type `[[` and the start of a name to link another doc: [Groceries](Groceries.md)
 - [ ] Ask Hubio: "Write a doc about my projects"
 
 ## Shortcuts

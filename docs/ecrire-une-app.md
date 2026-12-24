@@ -164,11 +164,14 @@ de `app_create`. Tout est dans [pulse.md](pulse.md).
 | `hubio://system/hubs` | Les hubs qui rangent des ressources que l'app ouvre et peut lire, avec ces ressources (Docs y voit le hub de chaque doc) |
 | `hubio://system/untag?path=` | Dans un hub : le doc perd l'étiquette du hub (le fichier reste) |
 | `hubio://system/content-box?x=&width=` | Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de la vue) : la barre d'intention s'y centre |
+| `hubio://system/open?path=` | Apps du système seulement, juste après un clic : ouvre un fichier (`~/…`) là où il se lit (une autre app, ou Files) |
 
 Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la
 session de l'accueil (`hubio://shell/…`), l'interface (`hubio://ui/…`) et les
-fichiers des autres apps. Une app ne quitte jamais ses fichiers : Docs
-affiche les liens d'un doc sans les suivre.
+fichiers des autres apps. Une app ne quitte jamais ses fichiers. Un lien
+`https://` cliqué dans une app du système (un doc, par exemple) s'ouvre en
+visite, par-dessus. Dans une app faite par Hubio, un lien ne mène nulle part :
+son adresse pourrait emporter ce que l'app sait lire.
 
 Seul `GET` passe (Servo ne transmet pas le corps des requêtes) : les
 arguments voyagent dans l'URL, encodés.

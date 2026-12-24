@@ -4,8 +4,8 @@
 //
 // Pris en charge : titres (#), paragraphes, gras, italique, code en ligne,
 // blocs de code (```), citations (>), listes à puces et numérotées, cases à
-// cocher (- [ ] / - [x]), liens (affichés, jamais suivis : la fenêtre d'une
-// app ne quitte pas ses fichiers), lignes horizontales (---) et tableaux
+// cocher (- [ ] / - [x]), liens (une adresse Web s'ouvre en visite, par le
+// shell ; un doc ou un fichier porte `data-file`, que docs.js ouvre), lignes horizontales (---) et tableaux
 // simples (| a | b |), formules mathématiques en LaTeX ($…$ et \(…\) dans
 // une ligne, $$…$$ et \[…\] en bloc), rendues par KaTeX quand le thème le
 // fournit (hubio://theme/katex/), sinon laissées en source.
@@ -37,8 +37,31 @@ window.markdown = (() => {
   // l'intérieur ni chiffre juste après (« 5 $ et 10 $ » reste du texte).
   const INLINE_MATH = /\\\((.+?)\\\)|\$(?!\s)((?:\\\$|[^$])+?)(?<!\s)\$(?!\d)/g;
 
-  // Mise en forme d'une ligne. Le code et les formules sont mis de côté
-  // avant d'échapper le reste : ni l'un ni l'autre n'est mis en forme.
+  /** A link: a page of the Web, or a file (`data-file`), or its text alone. */
+  function link(to, html) {
+    if (/^https?:\/\/[^\s"<>]+$/i.test(to)) {
+      return `<a class="link" href="${escape(to.replace(/^http:/i, "https:"))}" title="${escape(to)}">${html}</a>`;
+    }
+    if (!/^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(to)) return `<a class="link" data-file="${escape(to)}">${html}</a>`;
+    return `<span class="link" title="${escape(to)}">${html}</span>`;
+  }
+
+  /** What follows an address in a sentence is not in it. */
+  function bare(url) {
+    let end = /[.,;:!?'"»…*_~]*$/.exec(url).index;
+    while (url[end - 1] === ")" && url.slice(0, end).split("(").length < url.slice(0, end).split(")").length) end--;
+    return [url.slice(0, end), url.slice(end)];
+  }
+
+  const styled = (html) => html
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/__([^_]+)__/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+    .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>")
+    .replace(/~~([^~]+)~~/g, "<del>$1</del>");
+
+  // Mise en forme d'une ligne. Le code, les formules et les liens sont mis de
+  // côté avant d'échapper le reste : une adresse n'est pas mise en forme.
   function inline(text) {
     const codes = [];
     const keep = (html) => {
@@ -48,16 +71,20 @@ window.markdown = (() => {
     let s = escape(
       text
         .replace(/`([^`]+)`/g, (_, c) => keep(`<code>${escape(c)}</code>`))
-        .replace(INLINE_MATH, (_, a, b) => keep(math(a ?? b, false))),
+        .replace(/\[([^\]]+)\]\((?:<([^<>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))\)/g, (_, label, a, b) =>
+          keep(link(a ?? b, styled(escape(label)))))
+        .replace(/\[\[([^\[\]\n]+)\]\]/g, (_, name) =>
+          keep(`<a class="link" data-title="${escape(name)}">${escape(name)}</a>`))
+        .replace(INLINE_MATH, (_, a, b) => keep(math(a ?? b, false)))
+        .replace(/<?\b(https?:\/\/[^\s<>\u0000]+)>?/g, (_, found) => {
+          const [url, after] = bare(found);
+          return keep(link(url, escape(url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")))) + after;
+        }),
     );
-    s = s
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/__([^_]+)__/g, "<strong>$1</strong>")
-      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-      .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>")
-      .replace(/~~([^~]+)~~/g, "<del>$1</del>")
-      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<span class="link" title="$2">$1</span>');
-    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[i]);
+    s = styled(s);
+    // A link can hold code: twice at most.
+    for (let turn = 0; turn < 2; turn++) s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[i] ?? "");
+    return s;
   }
 
   const cells = (line) =>
@@ -199,7 +226,7 @@ window.markdown = (() => {
   function title(source) {
     const lines = source.split("\n").map((l) => l.trim()).filter(Boolean);
     const h = lines.find((l) => /^#{1,6}\s/.test(l));
-    return (h || lines[0] || "").replace(/^#{1,6}\s+/, "").replace(/[*_`]/g, "").trim();
+    return (h || lines[0] || "").replace(/^#{1,6}\s+/, "").replace(/\[([^\]]+)\]\((?:<[^<>\n]+>|[^)\s]+)\)/g, "$1").replace(/[*_`]/g, "").trim();
   }
 
   /** Un court extrait lisible, sans la syntaxe Markdown. */
@@ -208,7 +235,10 @@ window.markdown = (() => {
       .replace(/^\s*(\$\$|\\\[)[\s\S]*?(\$\$|\\\])\s*$/gm, "") // formules en bloc
       .split("\n")
       .filter((l) => l.trim() && !/^#{1,6}\s/.test(l) && !/^\s*(```|[-*_]{3,}\s*$|\|)/.test(l))
-      .map((l) => l.replace(/^\s*([-*+>]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "").replace(/[*_`#$]/g, ""))
+      .map((l) => l
+        .replace(/^\s*([-*+>]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "")
+        .replace(/\[([^\]]+)\]\((?:<[^<>\n]+>|[^)\s]+)\)/g, "$1")
+        .replace(/[*_`#$]/g, ""))
       .join(" ")
       .slice(0, 120);
   }

@@ -155,6 +155,8 @@ html, body { margin: 0; height: 100%; }
 .markdown blockquote > :last-child { margin-bottom: 0; }
 .markdown hr { border: 0; border-top: 1px solid var(--hb-line); margin-top: 1.5rem; margin-bottom: 1.5rem; }
 .markdown .link { color: var(--hb-accent); text-decoration: underline; }
+.markdown a.link { cursor: pointer; }
+.markdown a.link:hover { text-decoration-thickness: 2px; }
 .markdown table { border-collapse: collapse; margin-top: 0; margin-bottom: 0.875rem; font-size: var(--hb-text-sm); }
 .markdown th, .markdown td { padding: 0.375rem 0.75rem; border: 1px solid var(--hb-line); text-align: left; }
 .markdown th { background: var(--hb-surface); font-weight: 500; color: var(--hb-text-2); }
@@ -295,6 +297,30 @@ input:placeholder-shown::selection { background: transparent; }
 .write-menu .menu-item:hover { background: transparent; }
 .write-menu .menu-item.is-on { background: var(--hb-surface-hover); }
 .write-end { width: 100%; min-height: 8rem; text-align: left; vertical-align: top; cursor: text; }
+/* The docs with a link to this one, under it. */
+.linked-from {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.875rem;
+  padding-top: 0.875rem; border-top: 1px solid var(--hb-line);
+  font-size: var(--hb-text-sm); color: var(--hb-text-3);
+}
+.linked-from button { padding: 0; border: 0; background: none; font: inherit; color: var(--hb-text-2); cursor: pointer; text-decoration: none; }
+.linked-from button:hover { color: var(--hb-text); }
+/* The titles of a long doc, in the right margin. */
+#doc { position: relative; }
+#outline {
+  position: absolute; top: 5rem; right: 0.75rem; width: 11.5rem; max-height: calc(100% - 8rem); overflow-y: auto;
+  border-left: 1px solid var(--hb-line);
+}
+#outline button {
+  display: block; width: 100%; padding: 0.25rem 0.5rem 0.25rem 0.75rem; border: 0; border-radius: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--hb-text-xs); line-height: 1.4; text-align: left; color: var(--hb-text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#outline button:hover { color: var(--hb-text); }
+#outline button.is-on { color: var(--hb-text); box-shadow: inset 1px 0 0 var(--hb-accent); }
+/* No room beside the column: 44rem, the outline, and the list. */
+@media (max-width: 87rem) { #outline { display: none; } }
+@media (min-width: 69rem) { .only #outline { display: block; } .only #outline.is-hidden { display: none !important; } }
 .block.unsaved { box-shadow: inset 2px 0 0 var(--hb-danger); }
 .block:focus { outline: none; }
 .block:focus-visible { background: var(--hb-surface); box-shadow: 0 0 0 1px var(--hb-line-strong); }

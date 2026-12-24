@@ -94,7 +94,7 @@ impl Tool for FsList {
                 continue;
             }
             let meta = entry.metadata()?;
-            entries.push(json!({"name": name, "kind": kind(meta.file_type()), "size": meta.len()}));
+            entries.push(json!({"name": name, "kind": kind(meta.file_type()), "size": meta.len(), "modified_ms": modified_ms(&meta)}));
         }
         entries.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         Ok(run(json!({"dir": dir.tilde(), "entries": entries})))
@@ -138,7 +138,7 @@ impl Tool for FsStat {
         let path = HomePath::parse(&a.path)?;
         Ok(run(match ctx.home().symlink_metadata(path.relative()) {
             Ok(meta) => {
-                json!({"path": path.tilde(), "exists": true, "kind": kind(meta.file_type()), "size": meta.len()})
+                json!({"path": path.tilde(), "exists": true, "kind": kind(meta.file_type()), "size": meta.len(), "modified_ms": modified_ms(&meta)})
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 json!({"path": path.tilde(), "exists": false})
@@ -765,16 +765,16 @@ pub fn changed_since(ctx: &ToolContext, entry: &UndoEntry, since_ms: u64) -> boo
     if meta.is_dir() {
         return false;
     }
-    let Ok(modified) = meta.modified() else {
-        return false;
-    };
-    let ms = modified
-        .into_std()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
     // Marge : l'heure de l'événement suit de peu l'écriture.
-    ms > since_ms + 2_000
+    modified_ms(&meta) > since_ms + 2_000
+}
+
+/// When it was last changed; 0 when the disk doesn't say.
+fn modified_ms(meta: &cap_std::fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.into_std().duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 #[cfg(test)]
@@ -869,9 +869,11 @@ mod tests {
     fn list_hides_dotfiles() {
         let (_d, ctx, r) = setup();
         let out = call(&r, &ctx, "fs_list", json!({"dir": "~/Downloads"})).unwrap();
+        let when = &out["entries"][0]["modified_ms"];
+        assert!(when.as_u64().unwrap() > 1_600_000_000_000, "{out}");
         assert_eq!(
             out["entries"],
-            json!([{"name": "a.pdf", "kind": "fichier", "size": 1}])
+            json!([{"name": "a.pdf", "kind": "fichier", "size": 1, "modified_ms": when}])
         );
     }
 
