@@ -1903,6 +1903,17 @@ impl Core {
                     picture.is_some(),
                 ))
             }
+            // The same for the widgets of an overview.
+            TicketOutcome::Ran(Ok(run)) if ticket.tool.name() == hubio_tools::board::SET_TOOL => {
+                let mut seen: hubio_tools::board::Seen =
+                    serde_json::from_str(&run.output).unwrap_or_default();
+                picture = seen.picture.take();
+                let ran = self.run_core_tool(ticket);
+                if ran.is_err() {
+                    picture = None;
+                }
+                TicketOutcome::Ran(ran.map(|r| crate::board::with_seen(r, &seen)))
+            }
             TicketOutcome::Ran(Ok(_)) if self.is_core_tool(ticket.tool.name()) => {
                 TicketOutcome::Ran(self.run_core_tool(ticket))
             }

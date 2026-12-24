@@ -166,20 +166,126 @@ board_tool!(
     parse,
     "Shows the hub this task works for: its name and what it is for, the time, the tiles that can be shown (numbered, the system's order), the tokens that stand for its live figures, its threads, its next dates, and the brief it has now."
 );
-board_tool!(
-    OverviewSet,
-    SET_TOOL,
-    "compose",
-    ToolEffect::Write,
-    SetArgs,
-    SetArgs::parse,
-    "Composes the hub's overview: its brief, the tiles in order, and widgets of your own if one says what no tile says. Replaces what you had composed before. The user can undo it or hide a tile."
-);
+/// `overview_set`. Before the core's turn, outside its lock, it waits for the
+/// interface to draw the widgets out of sight ([`Seen`]); the core then
+/// writes the answer, with what was seen.
+pub(crate) struct OverviewSet;
+
+impl Tool for OverviewSet {
+    fn name(&self) -> &'static str {
+        SET_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Composes the hub's overview: its brief, the tiles in order, and widgets of your own if one says what no tile says. Replaces what you had composed before. The answer says how your widgets look once drawn, with a picture if you can see. The user can undo it or hide a tile."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<SetArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("overview", &["compose"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        SetArgs::parse(args)?;
+        Ok(vec![cap("compose")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a = SetArgs::parse(args)?;
+        let mut seen = Seen::default();
+        for c in &a.cards {
+            let Some(drawn) = ctx
+                .booth()
+                .draw(&Value::String(sample(&c.card)), crate::widget::DRAW_WAIT)
+            else {
+                continue;
+            };
+            // As it will be shown: the draft page draws three sizes.
+            let size = match c.size.as_deref() {
+                Some("wide") => "M",
+                Some("large") => "L",
+                _ => "S",
+            };
+            let facts = drawn.facts.unwrap_or_default();
+            seen.facts.extend(
+                facts
+                    .iter()
+                    .filter_map(|f| f.strip_prefix(size))
+                    .map(|f| format!("“{}”{f}", c.name.trim())),
+            );
+            seen.drawn += 1;
+            if seen.picture.is_none() && drawn.picture.is_some() {
+                seen.picture = drawn.picture;
+                seen.pictured = Some((c.name.trim().to_owned(), size.to_owned()));
+            }
+        }
+        Ok(ToolRun {
+            output: serde_json::to_string(&seen).unwrap_or_default(),
+            labels: Labels::default(),
+            undo: None,
+        })
+    }
+}
+
+/// What drawing the widgets of a composition gave.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Seen {
+    /// How many were drawn.
+    pub drawn: usize,
+    /// What looks wrong, each with the widget's name.
+    pub facts: Vec<String>,
+    /// A PNG in base64, and which widget and size to look at in it.
+    pub picture: Option<String>,
+    pub pictured: Option<(String, String)>,
+}
+
+/// The card with something of an ordinary length in place of each token: only
+/// the core knows what they stand for.
+fn sample(card: &str) -> String {
+    let mut out = String::with_capacity(card.len());
+    let mut rest = card;
+    while let Some(at) = rest.find('{') {
+        let after = &rest[at + 1..];
+        let name = after.find('}').map(|end| &after[..end]).filter(|n| {
+            !n.is_empty()
+                && n.starts_with(|c: char| c.is_ascii_lowercase())
+                && n.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._".contains(c))
+        });
+        let Some(name) = name else {
+            out.push_str(&rest[..=at]);
+            rest = after;
+            continue;
+        };
+        out.push_str(&rest[..at]);
+        rest = &after[name.len() + 1..];
+        out.push_str(match name {
+            "answers.first" => "Lucas Bernard",
+            "steps.next" => "Book the removal van",
+            n if n.starts_with("money.") => "€1,240",
+            n if n.ends_with(".share") => "0.6",
+            _ => "12",
+        });
+    }
+    out + rest
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_sample_stands_for_each_token() {
+        let card = r#"{"value": "{steps.done} of {steps.total}", "view": {"type": "bar", "value": "{steps.share}", "children": []}, "caption": "{answers.first}"}"#;
+        let v: Value = serde_json::from_str(&sample(card)).unwrap();
+        assert_eq!(v["value"], "12 of 12");
+        assert_eq!(v["caption"], "Lucas Bernard");
+        assert_eq!(v["view"]["type"], "bar");
+        assert_eq!(sample("{\"a\": {}}"), "{\"a\": {}}");
+        assert_eq!(sample("{open"), "{open");
+    }
 
     #[test]
     fn rights_and_arguments() {

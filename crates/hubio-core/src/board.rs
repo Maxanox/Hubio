@@ -2202,7 +2202,7 @@ impl Core {
         }
         let description = format!(
             "Compose the overview of the hub the user has just opened ({}). Call overview_get, \
-             then overview_set once. Then say in one line what you did.",
+             then overview_set. Then say in one line what you did.",
             LocalTime::at(now).describe()
         );
         let id = self.next_task;
@@ -2496,6 +2496,13 @@ impl Core {
                 .map(|t| t.id.clone())
                 .collect()
         };
+        // What the tile with the date shows, with a box to tick.
+        let promised: Vec<String> = tiles
+            .iter()
+            .filter(|t| t.id == "next" && !left_out.contains(&t.id))
+            .flat_map(|t| promises_in(&t.data))
+            .filter_map(|p| p["title"].as_str().map(str::to_owned))
+            .collect();
         let mut next = Composition {
             brief: Some(Brief {
                 headline: a.headline.trim().to_owned(),
@@ -2503,7 +2510,9 @@ impl Core {
                     .points
                     .iter()
                     .map(|p| p.trim().to_owned())
-                    .filter(|p| !p.is_empty() && !repeats_a_tile(p))
+                    .filter(|p| {
+                        !p.is_empty() && !repeats_a_tile(p) && !repeats_a_promise(p, &promised)
+                    })
                     .collect(),
                 at_ms: now,
                 about: subjects(tiles, true),
@@ -2537,6 +2546,44 @@ impl Core {
             labels: Labels::default(),
             undo: None,
         })
+    }
+}
+
+/// The answer of `overview_set`, with how its widgets look once drawn.
+pub(crate) fn with_seen(run: ToolRun, seen: &hubio_tools::board::Seen) -> ToolRun {
+    if seen.drawn == 0 {
+        return run;
+    }
+    let mut out: Value = serde_json::from_str(&run.output).unwrap_or_default();
+    let mut next = String::new();
+    if !seen.facts.is_empty() {
+        out["seen"] = json!(seen.facts);
+        next.push_str("Fix what `seen` says, unless it is meant. ");
+    }
+    if let Some((name, size)) = &seen.pictured {
+        let which = match size.as_str() {
+            "S" => "the first, the narrowest",
+            "M" => "the second",
+            _ => "the third, the tallest",
+        };
+        next.push_str(&format!(
+            "If a picture follows, it shows “{name}” in three sizes, with made-up figures: look \
+             at {which}, the size it has on the page. Is its picture recognised at once, is \
+             anything cut, crowded or lost on its ground? "
+        ));
+    }
+    if next.is_empty() {
+        next.push_str("Your widgets were drawn and nothing is cut. You are done.");
+    } else {
+        next.push_str(
+            "Wrong: call overview_set once more, whole, with only that changed (or without the \
+             widget). Right: you are done.",
+        );
+    }
+    out["next"] = json!(next);
+    ToolRun {
+        output: out.to_string(),
+        ..run
     }
 }
 
@@ -2659,6 +2706,14 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
         );
     }
     out
+}
+
+/// A short line that only names something promised, already on its tile.
+fn repeats_a_promise(line: &str, promised: &[String]) -> bool {
+    line.split_whitespace().count() <= 8
+        && promised
+            .iter()
+            .any(|title| card_about(&json!({"text": line}), title))
 }
 
 /// A line under the headline that only gives a figure a tile shows in big.

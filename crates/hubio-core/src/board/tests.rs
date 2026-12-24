@@ -567,4 +567,51 @@ fn a_widget_that_says_nothing_new_or_leaves_its_place_empty() {
     ] {
         assert!(!repeats_a_tile(line), "{line}");
     }
+    let promised = ["Rappeler tante Odile".to_owned()];
+    assert!(repeats_a_promise(
+        "Call tante Odile by January 4th.",
+        &promised
+    ));
+    for line in [
+        "The caterer asks for a deposit",
+        "Tante Odile wants to know before Monday who brings the cake",
+    ] {
+        assert!(!repeats_a_promise(line, &promised), "{line}");
+    }
+}
+
+#[test]
+fn how_a_widget_looks_goes_back_to_its_maker() {
+    let run = || ToolRun {
+        output: json!({"ok": true}).to_string(),
+        labels: Labels::default(),
+        undo: None,
+    };
+    let said = |seen: hubio_tools::board::Seen| -> Value {
+        serde_json::from_str(&with_seen(run(), &seen).output).unwrap()
+    };
+    // Nobody drew it: nothing is claimed.
+    assert!(said(Default::default())["next"].is_null());
+    let fine = hubio_tools::board::Seen {
+        drawn: 1,
+        ..Default::default()
+    };
+    assert!(
+        said(fine.clone())["next"]
+            .as_str()
+            .unwrap()
+            .contains("nothing is cut")
+    );
+    let cut = hubio_tools::board::Seen {
+        facts: vec!["“Pace”: the text \"12\" is cut".into()],
+        pictured: Some(("Pace".into(), "M".into())),
+        ..fine
+    };
+    let v = said(cut);
+    assert!(v["seen"][0].as_str().unwrap().contains("cut"));
+    let next = v["next"].as_str().unwrap();
+    assert!(
+        next.contains("the second") && next.contains("once more"),
+        "{next}"
+    );
 }

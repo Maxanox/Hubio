@@ -16,7 +16,9 @@ own.
    know it), the `tokens`, and what you had composed before.
 2. Think about where this person is in this hub: what is the date it goes
    to, what is late, what blocks the rest, what has just changed. Then call
-   `overview_set` **once**.
+   `overview_set`. It is shown at once. Its answer says how your widgets
+   look once drawn: only when something there is wrong, call it a second
+   time with that fixed. Never a third.
 3. End with one line: what you did. If a tool refused, say so.
 
 ## The brief

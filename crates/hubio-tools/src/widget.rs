@@ -248,7 +248,7 @@ impl Tool for WidgetCheck {
 
 /// How long `widget_check` waits for its card to be drawn, once its turn
 /// comes.
-const DRAW_WAIT: Duration = Duration::from_secs(12);
+pub(crate) const DRAW_WAIT: Duration = Duration::from_secs(12);
 /// How long it waits for the picture once the page has measured the card.
 const PICTURE_WAIT: Duration = Duration::from_secs(4);
 /// How long it waits in all, its turn included.

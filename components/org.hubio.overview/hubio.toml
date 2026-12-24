@@ -28,4 +28,4 @@ plan = "never"
 [agent.limits]
 # A widget with a drawing is long.
 output-tokens = 8192
-turns = 6
+turns = 7
