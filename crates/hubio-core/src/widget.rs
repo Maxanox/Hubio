@@ -270,6 +270,16 @@ pub fn parse_view(
             "{path}.action: not on the whole widget, on a brick that shows its verb"
         ));
     }
+    // Drawings grow when their helpers are drawn: what is kept must pass
+    // again at the next start.
+    let bytes = serde_json::to_vec(&out)
+        .map(|b| b.len())
+        .unwrap_or(usize::MAX);
+    if bytes > MAX_BYTES {
+        w.faults.push(format!(
+            "{path}: {bytes} bytes once drawn, {MAX_BYTES} at most; fewer or simpler drawings"
+        ));
+    }
     let nodes = w.nodes;
     if nodes > MAX_NODES {
         faults.push(format!("{path}: {nodes} bricks, {MAX_NODES} at most"));
@@ -829,20 +839,17 @@ fn drawing(
     }
     let size = match obj.get("box") {
         Some(v) => match v.as_array().map(|a| a.iter().map(Value::as_f64).collect()) {
-            Some(Some::<Vec<f64>>(b))
-                if b.len() == 2 && b.iter().all(|x| (4.0..=2000.0).contains(x)) =>
-            {
-                [b[0], b[1]]
-            }
-            _ => {
-                w.faults.push(format!(
-                    "{path}.box: [width, height] of the drawing's own coordinates, 4 to 2000 each"
-                ));
-                return;
-            }
+            Some(Some::<Vec<f64>>(b)) if b.len() == 2 => [b[0], b[1]],
+            _ => [0.0, 0.0],
         },
         None => own.unwrap_or([100.0, 100.0]),
     };
+    if !size.iter().all(|x| (4.0..=2000.0).contains(x)) {
+        w.faults.push(format!(
+            "{path}.box: [width, height] of the drawing's own coordinates (or its viewBox), 4 to 2000 each"
+        ));
+        return;
+    }
     if !(0.1..=10.0).contains(&(size[0] / size[1])) {
         w.faults.push(format!(
             "{path}.box: at most ten times wider than high, or the other way"
@@ -1450,6 +1457,12 @@ mod tests {
             bad(json!({"type": "drawing", "box": [10, 900], "svg": "<circle r='9'/>"}))
                 .contains("ten times")
         );
+        for size in ["0 0 2400 1600", "0 0 1 1"] {
+            let svg = format!("<svg viewBox='{size}'><circle r='9'/></svg>");
+            assert!(bad(json!({"type": "drawing", "svg": svg})).contains("4 to 2000"));
+        }
+        let board = json!({"type": "drawing", "svg": "<pixels text='888888888888' off='track' fill='accent'/>"});
+        assert!(bad(json!({"type": "stack", "children": vec![board; 9]})).contains("once drawn"));
     }
 
     #[test]

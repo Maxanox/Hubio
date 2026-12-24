@@ -140,7 +140,7 @@
 	{@const cover = node.fit === 'cover'}
 	{@const size = num('size', 96)}
 	<svg
-		class={cover ? 'trace' : 'art'}
+		class={cover ? 'cover' : 'art'}
 		data-hit={shortcutKey}
 		width={cover ? undefined : (size * w) / h}
 		height={cover ? undefined : size}
@@ -301,6 +301,10 @@
 	.icon {
 		display: inline-flex;
 		flex: none;
+	}
+	.cover {
+		display: block;
+		overflow: hidden;
 	}
 	.trace {
 		display: block;

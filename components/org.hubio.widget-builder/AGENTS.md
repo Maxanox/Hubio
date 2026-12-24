@@ -73,7 +73,7 @@ detail.
 - **One picture that is the data.** `chart` for a history or shares, `dots`
   for days, `ring` for a share, `bar` with `steps` for a count to reach. For
   anything else, **draw the thing yourself** with `drawing` (below), 100 to
-  145 px high: *their* cat, *their* city, the glass at its level. `art` has a
+  148 px high: *their* cat, *their* city, the glass at its level. `art` has a
   few ready pictures (`cloud-sun`, `moon`…): only when one is exactly the
   thing and nothing about it is personal.
 - **Fill the frame.** Text on the left, picture on the right, both using the
@@ -128,7 +128,9 @@ detail.
 `{"type": "drawing", "size": 140, "box": [120, 140], "svg": "<rect …/>"}`.
 `svg` is SVG shapes in the coordinates of `box`, with **single quotes** inside.
 `size` is the height on screen. `"fit": "cover"` (no `size`) fills the space
-instead: a landscape behind the words, as the first child of a `z` stack.
+instead: a landscape behind the words, as the first child of a `z` stack. The
+system does not check words against a drawing: keep it plain where they stand,
+and close to the theme's ground.
 
 A good drawing is **flat and simple**: what a designer would cut out of paper.
 
@@ -149,7 +151,7 @@ Shapes: `path` `circle` `ellipse` `rect` `line` `polyline` `polygon` `g`, with
 `fill`, `stroke`, `stroke-width`, `opacity`, `transform`. `clipPath`
 (`clip-path='url(#jar)'`) keeps one shape inside another. Colors are `#rrggbb`
 or the theme's names (`text`, `muted`, `accent`, `accent-2`, `surface`,
-`track`). No `<text>`, `<use>`, `<image>` or `<style>`.
+`track`, `white`, `black`). Numbers only, no `%`. No `<text>`, `<use>`, `<image>` or `<style>`.
 
 Helpers, for what is hard to draw by hand (all take the paint of a shape):
 
@@ -168,6 +170,7 @@ Helpers, for what is hard to draw by hand (all take the paint of a shape):
   `<torn width height n='14'/>`: a page torn at the bottom.
 - `<pixels text='12 DAYS' x y cell='1.5' dots='yes' off='track'/>`: small
   letters of lit cells (a board, a scoreboard), 6 cells wide each and 7 high.
+  Keep it to about 10 letters with `dots` or `off`.
 
 ## Sending the card
 
@@ -241,7 +244,7 @@ there, drawn with its tower, its river and its red roofs.
 ```
 
 A pet's meals (M). Their cat waits behind its bowl; one bowl for each meal, the
-eaten one pale. The cat is nine points of `smooth`, two eyes and a nose.
+eaten one pale. The cat is ten points of `smooth`, two eyes and a nose.
 
 ```json
 {"title": "Nala's meals", "theme": "lilac", "font": "rounded",

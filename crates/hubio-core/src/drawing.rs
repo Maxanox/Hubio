@@ -14,12 +14,13 @@ use std::fmt::Write as _;
 
 use roxmltree::{Document, Node};
 
-/// A drawing as written, at most (bytes).
-pub const MAX_SOURCE: usize = 16 * 1024;
-/// A drawing once its helpers are drawn, at most (bytes).
-const MAX_DRAWN: usize = 32 * 1024;
-/// Shapes in a drawing, copies included, at most.
-const MAX_SHAPES: usize = 600;
+/// A drawing at most (bytes), as written and once its helpers are drawn: what
+/// was drawn is read again each time Hubio starts, under the same limit.
+pub const MAX_BYTES: usize = 24 * 1024;
+/// Shapes in a drawing once drawn, copies included, at most.
+const MAX_SHAPES: usize = 800;
+/// Nodes read, copies, comments and spaces included, at most.
+const MAX_VISITS: usize = 10_000;
 const MAX_DEPTH: usize = 12;
 /// A number in a drawing stays under this.
 const MAX_NUMBER: f64 = 10_000.0;
@@ -92,14 +93,32 @@ const PAINT: &[&str] = &[
 
 /// Reads a drawing: the inside of an `<svg>`, or the whole of it. `Err`:
 /// every fault found, each with where it is.
+///
+/// What comes out reads again as itself: a card is checked anew at each start.
 pub fn read(source: &str, paint: &mut Paint<'_>) -> Result<Drawing, Vec<String>> {
-    if source.len() > MAX_SOURCE {
+    let first = read_once(source, paint)?;
+    let again = read_once(&first.svg, paint)?;
+    Ok(Drawing {
+        svg: again.svg,
+        size: first.size,
+    })
+}
+
+fn read_once(source: &str, paint: &mut Paint<'_>) -> Result<Drawing, Vec<String>> {
+    let mut source = source.trim();
+    // The line many models start with.
+    if source.starts_with("<?xml")
+        && let Some((_, rest)) = source.split_once("?>")
+    {
+        source = rest.trim_start();
+    }
+    if source.len() > MAX_BYTES {
         return Err(vec![format!(
-            "{} bytes, {MAX_SOURCE} at most; fewer shapes, or a helper (repeat, smooth, wave)",
+            "{} bytes, {MAX_BYTES} at most; fewer shapes, or a helper (repeat, smooth, wave)",
             source.len()
         )]);
     }
-    let whole = format!("<drawing>{}</drawing>", source.trim());
+    let whole = format!("<drawing>{source}</drawing>");
     // No DTD: roxmltree refuses it by default, so no entity can grow.
     let doc = Document::parse(&whole).map_err(|e| {
         vec![format!(
@@ -110,8 +129,15 @@ pub fn read(source: &str, paint: &mut Paint<'_>) -> Result<Drawing, Vec<String>>
         out: String::new(),
         faults: Vec::new(),
         shapes: 0,
+        visits: 0,
         ids: doc
             .descendants()
+            .filter(|n| {
+                matches!(
+                    n.tag_name().name(),
+                    "clipPath" | "linearGradient" | "radialGradient"
+                )
+            })
             .filter_map(|n| n.attribute("id"))
             .map(str::to_owned)
             .collect(),
@@ -135,12 +161,12 @@ pub fn read(source: &str, paint: &mut Paint<'_>) -> Result<Drawing, Vec<String>>
         }
     }
     r.children(root, 1);
-    if r.shapes == 0 && r.faults.is_empty() {
+    if r.out.is_empty() && r.faults.is_empty() {
         r.faults.push("no shape in it".into());
     }
-    if r.out.len() > MAX_DRAWN {
+    if r.out.len() > MAX_BYTES {
         r.faults.push(format!(
-            "{} bytes once drawn, {MAX_DRAWN} at most; fewer copies or shapes",
+            "{} bytes once drawn, {MAX_BYTES} at most; fewer copies or shapes",
             r.out.len()
         ));
     }
@@ -155,6 +181,7 @@ struct Reader<'a, 'p> {
     out: String,
     faults: Vec<String>,
     shapes: usize,
+    visits: usize,
     ids: BTreeSet<String>,
     paint: &'a mut Paint<'p>,
 }
@@ -179,12 +206,8 @@ fn n(x: f64) -> String {
 
 fn number(s: &str) -> Option<f64> {
     let s = s.trim();
-    let (s, by) = match s.strip_suffix('%') {
-        Some(p) => (p, 0.01),
-        None => (s.strip_suffix("px").unwrap_or(s), 1.0),
-    };
-    let x: f64 = s.parse().ok()?;
-    (x.is_finite() && x.abs() <= MAX_NUMBER).then_some(x * by)
+    let x: f64 = s.strip_suffix("px").unwrap_or(s).parse().ok()?;
+    (x.is_finite() && x.abs() <= MAX_NUMBER).then_some(x)
 }
 
 /// Numbers separated by spaces or commas.
@@ -337,6 +360,13 @@ fn is_id(s: &str) -> bool {
 impl Reader<'_, '_> {
     fn children(&mut self, node: Node<'_, '_>, depth: usize) {
         for child in node.children() {
+            self.visits += 1;
+            if self.visits > MAX_VISITS || self.out.len() > MAX_BYTES {
+                self.faults.push(format!(
+                    "too much once drawn ({MAX_BYTES} bytes at most, copies included); fewer copies or shapes"
+                ));
+                return;
+            }
             if child.is_element() {
                 self.element(child, depth);
             } else if child.is_text() && !child.text().unwrap_or("").trim().is_empty() {
@@ -482,9 +512,20 @@ impl Reader<'_, '_> {
             },
             "r" | "rx" | "ry" | "width" | "height" | "stroke-width" => match number(v) {
                 Some(x) if x >= 0.0 => Ok(n(x)),
-                _ => Err("a number, 0 or more".into()),
+                _ => {
+                    Err("a number, 0 or more, in the coordinates of the box (no percentage)".into())
+                }
             },
-            _ => number(v).map(n).ok_or_else(|| "a number".into()),
+            // A share: 0 to 1, or a percentage.
+            "offset" | "opacity" | "fill-opacity" | "stroke-opacity" | "stop-opacity" => v
+                .strip_suffix('%')
+                .map_or_else(|| number(v), |p| number(p).map(|x| x / 100.0))
+                .filter(|x| (0.0..=1.0).contains(x))
+                .map(n)
+                .ok_or_else(|| "a number from 0 to 1".into()),
+            _ => number(v)
+                .map(n)
+                .ok_or_else(|| "a number, in the coordinates of the box (no percentage)".into()),
         }
     }
 
@@ -555,6 +596,10 @@ impl Reader<'_, '_> {
                 let to = self.arg(node, "to", 270.0, -720.0, 720.0);
                 let d = arc(cx, cy, r, from, to, yes("wedge"));
                 let open = !yes("wedge") && !paint.contains(" fill=");
+                if open && !paint.contains(" stroke=") {
+                    self.faults
+                        .push("<arc> stroke: missing, so it would not show".into());
+                }
                 let _ = write!(
                     self.out,
                     "<path d=\"{d}\"{}{paint}/>",
@@ -591,11 +636,19 @@ impl Reader<'_, '_> {
                 // Empty and full are flat: no wave spills out.
                 let amp = amp.min(h * level).min(h * (1.0 - level));
                 let top = y + h * (1.0 - level);
-                let half = w / count / 2.0;
+                let steps = count as usize * 2;
                 let mut d = format!("M{} {}", n(x), n(top));
-                let _ = write!(d, "q{} {} {} 0", n(half / 2.0), n(-2.0 * amp), n(half));
-                for _ in 1..(count as usize * 2) {
-                    let _ = write!(d, "t{} 0", n(half));
+                for i in 0..steps {
+                    let at = |k: f64| n(x + w * (i as f64 + k) / steps as f64);
+                    let up = if i % 2 == 0 { -2.0 } else { 2.0 };
+                    let _ = write!(
+                        d,
+                        "Q{} {} {} {}",
+                        at(0.5),
+                        n(top + up * amp),
+                        at(1.0),
+                        n(top)
+                    );
                 }
                 let _ = write!(d, "V{}H{}Z", n(y + h), n(x));
                 let _ = write!(self.out, "<path d=\"{d}\"{paint}/>");
@@ -607,11 +660,12 @@ impl Reader<'_, '_> {
                 );
                 let r = self.arg(node, "r", 40.0, 0.1, M);
                 let phase = self.arg(node, "phase", 0.5, 0.0, 1.0);
+                self.shapes += 2;
                 match self.color(node.attribute("shade").unwrap_or("track")) {
                     Ok(shade) => {
                         let _ = write!(
                             self.out,
-                            "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{shade}\"/>",
+                            "<g{paint}><circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{shade}\"/>",
                             n(cx),
                             n(cy),
                             n(r)
@@ -629,7 +683,7 @@ impl Reader<'_, '_> {
                 };
                 let _ = write!(
                     self.out,
-                    "<path d=\"M{cx} {top}A{r} {r} 0 0 {limb} {cx} {bottom}A{rx} {r} 0 0 {} {cx} {top}Z\"{paint}/>",
+                    "<path d=\"M{cx} {top}A{r} {r} 0 0 {limb} {cx} {bottom}A{rx} {r} 0 0 {} {cx} {top}Z\"/></g>",
                     u8::from(back),
                     cx = n(cx),
                     top = n(cy - r),
@@ -685,7 +739,7 @@ impl Reader<'_, '_> {
         let y = self.arg(node, "y", 0.0, -2_000.0, 2_000.0);
         let cell = self.arg(node, "cell", 4.0, 0.2, 200.0);
         let text = node.attribute("text").unwrap_or("").to_uppercase();
-        if text.is_empty() || text.chars().count() > 24 {
+        if text.trim().is_empty() || text.chars().count() > 24 {
             self.faults.push("<pixels> text: 1 to 24 characters".into());
             return;
         }
@@ -700,10 +754,11 @@ impl Reader<'_, '_> {
                 return;
             };
             for (row, bits) in rows.iter().enumerate() {
-                for column in 0..5 {
+                let on = |column: usize| column < 5 && bits & (16 >> column) != 0;
+                let mut column = 0;
+                while column < 5 {
                     let (px, py) = (x + (i * 6 + column) as f64 * cell, y + row as f64 * cell);
-                    let on = bits & (16 >> column) != 0;
-                    let d = if on { &mut lit } else { &mut unlit };
+                    let d = if on(column) { &mut lit } else { &mut unlit };
                     if dots {
                         let r = cell * 0.4;
                         let _ = write!(
@@ -714,14 +769,21 @@ impl Reader<'_, '_> {
                             r = n(r),
                             down = n(r * 2.0),
                         );
+                        column += 1;
                     } else {
-                        // A hair larger, so that no seam shows between cells.
-                        let side = n(cell * 1.02);
-                        let _ = write!(d, "M{} {}h{side}v{side}h-{side}Z", n(px), n(py));
+                        // Neighbours alike make one bar, a hair larger so that
+                        // no seam shows between rows.
+                        let run = (column..5).take_while(|c| on(*c) == on(column)).count();
+                        let wide = n(cell * (run as f64 + 0.02));
+                        let high = n(cell * 1.02);
+                        let _ = write!(d, "M{} {}h{wide}v{high}h-{wide}Z", n(px), n(py));
+                        column += run;
                     }
                 }
             }
         }
+        let _ = write!(self.out, "<g{paint}>");
+        self.shapes += 2;
         if let Some(off) = node.attribute("off") {
             match self.color(off) {
                 Ok(c) => {
@@ -731,8 +793,9 @@ impl Reader<'_, '_> {
             }
         }
         if !lit.is_empty() {
-            let _ = write!(self.out, "<path d=\"{lit}\"{paint}/>");
+            let _ = write!(self.out, "<path d=\"{lit}\"/>");
         }
+        self.out.push_str("</g>");
     }
 
     fn repeat(&mut self, node: Node<'_, '_>, paint: &str, depth: usize) {
@@ -746,8 +809,15 @@ impl Reader<'_, '_> {
         let cy = self.arg(node, "cy", 50.0, -M, M);
         let on = self.arg(node, "on", count as f64, 0.0, 100.0).round() as usize;
         let off = self.arg(node, "off", 0.25, 0.0, 1.0);
+        let far = count as f64 * dx.abs().max(dy.abs());
+        if far > MAX_NUMBER {
+            self.faults
+                .push("<repeat> dx, dy: the last copies are far outside the box".into());
+            return;
+        }
         let _ = write!(self.out, "<g{paint}>");
         for i in 0..count {
+            self.shapes += 1;
             let (across, down) = if columns > 0 {
                 ((i % columns) as f64 * dx, (i / columns) as f64 * dy)
             } else {
@@ -762,7 +832,7 @@ impl Reader<'_, '_> {
                     place,
                     "{}rotate({} {} {})",
                     if place.is_empty() { "" } else { " " },
-                    n(turn * i as f64),
+                    n((turn * i as f64) % 360.0),
                     n(cx),
                     n(cy)
                 );
@@ -793,21 +863,21 @@ fn polar(cx: f64, cy: f64, r: f64, degrees: f64) -> (f64, f64) {
 
 fn arc(cx: f64, cy: f64, r: f64, from: f64, to: f64, wedge: bool) -> String {
     // A whole turn has no end point of its own: a hair less is drawn.
-    let sweep = (to - from).clamp(-359.99, 359.99);
+    let sweep = (to - from).clamp(-359.9, 359.9);
     let (x1, y1) = polar(cx, cy, r, from);
     let (x2, y2) = polar(cx, cy, r, from + sweep);
     let turn = format!(
-        "A{r} {r} 0 {} {} {:.3} {:.3}",
+        "A{r} {r} 0 {} {} {} {}",
         u8::from(sweep.abs() > 180.0),
         u8::from(sweep > 0.0),
-        x2,
-        y2,
+        n(x2),
+        n(y2),
         r = n(r)
     );
     if wedge {
-        format!("M{} {}L{:.3} {:.3}{turn}Z", n(cx), n(cy), x1, y1)
+        format!("M{} {}L{} {}{turn}Z", n(cx), n(cy), n(x1), n(y1))
     } else {
-        format!("M{x1:.3} {y1:.3}{turn}")
+        format!("M{} {}{turn}", n(x1), n(y1))
     }
 }
 
@@ -1003,13 +1073,13 @@ mod tests {
             ),
             (
                 "<arc r='40' from='0' to='90' stroke='accent' strokeWidth='6'/>",
-                "<path d=\"M50.000 10.000A40 40 0 0 1 90.000 50.000\" fill=\"none\" stroke=\"accent\"",
+                "<path d=\"M50 10A40 40 0 0 1 90 50\" fill=\"none\" stroke=\"accent\"",
             ),
             ("<burst n='8' r='40' inner='30'/>", "<path d=\"M50 10L"),
-            ("<wave level='0.4' fill='accent'/>", "<path d=\"M0 60q"),
+            ("<wave level='0.4' fill='accent'/>", "<path d=\"M0 60Q"),
             (
                 "<moon phase='0.2' fill='#ffffff'/>",
-                "<circle cx=\"50\" cy=\"50\" r=\"40\" fill=\"track\"/><path",
+                "<g fill=\"#ffffff\"><circle cx=\"50\" cy=\"50\" r=\"40\" fill=\"track\"/><path",
             ),
             (
                 "<stamp width='60' height='80' fill='accent'/>",
@@ -1021,7 +1091,7 @@ mod tests {
             ),
             (
                 "<pixels text='21:30' fill='accent' off='track'/>",
-                "<path d=\"M",
+                "<g fill=\"accent\"><path d=\"M",
             ),
             (
                 "<repeat n='7' dx='12' on='3'><circle r='5'/></repeat>",
@@ -1033,8 +1103,7 @@ mod tests {
             assert!(!s.contains("NaN"), "{s}");
             // What was drawn reads again as itself: cards are checked anew
             // each time Hubio starts.
-            let again = ok(&s);
-            assert_eq!(ok(&again), again);
+            assert_eq!(ok(&s), s);
         }
         let s = ok("<repeat n='7' dx='12' on='3'><circle r='5'/></repeat>");
         assert_eq!(s.matches("opacity=\"0.25\"").count(), 4);
@@ -1042,9 +1111,47 @@ mod tests {
         assert!(faults("<pixels text='é'/>").contains("A to Z"));
     }
 
+    /// Whatever is accepted is accepted again, the same: otherwise a widget
+    /// is lost at the next start.
+    #[test]
+    fn what_is_drawn_reads_again() {
+        for s in [
+            "<pixels text='HELLO WORLD' dots='yes' off='track' fill='accent'/>",
+            "<pixels text='ABCDEFGHIJKLMNOPQRSTUVWX' off='track'/>",
+            "<pixels text=' '/>",
+            "<repeat n='60' dx='2'><moon/><moon/><moon/><moon/></repeat>",
+            "<repeat n='100' turn='137.5'><circle cy='9' r='3'/></repeat>",
+            "<repeat n='100' dx='120'><circle r='3'/></repeat>",
+            "<repeat n='100' dx='1'><circle r='1'/><circle r='2'/><circle r='3'/><circle r='4'/><circle r='5'/></repeat>",
+            "<title id='t'>x</title><rect width='5' height='5' fill='url(#t)'/>",
+            "<stamp width='2000' height='2000' pitch='2'/>",
+            "<torn n='60' width='0.5' height='2000'/>",
+            "<wave width='1' n='20' height='1'/>",
+            "<arc r='0.1' from='-720' to='720' stroke='accent'/>",
+        ] {
+            if let Ok(d) = read(s, &mut paint) {
+                assert_eq!(ok(&d.svg), d.svg, "{s}");
+            }
+        }
+        let sunflower = ok("<repeat n='100' turn='137.5'><circle cy='9' r='3'/></repeat>");
+        assert!(sunflower.contains("rotate(137.5 50 50)"));
+        assert!(!ok("<pixels text='21:30' dots='yes' off='track'/>").is_empty());
+        assert!(faults("<rect width='100%' height='100%'/>").contains("no percentage"));
+        assert!(faults("<arc r='3'/>").contains("stroke: missing"));
+        ok("<?xml version='1.0'?><svg viewBox='0 0 9 9'><circle r='3'/></svg>");
+    }
+
     #[test]
     fn a_drawing_stays_small() {
-        assert!(faults(&"<circle r='3'/>".repeat(1200)).contains("at most"));
+        assert!(faults(&"<circle r='3'/>".repeat(1200)).contains("more than"));
+        // Nothing to draw costs too.
+        let empty = "<?a?>".repeat(1500);
+        assert!(
+            faults(&format!(
+                "<repeat n='100'>{empty}<repeat n='100'>{empty}</repeat></repeat>"
+            ))
+            .contains("too much")
+        );
         assert!(
             faults("<repeat n='100'><repeat n='100'><circle r='3'/></repeat></repeat>")
                 .contains("copies included")

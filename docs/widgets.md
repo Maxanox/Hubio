@@ -146,7 +146,8 @@ qu'il a compris. Passent `g`, `defs`, `path`, `circle`, `ellipse`, `rect`,
 `stop`, leur géométrie et leur peinture (`fill`, `stroke`, `opacity`,
 `transform`…). Tout le reste est refusé avec sa faute : script, style, lien,
 image, texte, animation, référence hors du dessin. Une couleur est `#rrggbb`
-ou un jeton du thème. 16 Ko écrits, 600 formes copies comprises.
+ou un jeton du thème. 24 Ko et 800 formes au plus, copies
+comprises ; ce qui est gardé se relit à l'identique au démarrage suivant.
 
 Des aides dessinent ce qui se rate à la main, et deviennent de simples
 formes : `smooth` (une courbe par des points), `arc`, `burst`, `wave` (un
