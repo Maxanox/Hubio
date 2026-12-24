@@ -12,6 +12,7 @@
 	let {
 		text,
 		from,
+		writer,
 		to,
 		untrusted = false,
 		always,
@@ -20,6 +21,8 @@
 		text: string;
 		/** The name of the conversation it leaves from. */
 		from: string;
+		/** The connected agent that writes, when it isn't Hubio. */
+		writer?: string;
 		/** The identifier of the hub it goes to. */
 		to: string;
 		/** The reply that wrote it read untrusted content. */
@@ -35,7 +38,7 @@
 <div class="card" role="group" aria-label="Send this message to {target}?">
 	<p class="title">
 		<HubIcon id={to} name={target} size="sm" />
-		<span>Send this message to <b>{target}</b>?</span>
+		<span>{#if writer}Let {writer} send{:else}Send{/if} this message to <b>{target}</b>?</span>
 	</p>
 	<p class="text">{text}</p>
 	{#if untrusted}<p class="risk">Written after reading untrusted content.</p>{/if}
@@ -46,7 +49,7 @@
 		{#if always}
 			<button
 				class="hb-btn"
-				title="Hubio in {from} writes to {target} without asking. Remove it any time in Settings › Safety › Exceptions"
+				title="{writer ?? `Hubio in ${from}`} writes to {target} without asking. Remove it any time in Settings › Safety › Exceptions"
 				onclick={() => onanswer('always')}>Always from {from} to {target}</button
 			>
 		{/if}

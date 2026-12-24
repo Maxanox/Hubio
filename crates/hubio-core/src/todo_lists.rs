@@ -191,10 +191,7 @@ impl Core {
         let t = self.task(task)?;
         let converses = t.parent.is_none()
             && t.follows.is_none()
-            && t.agent
-                .as_ref()
-                .and_then(|a| self.components.get(a))
-                .is_some_and(|m| m.is_orchestrator());
+            && t.agent.as_ref().is_some_and(|a| self.is_orchestrator(a));
         Ok(if converses {
             let cleared = self
                 .hubs

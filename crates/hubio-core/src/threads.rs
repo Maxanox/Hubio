@@ -146,12 +146,7 @@ impl Core {
                 .tasks
                 .values()
                 .filter(|t| t.parent.is_none())
-                .filter(|t| {
-                    t.agent
-                        .as_ref()
-                        .and_then(|a| self.components.get(a))
-                        .is_some_and(|m| m.is_orchestrator())
-                })
+                .filter(|t| t.agent.as_ref().is_some_and(|a| self.is_orchestrator(a)))
                 .map(|t| t.id)
                 .collect(),
         };
@@ -420,14 +415,14 @@ impl Core {
     pub(crate) fn threads_of(
         &self,
         orchestrator: &ComponentId,
-        hub: Option<&crate::protocol::HubId>,
+        shown: impl Fn(&Task) -> bool,
         max: usize,
     ) -> (Vec<Value>, Labels) {
         let mut roots: Vec<&Task> = self
             .tasks
             .values()
             .filter(|t| t.follows.is_none() && !t.description.is_empty())
-            .filter(|t| t.hub.as_ref() == hub)
+            .filter(|t| shown(t))
             .filter(|t| {
                 t.parent
                     .and_then(|p| self.tasks.get(&p))
@@ -475,7 +470,7 @@ impl Core {
             .map(|m| m.name.clone())
             .unwrap_or_else(|| "an agent".into());
         let (threads, labels) =
-            self.threads_of(orchestrator, followup.hub.as_ref(), THREADS_IN_WAKE);
+            self.threads_of(orchestrator, |t| t.hub == followup.hub, THREADS_IN_WAKE);
         let labels = labels.union(self.birth_labels(root.id));
         let threads = threads
             .into_iter()

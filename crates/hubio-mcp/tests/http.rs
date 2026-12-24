@@ -54,6 +54,9 @@ fn machine() -> Machine {
         home: Default::default(),
         memory: Default::default(),
         profile: Default::default(),
+        threads: Default::default(),
+        timeline: Default::default(),
+        appearance: Default::default(),
         review: true,
     })["token"]
         .as_str()

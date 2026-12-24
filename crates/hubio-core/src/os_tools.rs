@@ -23,7 +23,7 @@
 //! - Les noms et les chemins de ce qui est fiable ne sont pas étiquetés
 //!   « privé », comme pour `hub_get` et `component_list` ; le contenu, si.
 
-use hubio_manifest::{Capability, ComponentId, Manifest};
+use hubio_manifest::{Capability, ComponentId};
 use hubio_protocol::protocol::{Labels, TaskId};
 use hubio_tools::os as tools;
 use hubio_tools::{HomePath, ToolError, ToolRun};
@@ -67,11 +67,14 @@ fn listed_labels<'a>(items: impl Iterator<Item = &'a Value>, outside: bool) -> L
 }
 
 /// Un orchestrateur : il confie des tâches (`task:…:delegate`).
-fn delegates(manifest: &Manifest) -> bool {
-    manifest
-        .capabilities
-        .iter()
-        .any(|c| c.kind() == "task" && matches!(c.action(), "delegate" | "*"))
+/// Not a connected agent: it reads untrusted things like a thread's agent.
+fn delegates(core: &Core, id: &ComponentId) -> bool {
+    !core.is_connected(id)
+        && core.components.get(id).is_some_and(|m| {
+            m.capabilities
+                .iter()
+                .any(|c| c.kind() == "task" && matches!(c.action(), "delegate" | "*"))
+        })
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -191,6 +194,9 @@ impl Core {
         args: &Value,
     ) -> Result<Vec<Capability>, ToolError> {
         let a = tools::OpenArgs::parse(args)?;
+        if self.sent_message(caller, &a.id).is_some() {
+            return Ok(vec![tools::open_capability(), tools::read_capability()]);
+        }
         let id = self.open_reference(&a.id);
         // Ce que l'agent d'un thread ne voit pas n'existe pas pour lui : la
         // même réponse que pour un identifiant inconnu.
@@ -232,7 +238,7 @@ impl Core {
     /// Vérifié au calcul des droits, et de nouveau à l'exécution (un accord
     /// a pu se faire attendre, et la chose changer entre-temps).
     fn os_open_guard(&self, caller: &ComponentId, id: &str, item: &Value) -> Result<(), ToolError> {
-        if !self.components.get(caller).is_some_and(delegates) {
+        if !delegates(self, caller) {
             return Ok(());
         }
         if self
@@ -368,7 +374,8 @@ impl Core {
         // A connected agent sees the whole map but sends it to its provider.
         let outside = self.is_connected(caller);
         let labelled = bound.is_some() || outside;
-        let kept = if outside {
+        // What Hubio's agents do for it keeps those hubs out of reach too.
+        let kept = if self.from_outside(task).is_some() {
             self.kept_hubs()
         } else {
             Vec::new()
@@ -442,6 +449,9 @@ impl Core {
             }
             tools::OPEN_TOOL => {
                 let a = tools::OpenArgs::parse(args)?;
+                if let Some(message) = self.sent_message(caller, &a.id) {
+                    return self.open_message(message);
+                }
                 let id = self.open_reference(&a.id);
                 let out = self.os_open(caller, task, &id, &mut labels)?;
                 if outside {
@@ -455,7 +465,9 @@ impl Core {
                 // l'agent d'un thread.
                 // Et seulement pour l'orchestrateur : ce que l'utilisateur
                 // fait n'est pas pour un agent qui se déclarerait le droit.
-                if bound.is_some() || !self.components.get(caller).is_some_and(delegates) {
+                // Or for the one the user connected and opened it to: it only
+                // has the tool then.
+                if bound.is_some() || !(delegates(self, caller) || outside) {
                     return Err(ToolError::Invalid(
                         "the timeline is not available in a thread".into(),
                     ));
@@ -503,7 +515,7 @@ impl Core {
                 };
                 // Ce que l'utilisateur a ouvert et fait est privé.
                 labels.private = true;
-                self.timeline_for_agent(&q).map_err(invalid)?
+                self.timeline_for_agent(&q, &kept).map_err(invalid)?
             }
             other => {
                 return Err(ToolError::Failed(format!("unknown os tool: {other}")));
@@ -607,6 +619,34 @@ impl Core {
 
     /// Le contenu d'une chose du catalogue, pour l'agent `caller`. Les
     /// droits ont été vérifiés (`os_open_required`, puis la politique).
+    /// A message a connected agent sent to a hub, and the answer once there
+    /// is one.
+    fn open_message(&self, id: TaskId) -> Result<ToolRun, ToolError> {
+        let t = self.task(id).map_err(invalid)?;
+        let message = t.message.clone().unwrap_or_default();
+        let state = self.message_state(t);
+        let mut labels = message.answer_labels;
+        labels.private = true;
+        let mut out = json!({"hub": t.conversation, "message": t.description, "state": state});
+        match message.answer.filter(|a| !a.trim().is_empty()) {
+            Some(answer) => out["answer"] = json!(answer),
+            None => {
+                out["note"] = json!(match state {
+                    "done" => "it ended there with no written answer",
+                    "stopped" => "the user stopped it: there is no answer",
+                    "failed" => "it failed there: there is no answer",
+                    "paused" => "paused, by the user or at a limit: only they can let it continue",
+                    _ => "not answered yet: call wait",
+                });
+            }
+        }
+        Ok(ToolRun {
+            output: out.to_string(),
+            labels,
+            undo: None,
+        })
+    }
+
     fn os_open(
         &mut self,
         caller: &ComponentId,
@@ -696,7 +736,7 @@ impl Core {
                     return Err(ToolError::Invalid("this is your own thread".into()));
                 }
                 let mut exchanges = Vec::new();
-                let orchestrator = self.components.get(caller).is_some_and(delegates);
+                let orchestrator = delegates(self, caller);
                 for t in self.thread_turns(root) {
                     *labels = labels.union(t.labels);
                     labels.untrusted |= self.is_connected_work(t);
@@ -720,7 +760,10 @@ impl Core {
                 }
                 let root = self.task(root).map_err(invalid)?;
                 let hub = root.hub.as_deref().map(|h| self.hub_for_agent(h));
-                json!({"thread": root.id, "agent": root.agent, "hub": hub, "exchanges": exchanges})
+                let status = self
+                    .current_turn(root.id)
+                    .map(|turn| self.thread_status(turn));
+                json!({"thread": root.id, "agent": root.agent, "hub": hub, "status": status, "exchanges": exchanges})
             }
             "item" => {
                 return Err(ToolError::Invalid(format!(
@@ -740,7 +783,7 @@ impl Core {
         let mut out = json!({"item": for_agent(&item), "content": content});
         // Hubio a lu du non fiable (Settings › Safety le permet) : il le
         // sait avant de vouloir lancer un thread.
-        if self.components.get(caller).is_some_and(delegates) && self.item_untrusted(&item) {
+        if delegates(self, caller) && self.item_untrusted(&item) {
             let blocked = self
                 .policy
                 .safety

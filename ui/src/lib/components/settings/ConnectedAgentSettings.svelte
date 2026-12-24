@@ -16,10 +16,22 @@
 	let name = $state('Claude');
 	let access: ConnectionAccess = $state('full');
 
-	let home: OwnAccess = $state('off');
-	let memory: OwnAccess = $state('off');
-	let profile: OwnAccess = $state('off');
-	let review = $state(true);
+	/** Hubio's own things, each opened apart. */
+	type OwnThing = 'home' | 'memory' | 'profile' | 'threads' | 'timeline' | 'appearance';
+	type OwnLevels = Record<OwnThing, OwnAccess> & { review: boolean };
+	type OwnChange = Partial<OwnLevels> & { access?: ConnectionAccess };
+
+	/** What a new agent starts with. */
+	const CLOSED: OwnLevels = {
+		home: 'off',
+		memory: 'off',
+		profile: 'off',
+		threads: 'off',
+		timeline: 'off',
+		appearance: 'off',
+		review: true
+	};
+	let levels = $state<OwnLevels>({ ...CLOSED });
 
 	/** The token just made, and the agent it is for. */
 	let secret = $state<{ connection: Connection; token: string } | null>(null);
@@ -34,8 +46,6 @@
 		['read', 'Read only', 'It searches, opens and reads. It changes nothing.']
 	];
 
-	/** Hubio's own things, each opened apart. */
-	type OwnThing = 'home' | 'memory' | 'profile';
 	const OWN: [OwnThing, string, string][] = [
 		['home', 'Home', 'See your Home and its brief. With Change, also write the brief and arrange the blocks.'],
 		[
@@ -47,8 +57,28 @@
 			'profile',
 			'Profile',
 			'See your name, email, address… except the fields you closed in Settings › Profile. With Change, also fill them.'
-		]
+		],
+		[
+			'threads',
+			'Threads',
+			"See Hubio's agents and the threads it gave them. With Change, also start threads and write to Hubio in your hubs. They use the model you set in Hubio."
+		],
+		['timeline', 'Timeline', 'See what you, Hubio and the other agents did, and when.'],
+		['appearance', 'Appearance', 'See how Hubio looks. With Change, also set the theme, colours and font.']
 	];
+	/** All that Hubio can do, in one click. Checking what it writes about you
+	 *  stays as it is: that is about trust, not about reach. */
+	const EVERYTHING: OwnChange = {
+		access: 'full',
+		home: 'write',
+		memory: 'write',
+		profile: 'write',
+		threads: 'write',
+		timeline: 'read',
+		appearance: 'write'
+	};
+	const opensAll = (a: ConnectionAccess, l: OwnLevels) =>
+		a === 'full' && OWN.every(([what]) => l[what] === EVERYTHING[what]);
 	const LEVELS: [OwnAccess, string][] = [
 		['off', 'Off'],
 		['read', 'See'],
@@ -95,14 +125,13 @@
 		secret = { connection: made.connection, token: made.token };
 		copied = '';
 		adding = false;
+		levels = { ...CLOSED };
 	}
 	const add = async () => reveal(await run(() => core.createConnection({
 					name: name.trim(),
 					access,
-					home: level(access, home),
-					memory: level(access, memory),
-					profile: level(access, profile),
-					review
+					...levels,
+					...Object.fromEntries(OWN.map(([what]) => [what, level(access, levels[what])]))
 				})));
 	const newToken = async (id: string) => reveal(await run(() => core.updateConnection(id, { new_token: true })));
 	async function remove(id: string) {
@@ -145,7 +174,16 @@
 	}
 </script>
 
-{#snippet own(a: ConnectionAccess, levels: Record<OwnThing, OwnAccess> & { review: boolean }, set: (change: Partial<Record<OwnThing, OwnAccess> & { review: boolean }>) => void)}
+{#snippet own(a: ConnectionAccess, levels: OwnLevels, set: (change: OwnChange) => void)}
+	{#if !opensAll(a, levels)}
+		<div class="own">
+			<span class="min-w-0 flex-1">
+				<span class="name">Everything Hubio can do</span>
+				<span class="hb-hint block">Opens all that follows. What it reads there goes to its own provider, so keep it for an agent you trust.</span>
+			</span>
+			<button type="button" class="hb-btn" disabled={busy} onclick={() => set(EVERYTHING)}>Open everything</button>
+		</div>
+	{/if}
 	{#each OWN as [what, label, help] (what)}
 		<div class="own">
 			<span class="min-w-0 flex-1">
@@ -153,7 +191,7 @@
 				<span class="hb-hint block">{help}</span>
 			</span>
 			<div class="choices" role="group" aria-label={label}>
-				{#each LEVELS as [to, text] (to)}
+				{#each LEVELS.filter(([to]) => what !== 'timeline' || to !== 'write') as [to, text] (to)}
 					{@const taken = level(a, levels[what]) === to}
 					<button
 						type="button"
@@ -327,11 +365,9 @@
 				{ACCESS.find(([id]) => id === access)?.[2]} Hidden folders, like the one with your SSH keys, and
 				the hubs you keep on this computer stay out of its reach.
 			</p>
-			{@render own(access, { home, memory, profile, review }, (change) => {
-				home = change.home ?? home;
-				memory = change.memory ?? memory;
-				profile = change.profile ?? profile;
-				review = change.review ?? review;
+			{@render own(access, levels, ({ access: to, ...change }) => {
+				access = to ?? access;
+				Object.assign(levels, change);
 			})}
 			<div class="choices">
 				<button class="hb-btn primary" type="submit" disabled={busy || !name.trim()}>Add</button>

@@ -529,12 +529,49 @@ impl Core {
         json!(handle_of(&reference))
     }
 
+    /// Does this moment tell something of the hub `kept`: it, what is in it,
+    /// or one of its threads?
+    fn moment_in(&mut self, m: &Value, kept: &crate::connections::KeptHub) -> bool {
+        let thread_hub = m["task"]
+            .as_u64()
+            .and_then(|t| self.tasks.get(&t))
+            .and_then(|t| t.hub.as_deref().or(t.conversation.as_deref()));
+        if [m["hub"].as_str(), thread_hub]
+            .into_iter()
+            .flatten()
+            .any(|h| kept.is(h))
+        {
+            return true;
+        }
+        let Some(target) = m["target"].as_str() else {
+            return false;
+        };
+        let references = if target.starts_with('~') {
+            vec![format!("doc:{target}"), format!("file:{target}")]
+        } else {
+            vec![target.to_owned()]
+        };
+        kept.touches(target)
+            || references
+                .iter()
+                .filter_map(|r| self.catalog_item(r).ok())
+                .any(|item| kept.holds(&item))
+    }
+
     /// Les moments, pour Hubio : des faits, jamais de texte libre. La chose
     /// touchée est rendue par son identifiant opaque (`<Item id="…"/>`).
-    pub(crate) fn timeline_for_agent(&mut self, q: &TimelineQuery) -> anyhow::Result<Value> {
+    /// Rien de ce qui touche aux hubs `kept` (gardés sur la machine).
+    pub(crate) fn timeline_for_agent(
+        &mut self,
+        q: &TimelineQuery,
+        kept: &[crate::connections::KeptHub],
+    ) -> anyhow::Result<Value> {
         let moments = self.moments(q)?;
         let mut out = Vec::with_capacity(moments.len());
         for m in moments {
+            if kept.iter().any(|k| self.moment_in(&m, k)) {
+                continue;
+            }
             let mut v = json!({
                 "at": iso(m["ts_ms"].as_u64().unwrap_or(0)),
                 "type": m["type"],

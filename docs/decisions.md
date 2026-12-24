@@ -933,6 +933,16 @@ avant le prototype ».
     donner les valeurs à Hubio pour qu'il remplisse lui-même (une page lui
     dicterait quoi écrire). Voir
     [web.md](web.md#remplir-un-formulaire-avec-le-profil).
+81. **Un agent connecté peut tout ce que Hubio peut, si on le lui ouvre.**
+    Maxence (24 décembre 2026) : un agent connecté est un agent externe comme
+    un autre, il doit pouvoir faire tout comme Hubio s'il est réglé pour. Les
+    threads, les messages entre hubs, l'historique et l'apparence ont donc
+    chacun leur réglage, éteint par défaut, et « Open everything » ouvre tout.
+    Il n'est pas réveillé quand un thread finit (il tourne ailleurs) : il
+    attend avec `wait`. Ce que Hubio fait pour lui n'a ni la mémoire, ni le
+    profil, ni le Home : sinon un réglage fermé se contournerait en demandant
+    à Hubio. Complète les décisions 69, 75 et 78. Voir
+    [connected-agents.md](connected-agents.md).
 
 ## Choix faits en posant le squelette
 

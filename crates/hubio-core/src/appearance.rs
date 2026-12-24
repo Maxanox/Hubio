@@ -39,6 +39,9 @@ pub struct Kept {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ByHubio {
     pub summary: String,
+    /// The connected agent that made it; none when Hubio did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// The task of the change: its later ones keep the same way back.
     pub task: TaskId,
     pub before: AppearanceChange,
@@ -66,6 +69,7 @@ impl Core {
             "look": k.look,
             "updated_ms": k.updated_ms,
             "by_hubio": k.by_hubio.as_ref().map(|b| &b.summary),
+            "by_agent": k.by_hubio.as_ref().and_then(|b| b.agent.as_ref()),
         })
     }
 
@@ -115,7 +119,7 @@ impl Core {
         Ok(self.appearance_view())
     }
 
-    pub(crate) fn appearance_get_tool(&self) -> ToolRun {
+    pub(crate) fn appearance_get_tool(&self, caller: &ComponentId) -> ToolRun {
         let a = &self.appearance.look;
         ToolRun {
             output: json!({
@@ -133,7 +137,11 @@ impl Core {
                 "note": "accent and ground also take any #rrggbb.",
             })
             .to_string(),
-            labels: Default::default(),
+            // The notes are the user's own words: private once they leave.
+            labels: crate::protocol::Labels {
+                private: self.is_connected(caller) && !a.notes.trim().is_empty(),
+                untrusted: false,
+            },
             undo: None,
         }
     }
@@ -168,10 +176,15 @@ impl Core {
             Some(b) if b.task == task => b.before.clone(),
             _ => before.look(),
         };
+        let agent = self
+            .is_connected(caller)
+            .then(|| self.components.get(caller).map(|m| m.name.clone()))
+            .flatten();
         self.keep_appearance(
             look,
             Some(ByHubio {
                 summary,
+                agent,
                 task,
                 before: first,
             }),

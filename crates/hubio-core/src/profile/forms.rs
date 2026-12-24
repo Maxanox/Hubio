@@ -243,9 +243,9 @@ impl Core {
     ) -> Result<ToolRun, ToolError> {
         let a: OfferArgs =
             serde_json::from_value(args.clone()).map_err(|e| ToolError::Invalid(e.to_string()))?;
-        if caller.as_str() != crate::components::NATIVE_AGENT {
+        if caller.as_str() != crate::components::NATIVE_AGENT && !self.is_connected(caller) {
             return Err(ToolError::Invalid(
-                "only Hubio offers to fill a form".into(),
+                "only Hubio, or an agent the user connected, offers to fill a form".into(),
             ));
         }
         let id = a.page.trim();
