@@ -1135,7 +1135,18 @@ impl Core {
                 .map(|m| m.name.clone())
                 .unwrap_or_else(|| pending.component.to_string());
             let mut parts = vec![d(&who, 30), t(" · ")];
-            let (mut what, whole) = proposal(pending);
+            let (mut what, mut whole) = proposal(pending);
+            if let (Some(tool), Some(args)) = (&pending.tool, &pending.arguments)
+                && let Some((words, all)) = self.agenda_question(tool, args)
+            {
+                // A title that is cut doesn't say it all.
+                whole = all && words.iter().all(|(w, data)| !data || w.chars().count() <= 40);
+                what = words
+                    .iter()
+                    .map(|(w, data)| if *data { d(w, 40) } else { t(w) })
+                    .chain([t("?")])
+                    .collect();
+            }
             // The user knows a hub by its name.
             if let Some(args) = pending.arguments.as_ref()
                 && let Some(hub) = args["hub"].as_str()

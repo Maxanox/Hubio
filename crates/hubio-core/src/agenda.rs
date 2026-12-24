@@ -193,6 +193,13 @@ fn write_when(ms: u64, all_day: bool) -> String {
         .to_string()
 }
 
+/// "Thu 24 Dec, 17:00", for a card.
+fn short_when(ms: u64, all_day: bool) -> String {
+    local(ms)
+        .format(if all_day { "%a %-d %b" } else { "%a %-d %b, %H:%M" })
+        .to_string()
+}
+
 /// "17:00", for Pulse.
 pub(crate) fn hour(ms: Option<u64>) -> String {
     ms.map(|ms| local(ms).format("%H:%M").to_string())
@@ -1105,6 +1112,69 @@ impl Core {
             output: output.to_string(),
             labels,
             undo: Some(undo),
+        })
+    }
+
+    /// What an approval on the agenda is about, in plain words: the text, and
+    /// whether it is data (a title). `true` with it when these words say the
+    /// whole effect. `None`: a routine, whose card shows its request.
+    pub(crate) fn agenda_question(
+        &self,
+        tool: &str,
+        args: &Value,
+    ) -> Option<(Vec<(String, bool)>, bool)> {
+        let said = |text: &str| (text.to_owned(), false);
+        let title = |text: &str| (text.trim().to_owned(), true);
+        if tool == hubio_tools::agenda::ADD_TOOL {
+            let a = AddArgs::parse(args).ok()?;
+            if a.kind == Kind::Routine {
+                return None;
+            }
+            let mut parts = vec![said("Add "), title(&a.title)];
+            match a.when.as_deref().and_then(|w| read_when(w).ok()) {
+                Some((at, day)) => {
+                    let end = a.end.as_deref().and_then(|w| read_when(w).ok());
+                    let end = end.map_or_else(String::new, |(end, _)| {
+                        format!(" to {}", hour(Some(end)))
+                    });
+                    parts.push(said(&format!(" on {}{end}", short_when(at, day))));
+                }
+                None => parts.push(said(" to your agenda")),
+            }
+            let whole = a.note.is_none()
+                && a.hub.is_none()
+                && a.repeat.is_none()
+                && a.timer_minutes.is_none();
+            return Some((parts, whole));
+        }
+        if tool != hubio_tools::agenda::CHANGE_TOOL {
+            return None;
+        }
+        let a = ChangeArgs::parse(args).ok()?;
+        let item = self.agenda.item(&a.id)?;
+        if item.kind == Kind::Routine {
+            return None;
+        }
+        let only_when = a.title.is_none()
+            && a.end.is_none()
+            && a.repeat.is_none()
+            && a.note.is_none()
+            && a.hub.is_none()
+            && a.prompt.is_none();
+        let name = title(&item.title);
+        let to = a.when.as_deref().and_then(|w| read_when(w).ok());
+        Some(match (a.mark, to) {
+            (Some(Mark::Delete), _) => {
+                (vec![said("Take "), name, said(" off your agenda")], true)
+            }
+            (Some(Mark::Done), None) if only_when => {
+                (vec![said("Mark "), name, said(" as done")], true)
+            }
+            (None, Some((at, day))) => {
+                let to = format!(" to {}", short_when(at, day));
+                (vec![said("Move "), name, said(&to)], only_when)
+            }
+            _ => (vec![said("Change "), name, said(" in your agenda")], false),
         })
     }
 

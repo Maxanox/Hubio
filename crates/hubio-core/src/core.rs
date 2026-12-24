@@ -2176,6 +2176,22 @@ impl Core {
                             if self.routine_card(p) {
                                 v["routine_card"] = json!(true);
                             }
+                            // An item of the agenda by its name, not its id.
+                            if let (Some(tool), Some(args)) = (&p.tool, &p.arguments)
+                                && let Some((parts, _)) = self.agenda_question(tool, args)
+                            {
+                                let says: String = parts
+                                    .iter()
+                                    .map(|(text, data)| {
+                                        if *data {
+                                            format!("“{text}”")
+                                        } else {
+                                            text.clone()
+                                        }
+                                    })
+                                    .collect();
+                                v["says"] = json!(says);
+                            }
                             Some(v)
                         }
                         _ => None,

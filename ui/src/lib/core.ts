@@ -173,6 +173,8 @@ export interface PendingRequest {
   arguments?: Record<string, unknown>;
   /** Toutes les capabilities qu'exige l'outil. */
   capabilities?: string[];
+  /** What it would do, in the core's words (an item of the agenda by its title). */
+  says?: string;
   /** Carte posée par une étiquette : ni « Always » ni « in this hub ». */
   label_card?: boolean;
   /** A routine asks for the cloud model: "Always" is for that routine. */

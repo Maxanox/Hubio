@@ -108,7 +108,7 @@
 		if (!el) return;
 		const c = pulse.center;
 		const panel = c.view === 'open' || c.view === 'site';
-		const w = c.view === 'rest' ? place : panel ? PANEL : Math.min(560, Math.ceil(el.offsetWidth) + 2);
+		const w = c.view === 'rest' ? place : panel ? PANEL : Math.ceil(el.offsetWidth) + 2;
 		const h = panel ? Math.ceil(el.offsetHeight) + 2 : TOP;
 		shrinks = w < width || h < height;
 		width = w;
@@ -613,7 +613,7 @@
 	{:else if c.view === 'entry'}
 		{@const e = c.entry}
 		<PulseIcon icon={e.icon} tone={e.tone} app={e.source.kind === 'app' ? String(e.source.id) : undefined} />
-		<span class="text">{@render pieces(e.parts)}</span>
+		<span class={['text', e.class === 'question' && 'asked']}>{@render pieces(e.parts)}</span>
 		{@render value(e)}
 		{#each e.actions ?? [] as a, i (i)}{@render button(a, e.class === 'question' && i === 0 && a.do === 'resolve', false, e)}{/each}
 		{#if transient && c.transient && pulse.transient && pulse.transient.entry.key === e.key}<i class="time" use:countdown={{ end: pulse.transient.end, total: pulse.transient.total }}></i>{/if}
@@ -971,6 +971,13 @@
 		gap: 9px;
 		padding: 0 6px 0 10px;
 		white-space: nowrap;
+		max-width: clamp(26rem, 46vw, 40rem);
+		box-sizing: border-box;
+	}
+	/* The buttons keep their room: the words give way. */
+	.layer > .b,
+	.layer > .mb {
+		flex: none;
 	}
 	.layer > :global(*) {
 		transition:
@@ -988,6 +995,7 @@
 		transition-delay: 0s !important;
 	}
 	.layer.list {
+		max-width: none;
 		width: 460px;
 		height: auto;
 		flex-direction: column;
@@ -1005,9 +1013,26 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	/* A question is read from its start, and cut at its end only when the
+	   screen has no more room: what it is about is never squeezed out. */
+	.text.asked {
+		display: block;
+		flex: 0 1 auto;
+		max-width: none;
+	}
 	.list .text {
 		max-width: none;
 		flex: 1;
+	}
+	/* Opened, it says it all, on two lines if it must. */
+	.list .it.hl .text {
+		display: block;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.asked .phrase,
+	.it.hl .phrase {
+		white-space: inherit;
 	}
 	/* Ce qui vient d'une source (titre d'un thread, d'une app, un nom de
 	   fichier) : une donnée, pas une phrase de Hubio. */

@@ -294,6 +294,7 @@ const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
  * card is also read far from that hub (Home, Pulse, a thread elsewhere).
  */
 export function proposal(p: PendingRequest, hubName: (id: string) => string = (id) => id): string {
+	if (p.says) return p.says;
 	const a = p.arguments ?? {};
 	const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : '');
 	const hub = s('hub') ? `the hub ${hubName(s('hub'))}` : 'a hub';
