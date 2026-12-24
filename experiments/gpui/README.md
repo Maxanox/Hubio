@@ -5,6 +5,10 @@ Question de Maxence (24 décembre 2026) : y a-t-il des cas où
 apporte un gain à Hubio sans perte d'ergonomie ? Cette branche n'est pas faite
 pour `main`. Servo et SvelteKit restent la base de l'interface.
 
+**Décision (Maxence, 24 décembre 2026) : pas de GPUI dans Hubio pour l'instant.**
+L'expérience est gardée comme référence. Les « oui » ci-dessous disent par où
+commencer si la question revient.
+
 ## Verdict, pièce par pièce
 
 | Pièce | Verdict | Pourquoi |
