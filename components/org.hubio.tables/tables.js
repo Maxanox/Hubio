@@ -552,6 +552,7 @@ async function sendAll() {
   sending = false;
   state.busy = false;
   await load();
+  if (!state.busy && state.data) widen();
 }
 
 async function send(batch) {
@@ -570,7 +571,11 @@ async function send(batch) {
           again = false;
           continue;
         }
-        e = new Error("Someone changed these cells meanwhile. Have a look, then write again.");
+        const one = edits.length === 1 && edits[0].kind === "writeCells" ? edits[0] : null;
+        const text = one?.rows.length === 1 && one.rows[0].length === 1 ? one.rows[0][0] : null;
+        e = new Error(text
+          ? `${one.topLeft} was changed meanwhile: “${text}” is not written.`
+          : "These cells were changed meanwhile: nothing was written over them.");
       } else if (batch.length > 1) {
         // One of them is refused: the others go through.
         for (const w of batch) await send([w]);
@@ -778,6 +783,7 @@ function change(edits, to = state.undo) {
   if (to.length > 100) to.shift();
   if (to === state.undo && !turning) state.redo = [];
   applyHere(edits);
+  for (const [a] of cells) writtenColumns.add(readCell(a).c);
   return save(edits, entry);
 }
 
@@ -987,6 +993,44 @@ function signature(a) {
   return JSON.stringify([cell?.v, cell?.t, styleOf(cell), x?.at, x?.before]);
 }
 
+const letterWidths = new Map();
+/** How wide a cell's text is, in px: the sum of its letters, each measured
+ *  once as the grid draws it (tabular digits, which a canvas doesn't know). */
+function textWidth(cell) {
+  const text = cell.v || "";
+  const missing = [...new Set(text)].filter((x) => !letterWidths.has(x));
+  if (missing.length) {
+    const probe = el("div", "probe");
+    const spans = missing.map((x) => probe.appendChild(el("span", "", x.repeat(20))));
+    document.body.appendChild(probe);
+    missing.forEach((x, i) => letterWidths.set(x, spans[i].getBoundingClientRect().width / 20));
+    probe.remove();
+  }
+  let width = 0;
+  for (const x of text) width += letterWidths.get(x);
+  return styleOf(cell).b ? width * 1.05 : width;
+}
+
+/** The columns just written that nobody sized: wide enough for their numbers. */
+const writtenColumns = new Set();
+const widened = new Set();
+function widen() {
+  const columns = [...writtenColumns];
+  writtenColumns.clear();
+  if (isCsv() || !drawn) return;
+  for (const c of columns) {
+    const auto = `${state.current}|${state.sheet}|${c}`;
+    if (state.data.widths?.[letter(c)] && !widened.has(auto)) continue;
+    let width = 0;
+    for (const cell of state.cells.values()) {
+      if (cell.t === "n" && readCell(cell.a).c === c) width = Math.max(width, textWidth(cell));
+    }
+    if (width <= widthOf(c) - 13 || width > 400) continue;
+    widened.add(auto);
+    setWidth(c, Math.ceil(width + 18));
+  }
+}
+
 /** A long text goes on over the empty cells after it. */
 function spill(r) {
   const cols = cases[r].length - 1;
@@ -1153,7 +1197,9 @@ function paintCell(td, r, c) {
   if (cell || state.changed.has(a)) painted.set(a, signature(a));
   else painted.delete(a);
   const v = td.firstChild;
-  v.textContent = cell?.v ?? "";
+  // Half a number would be read as another one.
+  const cut = cell?.t === "n" && textWidth(cell) > widthOf(c) - 13;
+  v.textContent = cut ? "####" : cell?.v ?? "";
   let className = "cell";
   if (cell?.t === "n") className += " number";
   else if (cell?.t === "b") className += " boolean";
@@ -1172,7 +1218,7 @@ function paintCell(td, r, c) {
   td.style.backgroundColor = background; // sans effacer le coin « agent » (background-image)
   v.style.color = readable(s.color, background);
   const x = changeAt(r, c);
-  td.title = x ? `Agent · ${timeAgo(x.at)} · was ${x.before == null || x.before === "" ? "empty" : `“${x.before}”`}` : "";
+  td.title = cut ? cell.v : x ? `Agent · ${timeAgo(x.at)} · was ${x.before == null || x.before === "" ? "empty" : `“${x.before}”`}` : "";
 }
 
 /** Les lignes et colonnes figées restent en haut et à gauche au défilement. */
@@ -2122,20 +2168,15 @@ function setWidth(c, width) {
   showWidth(c, width);
   state.data.widths = { ...state.data.widths, [letter(c)]: width };
   drawn = gridLook();
-  for (let r = 1; r < cases.length; r++) spill(r);
+  painted.clear();
+  paintChanged();
   structure({ kind: "setColumnWidths", sheet: state.sheet, columns: `${letter(c)}:${letter(c)}`, widthInPixels: width });
 }
 
 /** As wide as the longest text of the column. */
 function fitColumn(c) {
-  const pen = document.createElement("canvas").getContext("2d");
-  const font = getComputedStyle(cases[1][c].firstChild);
   let width = 0;
-  for (const cell of state.cells.values()) {
-    if (!cell.v || readCell(cell.a).c !== c) continue;
-    pen.font = `${styleOf(cell).b ? 600 : font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-    width = Math.max(width, pen.measureText(cell.v).width);
-  }
+  for (const cell of state.cells.values()) if (cell.v && readCell(cell.a).c === c) width = Math.max(width, textWidth(cell));
   if (width) setWidth(c, Math.round(Math.max(40, Math.min(600, width + 18))));
 }
 

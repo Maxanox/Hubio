@@ -275,6 +275,9 @@ input:placeholder-shown::selection { background: transparent; }
   font-size: var(--hb-text-sm); color: var(--hb-text-2);
 }
 
+/* What measures the letters of the grid (tables.js: textWidth). */
+.probe { position: fixed; left: 0; top: -100px; white-space: pre; font-size: var(--hb-text-sm); font-variant-numeric: tabular-nums; }
+
 /* ---- Les onglets des feuilles ---- */
 .tabs {
   display: flex; align-items: center; gap: 0.125rem; flex: none; height: 2.25rem;
