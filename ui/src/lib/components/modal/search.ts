@@ -13,6 +13,7 @@ import { draftOf, repeatText, whenText } from '#lib/agenda.js';
 import type { AgendaDraft } from '#lib/core.js';
 import { findCommands, isNamed, type Command, type CommandState } from './commands.js';
 import { stripTags } from '#lib/objects.js';
+import { threadTitle } from '#lib/thread-list.js';
 
 export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda';
 
@@ -406,12 +407,12 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	add(
 		'Threads',
 		d.threads
-			.filter((t) => t.follows === undefined && matches(t.description))
+			.filter((t) => t.follows === undefined && (matches(threadTitle(t)) || matches(t.description)))
 			.sort((a, b) => Number(b.hub === hubHere && !!hubHere) - Number(a.hub === hubHere && !!hubHere) || b.id - a.id)
 			.map((t) => ({
 				key: 'thread:' + t.id,
 				kind: 'thread' as const,
-				title: t.description,
+				title: threadTitle(t),
 				sub: [d.agent(t.agent), threadState(t), hubLabel(t.hub)].filter(Boolean).join(' · '),
 				what: 'Thread',
 				id: t.agent

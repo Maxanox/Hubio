@@ -440,7 +440,7 @@
 		min-height: 12rem;
 		padding: 0.875rem 1rem 1rem;
 		border-radius: var(--hb-radius-lg);
-		background: var(--hb-surface);
+		background: var(--hb-panel);
 		border: 1px solid var(--hb-line);
 		overflow: hidden;
 	}

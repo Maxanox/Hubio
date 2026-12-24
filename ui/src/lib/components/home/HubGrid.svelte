@@ -191,7 +191,7 @@
 		gap: 1rem;
 		padding: 1rem;
 		border-radius: var(--hb-radius-lg);
-		background: var(--hb-surface);
+		background: var(--hb-panel);
 		border: 1px solid var(--hb-line);
 		color: var(--hb-text);
 		text-decoration: none;
@@ -206,7 +206,6 @@
 	}
 	.card:hover,
 	.card:focus-visible {
-		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
 		outline: none;
 	}
