@@ -112,10 +112,13 @@ dans Docs, Files et Agenda.
 
 ![Map, tout ce que Hubio connaît](map.webp)
 
-Tout `main` est dans cette branche jusqu'à la PR 224 : Map, listes de tâches,
-style des widgets, icônes Phosphor, agents connectés, profil et formulaires Web.
+Tout `main` est dans cette branche jusqu'à la PR 225 : Map, listes de tâches,
+style des widgets, icônes Phosphor, agents connectés, profil et formulaires Web,
+avec la proposition sous le champ, juste aussi quand la page est agrandie.
 Je me suis connecté à l'OS par ses propres agents connectés pour tenir un vrai
 hub de bout en bout.
+
+![Un champ d'un site, et ce que ton profil y propose](field-popup.webp)
 
 ### Hubio s'ouvre par-dessus ce qu'on fait
 

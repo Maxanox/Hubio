@@ -430,6 +430,24 @@ pub struct Viewport {
     pub height: f64,
 }
 
+/// What the home page shows over a field of a Web page (docs/web.md): its
+/// place, in CSS pixels of the home page, and the keys it takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FieldPopup {
+    /// The view of the page it belongs to: not drawn over another.
+    pub view: u64,
+    pub place: Viewport,
+    /// Up and Down move in it, not in the page.
+    pub arrows: bool,
+    /// One of its lines is chosen: Enter takes it.
+    pub enter: bool,
+}
+
+impl FieldPopup {
+    /// The radius of its corners, as the home page draws them.
+    pub const RADIUS: f64 = 12.0;
+}
+
 #[derive(Default)]
 struct ViewsState {
     next_id: u64,
@@ -459,6 +477,7 @@ struct ViewsState {
     /// Where the home page is drawn over a Web page while it searches words
     /// in it. It has the clicks there only; the page keeps the others.
     find_bar: Option<Viewport>,
+    field_popup: Option<FieldPopup>,
     /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
     app_click: Option<(u64, std::time::Instant)>,
     /// What Web pages showed when last read (`page_read`), by view, until
@@ -1443,6 +1462,15 @@ impl Views {
         self.change(|s| s.overlay = overlay);
     }
 
+    /// The popup over a field of a Web page, or none.
+    pub fn set_field_popup(&self, popup: Option<FieldPopup>) {
+        self.change(|s| s.field_popup = popup);
+    }
+
+    pub fn field_popup(&self) -> Option<FieldPopup> {
+        self.read(|s| s.field_popup)
+    }
+
     pub fn overlay(&self) -> Option<Viewport> {
         self.read(|s| s.overlay)
     }
@@ -2342,6 +2370,21 @@ mod tests {
         views.forgotten(a);
         assert!(views.closed_seen(a).is_empty());
 
+        let popup = FieldPopup {
+            view: 1,
+            place: Viewport {
+                x: 1.0,
+                y: 2.0,
+                width: 300.0,
+                height: 80.0,
+            },
+            arrows: true,
+            enter: false,
+        };
+        views.set_field_popup(Some(popup));
+        assert_eq!(views.field_popup(), Some(popup));
+        views.set_field_popup(None);
+        assert_eq!(views.field_popup(), None);
         // The overlay of the Web tab's sidebar.
         let r = Viewport {
             x: 0.0,

@@ -212,21 +212,47 @@ dans `pulse.svelte.ts`.
 
 ## Remplir un formulaire avec le profil
 
-Demande de Maxence (24 décembre 2026), décision 80. Quand une page a un
-formulaire que le [profil](profil.md) sait remplir, la liste de ce qui y
-irait se montre au bas de la barre latérale : on décoche ce qu'on ne veut
-pas, « Fill 9 fields » remplit, « Undo » vide ce qui a été écrit. On envoie
-toujours soi-même.
+Demande de Maxence (24 décembre 2026), décision 80. Quand on clique dans un
+champ que le [profil](profil.md) sait remplir (ou qu'on y arrive avec Tab), une
+popup s'ouvre dessous, comme celle d'un gestionnaire de mots de passe :
 
-Le même remplissage se trouve :
+- « Fill 9 fields » remplit tout le formulaire, avec l'aperçu des valeurs ;
+- la valeur de ce champ seul ;
+- « More… » : chaque champ avec sa case, et le choix pour ce site ;
+- « Never on … ».
+
+Les flèches et Entrée choisissent, Échap, une frappe, un défilement ou un clic
+ailleurs la ferment. Après le remplissage, « Undo » y reste six secondes, puis
+revient quand on clique dans un champ rempli. On envoie toujours soi-même.
+
+La liste complète s'ouvre aussi, quel que soit le réglage :
 
 - **en visite** : bouton « Fill the form » dans le bandeau, dès qu'un champ
   est reconnu ;
-- **dans la fiche du site** (Pulse) : « Fill the form », quel que soit le
-  réglage ;
+- **dans la fiche du site** (Pulse) : « Fill the form » ;
 - **par Hubio** : « fill this form », demandé par-dessus la page. L'outil
   `web_form_offer` montre la liste sous sa réponse. Hubio ne voit pas les
   valeurs, ne remplit rien et n'envoie rien.
+
+### La popup n'est pas dans la page
+
+Le site lirait ce qu'elle montre, et pourrait cliquer dedans. C'est l'accueil
+qui la dessine (`FieldPopup.svelte`), et le shell qui recopie ce morceau de
+l'accueil par-dessus la page (`field-popup` du pont, peint comme une app qui flotte :
+coins arrondis et ombre). La page garde le clavier, sauf les touches de la
+popup. Un site peut essayer de la faire paraître où il veut, ou sous un clic
+déjà parti. D'où ces règles :
+
+- elle ne s'ouvre que sur un clic ou Tab, que le shell signale à l'accueil ;
+  après un clic, seulement sous le champ **cliqué**, même si la page donne le
+  clavier à un autre ;
+- si le champ bouge ou perd le clavier, elle se ferme, sans suivre ;
+- elle reste dans le cadre de la page (la position vient d'elle) ;
+- un clic ou Entrée ne compte pas dans les 350 millisecondes après sa
+  parution ;
+- Entrée ne va à la popup qu'après une flèche, jamais parce que le pointeur
+  passe dessus ;
+- un menu ou un autre onglet passe devant la page : elle se ferme.
 
 ### Le chemin
 
@@ -240,7 +266,7 @@ Le même remplissage se trouve :
    ailleurs. Il convertit aussi : date dans l'ordre que la page demande,
    téléphone national ou international. L'interface ajoute le nom du pays
    dans la langue de la page, en anglais et en français.
-3. L'accueil montre la liste. Au clic, le cœur vérifie de nouveau les
+3. L'accueil montre la popup. Au clic, le cœur vérifie de nouveau les
    réglages et note dans l'audit le site et les champs qu'on va écrire,
    **jamais les valeurs** (`web_form_fill`) : avant l'écriture, que la page
    les prenne ou non.
@@ -251,19 +277,20 @@ Laissés de côté : mot de passe, carte, code reçu, identifiant, et les champs
 qui parlent de quelqu'un d'autre (contact d'urgence, destinataire, deuxième
 passager). Hors du mot de passe, reconnu à son type, cela tient aux mots de la
 page. Jamais par-dessus ce qui est déjà écrit. Seul le formulaire le mieux reconnu de la
-page est rempli, et il n'est proposé de lui-même qu'à partir de deux champs :
-une case « Email » de newsletter ne fait rien apparaître.
+page est rempli (sous un champ : le sien). « Fill by itself » attend au moins
+deux champs reconnus : une case « Email » de newsletter n'est pas remplie toute
+seule.
 
 ### Les réglages (Settings › Profile › Web forms)
 
 | Choix | Ce qui se passe |
 |---|---|
-| **Offer to fill** (défaut) | La liste se montre à côté de la page |
+| **Offer to fill** (défaut) | Une popup sous le champ où l'on clique |
 | **Fill by itself** | Rempli dès que le formulaire paraît, chaque champ une fois par chargement (au plus 5 fois par minute et par page) ; Pulse le dit, avec Undo |
 | **Only when I ask** | Depuis la fiche du site ou Hubio |
 | **Never** | Hubio ne regarde pas les formulaires |
 
-Un site peut avoir son propre choix (aussi depuis la liste), et chaque champ
+Un site peut avoir son propre choix (aussi depuis la popup), et chaque champ
 du profil peut être écarté des formulaires.
 
 ### Limites

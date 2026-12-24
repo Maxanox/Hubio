@@ -50,7 +50,7 @@
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import LayersPlusIcon from '@lucide/svelte/icons/layers-plus';
-	import WebForm from '#lib/components/WebForm.svelte';
+	import FieldPopup from '#lib/components/FieldPopup.svelte';
 	import { WebFormFiller } from '#lib/web-form.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -363,15 +363,8 @@
 	});
 	/** From the site's card: whatever the settings say. */
 	function askForm() {
-		form.asked = true;
-		if (focus) peekNow(true);
-		form.scan();
-	}
-	function closeForm() {
-		form.asked = false;
-		form.dismissed = true;
-		form.done = null;
 		toPage();
+		form.openForm();
 	}
 	/** The keyboard goes back to the page. */
 	function toPage() {
@@ -1021,9 +1014,6 @@
 				{/each}
 			</div>
 		{/if}
-		{#if current && form.shown && !showClosed}
-			<div class="form-slot"><WebForm {form} onfilled={toPage} onclose={closeForm} /></div>
-		{/if}
 		<button class={['row', 'foot', showClosed && 'current']} onclick={() => (showClosed = !showClosed)}>
 			<HistoryIcon class="size-3.5" color={ink.muted} data-n="web-closed" />
 			<span class="name grow">Closed pages</span>
@@ -1031,6 +1021,7 @@
 		</button>
 	</aside>
 
+	<FieldPopup {form} zone={() => stage?.getBoundingClientRect() ?? null} />
 	<div class="stage" bind:this={stage}>
 		{#if !current}
 			<div class="empty">
@@ -1269,15 +1260,6 @@
 	}
 	.x:hover {
 		background: var(--hb-surface-hover);
-	}
-	.form-slot {
-		--form-rows: 24rem;
-		flex: none;
-		margin-top: auto;
-		padding-top: 0.5rem;
-	}
-	.form-slot + .row.foot {
-		margin-top: 0;
 	}
 	.row.foot {
 		flex: none;

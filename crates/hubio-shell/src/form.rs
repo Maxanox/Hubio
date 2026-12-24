@@ -70,7 +70,9 @@ const seen = (e) => {
 const filled = (e) => tag(e) === 'select' ? e.selectedIndex > 0 && e.value !== '' : e.value !== '';
 "#;
 
-/// Lists the inputs: `{ok, lang, inputs}`.
+/// Lists the inputs, with their place in the page's view: `{ok, lang,
+/// focus, inputs}`; `focus`: the rank of the one that has the keyboard, -1
+/// for none.
 pub fn scan_script() -> String {
     format!(
         r#"(() => {{ try {{ {COMMON}
@@ -84,11 +86,13 @@ const group = (e) => {{
 }};
 const forms = [...document.forms];
 const inputs = [];
+const focus = all.indexOf(document.activeElement);
 all.forEach((e, i) => {{
   if (inputs.length >= {INPUTS_MAX} || !seen(e) || ['password', 'hidden', 'checkbox', 'radio', 'file', 'submit', 'button', 'image', 'reset', 'range', 'color'].includes(e.type)) return;
-  inputs.push({{ i, key: key(e), form: e.form ? forms.indexOf(e.form) : -1, tag: tag(e), type: tag(e) === 'input' ? well(e.type) : '', autocomplete: attr(e, 'autocomplete'), name: attr(e, 'name'), id: attr(e, 'id'), label: label(e), group: group(e), placeholder: attr(e, 'placeholder'), max: Number(e.getAttribute('maxlength')) || 0, filled: filled(e) }});
+  const r = e.getBoundingClientRect();
+  inputs.push({{ i, x: r.x, y: r.y, w: r.width, h: r.height, key: key(e), form: e.form ? forms.indexOf(e.form) : -1, tag: tag(e), type: tag(e) === 'input' ? well(e.type) : '', autocomplete: attr(e, 'autocomplete'), name: attr(e, 'name'), id: attr(e, 'id'), label: label(e), group: group(e), placeholder: attr(e, 'placeholder'), max: Number(e.getAttribute('maxlength')) || 0, filled: filled(e) }});
 }});
-return JSON.stringify({{ ok: true, lang: attr(document.documentElement, 'lang'), inputs }});
+return JSON.stringify({{ ok: true, lang: attr(document.documentElement, 'lang'), focus, inputs }});
 }} catch (e) {{ return '{{}}'; }} }})()"#
     )
 }
@@ -160,7 +164,7 @@ pub fn origin(url: &str) -> Option<String> {
 }
 
 /// The page's answer, reduced to what is expected of it.
-pub fn answer_from(answer: Option<&str>) -> Value {
+pub fn answer_from(answer: Option<&str>, zoom: f64) -> Value {
     let parsed: Value = answer
         .filter(|a| a.len() <= ANSWER_MAX)
         .and_then(|a| serde_json::from_str(a).ok())
@@ -176,6 +180,8 @@ pub fn answer_from(answer: Option<&str>) -> Value {
             .take(400)
             .collect()
     };
+    // In the pixels of the home page: those of a page made bigger are bigger.
+    let place = |v: &Value| (v.as_f64().unwrap_or(0.0) * zoom).clamp(-100_000.0, 100_000.0);
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
     let inputs: Vec<Value> = list(&parsed["inputs"])
         .iter()
@@ -190,6 +196,8 @@ pub fn answer_from(answer: Option<&str>) -> Value {
                 "autocomplete": text(&i["autocomplete"]), "name": text(&i["name"]),
                 "id": text(&i["id"]), "label": text(&i["label"]),
                 "placeholder": text(&i["placeholder"]), "group": text(&i["group"]),
+                "x": place(&i["x"]), "y": place(&i["y"]),
+                "w": place(&i["w"]), "h": place(&i["h"]),
             })
         })
         .collect();
@@ -198,7 +206,11 @@ pub fn answer_from(answer: Option<&str>) -> Value {
         .take(INPUTS_MAX)
         .filter_map(Value::as_u64)
         .collect();
-    json!({"ok": true, "lang": text(&parsed["lang"]), "inputs": inputs, "done": done})
+    let focus = parsed["focus"].as_i64().unwrap_or(-1) as i32;
+    json!({
+        "ok": true, "lang": text(&parsed["lang"]), "focus": focus,
+        "inputs": inputs, "done": done,
+    })
 }
 
 #[cfg(test)]
@@ -222,15 +234,20 @@ mod tests {
 
     #[test]
     fn the_answer_of_a_page_is_reduced() {
-        let a = answer_from(Some(
-            r#"{"ok":true,"lang":"fr","extra":1,"inputs":[{"i":2,"key":"k","label":"No\u0007m","filled":false}],"done":[1,"x"]}"#,
-        ));
+        let a = answer_from(
+            Some(
+                r#"{"ok":true,"lang":"fr","extra":1,"inputs":[{"i":2,"x":10,"key":"k","label":"No\u0007m","filled":false}],"done":[1,"x"]}"#,
+            ),
+            1.5,
+        );
         assert_eq!(a["inputs"][0]["label"], "Nom");
         assert_eq!(a["inputs"][0]["form"], -1);
         assert_eq!(a["done"], json!([1]));
+        assert_eq!(a["focus"], -1);
+        assert_eq!(a["inputs"][0]["x"], 15.0, "the page is 1.5 times bigger");
         assert!(a.get("extra").is_none());
-        assert_eq!(answer_from(Some("{}"))["ok"], false);
-        assert_eq!(answer_from(None)["ok"], false);
+        assert_eq!(answer_from(Some("{}"), 1.0)["ok"], false);
+        assert_eq!(answer_from(None, 1.0)["ok"], false);
     }
 
     /// Values are only sent to a page still on the origin they were meant

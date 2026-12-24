@@ -104,8 +104,8 @@ Le Home salue par `nickname`, sinon `first_name` (`user_name` de
 
 ## Les formulaires Web
 
-Hubio remplit le formulaire d'une page avec ces champs : il propose, on
-clique (ou il le fait seul sur les sites choisis). Le réglage est ici, dans
+Hubio remplit le formulaire d'une page avec ces champs : il propose sous
+le champ, on clique (ou il le fait seul sur les sites choisis). Le réglage est ici, dans
 Settings › Profile › Web forms ; le fonctionnement et les limites sont dans
 [web.md](web.md#remplir-un-formulaire-avec-le-profil).
 

@@ -925,7 +925,9 @@ avant le prototype ».
     [widgets.md](widgets.md).
 80. **Le profil remplit les formulaires Web, et on choisit jusqu'où.**
     Maxence (24 décembre 2026) : oui, et presque tout doit être réglable. Par
-    défaut Hubio propose, on clique ; « Fill by itself », « Only when I ask »
+    défaut Hubio propose dans une popup sous le champ, dessinée par l'accueil
+    par-dessus la page (d'abord une liste dans la barre latérale : Maxence la
+    voulait sur les champs, comme un gestionnaire de mots de passe) ; « Fill by itself », « Only when I ask »
     et « Never » existent partout ou site par site, et chaque champ peut être
     écarté. La reconnaissance des champs est faite de règles dans le cœur, pas
     d'un modèle : rien de la page ni du profil ne part ailleurs. Restent sans

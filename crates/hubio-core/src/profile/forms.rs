@@ -35,7 +35,7 @@ const WORTH_OFFERING: usize = 2;
 pub enum Mode {
     /// Filled as soon as the page shows it.
     Auto,
-    /// The list shows next to the page; one click fills.
+    /// A popup shows under the field the user enters; one click fills.
     #[default]
     Offer,
     /// Only when the user asks (the site's card, or Hubio).

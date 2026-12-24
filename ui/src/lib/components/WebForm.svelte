@@ -1,10 +1,9 @@
 <script lang="ts">
 	// What the profile can fill in the form of a Web page: every value that
 	// would go in the page, one click to write them, one to take them back.
-	// Shown next to the page (hub/HubWeb), in a visit (home/VisitSheet) and
-	// under a reply of Hubio (WebFormOffer).
+	// Shown in the popup over the page (FieldPopup) and under a reply of Hubio
+	// (WebFormOffer).
 	import { resolve } from '$app/paths';
-	import type { WebFormMode } from '#lib';
 	import { ink } from '#lib/palette.svelte.js';
 	import { MODES, count, type WebFormFiller } from '#lib/web-form.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
@@ -13,10 +12,13 @@
 
 	let {
 		form,
+		plain = false,
 		onfilled,
 		onclose
 	}: {
 		form: WebFormFiller;
+		/** Inside a popup that has its own frame. */
+		plain?: boolean;
 		/** After Fill or Undo: the keyboard can go back to the page. */
 		onfilled?: () => void;
 		/** Absent: no close button. */
@@ -25,7 +27,6 @@
 
 	const uid = $props.id();
 	const m = $derived(form.match);
-	const general = $derived(MODES.find(([id]) => id === m?.general)?.[1].toLowerCase() ?? '');
 
 	async function fill() {
 		await form.fill();
@@ -37,7 +38,7 @@
 	}
 </script>
 
-<section class="form" aria-label="Fill this form">
+<section class={['form', plain && 'plain']} aria-label="Fill this form">
 	<div class="head">
 		<IdCardIcon class="size-3.5" color={ink.accent} data-n="wf-{uid}" />
 		<span class="title">
@@ -92,17 +93,17 @@
 	{/if}
 	{#if form.error}<p class="hint error">{form.error}</p>{/if}
 	{#if m && !form.done}
-		<label class="site">
-			<span>On {m.site}</span>
-			<select
-				class="hb-input"
-				value={m.site_mode ?? ''}
-				onchange={(e) => form.setSite((e.currentTarget.value || null) as WebFormMode | null)}
-			>
-				<option value="">Default ({general})</option>
-				{#each MODES as [id, name] (id)}<option value={id}>{name}</option>{/each}
-			</select>
-		</label>
+		<div class="site" role="group" aria-label="On {m.site}">
+			<span>On {m.site}{m.site_mode ? '' : ' (as everywhere)'}</span>
+			<div class="modes">
+				{#each MODES as [id, name, hint] (id)}
+					{@const on = m.mode === id}
+					<button class={['hb-chip', on && 'taken']} aria-pressed={on} title={hint} onclick={() => form.setSite(id === m.general ? null : id)}
+						>{name}</button
+					>
+				{/each}
+			</div>
+		</div>
 		{#if m.site_mode === 'auto'}
 			<p class="hint">From the next page on. {m.site} reads what is filled even if you never send it.</p>
 		{/if}
@@ -219,7 +220,23 @@
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.site select {
-		width: 100%;
+	.modes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+	}
+	.modes .hb-chip {
+		cursor: pointer;
+		color: var(--hb-text-3);
+	}
+	.modes .taken {
+		background: var(--hb-surface-strong);
+		border-color: var(--hb-line-strong);
+		color: var(--hb-text);
+	}
+	.form.plain {
+		padding: 0.25rem;
+		border: 0;
+		background: none;
 	}
 </style>

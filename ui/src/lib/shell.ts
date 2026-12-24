@@ -79,13 +79,29 @@ export interface FormFill {
 	values: string[];
 }
 
+/** An input of a page, and its place in the page's view (CSS pixels). The
+ *  core reads the rest (`web_form_match`). */
+export interface PageInput {
+	i: number;
+	key: string;
+	form: number;
+	tag: string;
+	filled: boolean;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
 /** The page's answer to `pageForm` (its inputs) or `pageFill` (`done`: the
  *  ranks written). Data from the site. */
 export interface FormAnswer {
 	pending?: boolean;
 	ok?: boolean;
 	lang?: string;
-	inputs?: unknown[];
+	/** The rank of the input that has the keyboard, -1 for none. */
+	focus?: number;
+	inputs?: PageInput[];
 	done?: number[];
 }
 
@@ -461,6 +477,17 @@ export const shell = {
 	downloadStop: (id: number) => call('download_stop', id),
 	/** Takes it from the list (all that ended, without `id`); the file stays. */
 	downloadForget: (id?: number) => call('download_forget', id),
+	/** The home page draws itself over this part of the Web page or visit
+	 *  `id`, as a popup with rounded corners, and gets its clicks; `arrows`,
+	 *  `enter`: those keys too. The page keeps the keyboard. `null`: closed. */
+	fieldPopup: (p: { id: number; x: number; y: number; width: number; height: number; arrows: boolean; enter: boolean } | null) =>
+		call(
+			'field-popup',
+			undefined,
+			p
+				? `?id=${p.id}&x=${Math.round(p.x)}&y=${Math.round(p.y)}&w=${Math.round(p.width)}&h=${Math.round(p.height)}&arrows=${p.arrows ? 1 : 0}&enter=${p.enter ? 1 : 0}`
+				: ''
+		),
 	/** Les apps Linux du système (vide hors du compositeur Hubio). */
 	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
 	/** Lance une app Linux du système par son identifiant. */

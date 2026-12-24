@@ -36,7 +36,7 @@
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import { hubs, type HubSummary } from '#lib/hubs.js';
 	import { params } from '#lib/navigation.js';
-	import WebForm from '#lib/components/WebForm.svelte';
+	import FieldPopup from '#lib/components/FieldPopup.svelte';
 	import { WebFormFiller } from '#lib/web-form.svelte.js';
 	import { untrack } from 'svelte';
 	import IdCardIcon from '@lucide/svelte/icons/id-card';
@@ -64,19 +64,16 @@
 	// rafraîchissement de la visite (son cadre change quand la fiche s'ouvre).
 	const host = $derived(windows.visit?.host ?? null);
 
-	// The page's form, filled with the profile (docs/web.md): a button in the
-	// band when there is something to fill, the list under the band.
+	// The page's form, filled with the profile (docs/web.md): under the
+	// field one clicks, or from a button in the band.
 	const form = new WebFormFiller();
 	const formUrl = $derived(windows.visit?.url ?? '');
 	const formLoading = $derived(!!windows.visit?.loading);
 	const formLoad = $derived(windows.visit?.loads ?? 0);
-	let formOpen = $state(false);
-	let formHeight = $state(0);
 	$effect(() => {
 		const [view, url, loading, load] = [id, formUrl, formLoading, formLoad];
 		return untrack(() => {
 			form.reset(view, url, load);
-			formOpen = false;
 			return view === null || loading ? undefined : form.watch();
 		});
 	});
@@ -88,7 +85,7 @@
 		const bottom = large ? 56 : 12;
 		const width = Math.max(Math.min(1120, windowWidth - 2 * (large ? 40 : 12)), 240);
 		const bar =
-			BANNER + (formOpen ? formHeight : 0) + (card ? CARD : 0) + (choice ? 12 + CHOICE_ROW * (choice.length + 1) + 28 + 1 : 0);
+			BANNER + (card ? CARD : 0) + (choice ? 12 + CHOICE_ROW * (choice.length + 1) + 28 + 1 : 0);
 		return {
 			x: Math.round((windowWidth - width) / 2),
 			y,
@@ -143,7 +140,6 @@
 			return;
 		}
 		card = false;
-		formOpen = false;
 		const requestedId = windows.visit?.id;
 		try {
 			const h = await hubs.list();
@@ -190,6 +186,10 @@
 <svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
 
 {#if visit}
+	<FieldPopup
+		{form}
+		zone={() => ({ x: frame.x + 1, y: frame.y + frame.bar, width: frame.width - 2, height: frame.height - frame.bar - 1 })}
+	/>
 	<!-- Tout ce qui n'est pas la feuille : un clic dehors la referme. Le shell
 	     assombrit lui-même l'écran derrière la feuille (apps comprises). -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -227,7 +227,6 @@
 					onclick={() => {
 						card = !card;
 						choice = null;
-						formOpen = false;
 					}}
 				>
 					<ProofMark proven={visit.proven} site={visit.host} />
@@ -249,23 +248,18 @@
 					{visit.title ?? (visit.loading ? 'Loading…' : '')}
 				{/if}
 			</span>
-			{#if form.shown || form.askable || formOpen}
+			{#if form.askable}
 				<button
-					class={['tab', formOpen && 'open']}
+					class="tab"
 					title="Fill the form of this page with your profile"
-					aria-expanded={formOpen}
 					onclick={() => {
-						formOpen = !formOpen;
-						if (formOpen && !form.shown) {
-							form.asked = true;
-							form.scan();
-						}
+						form.openForm();
 						card = false;
 						choice = null;
 					}}
 				>
 					<IdCardIcon class="size-3.5" color={ink.accent} />
-					<span>{form.done ? 'Filled' : 'Fill the form'}</span>
+					<span>Fill the form</span>
 				</button>
 			{/if}
 			<ZoomChip view={visit.id} zoom={visit.zoom} />
@@ -294,9 +288,6 @@
 				<span class="hb-kbd">Esc</span>
 			</button>
 		</div>
-		{#if formOpen}
-			<div class="fill" bind:offsetHeight={formHeight}><WebForm {form} /></div>
-		{/if}
 		{#if choice}
 			<div class="choice">
 				<div class="choice-title">Open as a tab in…</div>
@@ -484,14 +475,6 @@
 	.tab.open {
 		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
-	}
-	.fill {
-		box-sizing: border-box;
-		max-height: 360px;
-		overflow: auto;
-		padding: 0.6rem;
-		border-bottom: 1px solid var(--hb-line);
-		background: var(--hb-menu);
 	}
 	.choice {
 		box-sizing: border-box;

@@ -38,6 +38,14 @@ pub struct GlRect {
 }
 
 impl GlRect {
+    /// Out of every window: a floating window that is all frame.
+    pub const NOWHERE: Self = Self {
+        x: -10,
+        y: -10,
+        width: 1,
+        height: 1,
+    };
+
     /// Ce rectangle borné à la fenêtre ; `None` s'il en sort.
     pub fn clamp(self, window_w: i32, window_h: i32) -> Option<Self> {
         let x0 = self.x.max(0);
@@ -333,6 +341,7 @@ impl FloatPainter {
             set1("u_radius", f.radius);
             set1("u_grip", f.grip);
             set1("u_scale", scale);
+            set1("u_shade", f.shade);
             set1("u_dim", f.dim.clamp(0.0, 1.0));
             set1("u_shade", f.shade.clamp(0.0, 1.0));
             let l = gl.get_uniform_location(p, "u_window");
