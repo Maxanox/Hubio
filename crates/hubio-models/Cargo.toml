@@ -20,6 +20,9 @@ anyhow.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal"] }
 hyper = { version = "1", features = ["client", "http1"] }
+# The official Claude SDK, without its own HTTP client: requests go through
+# ours (src/http.rs), with the same TLS roots as the other providers.
+anthropic = { version = "0.5", default-features = false, features = ["rt-tokio"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"

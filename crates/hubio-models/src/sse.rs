@@ -14,6 +14,8 @@ pub struct StreamedReply {
     text: String,
     reasoning: String,
     calls: Vec<Value>,
+    /// OpenRouter's thinking, which goes back unchanged.
+    details: Vec<Value>,
     finish_reason: Option<String>,
     model: String,
     usage: Value,
@@ -65,8 +67,32 @@ impl StreamedReply {
         if let Some(text) = delta["reasoning_content"].as_str() {
             self.reasoning.push_str(text);
         }
+        for piece in delta["reasoning_details"].as_array().into_iter().flatten() {
+            self.detail(piece);
+        }
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
             self.call(call);
+        }
+    }
+
+    /// A piece of thinking: its text goes on with the block of the same
+    /// index and type, the rest of it is said once.
+    fn detail(&mut self, piece: &Value) {
+        let same = self
+            .details
+            .last_mut()
+            .filter(|d| d["index"] == piece["index"] && d["type"] == piece["type"]);
+        let (Some(known), Some(fields)) = (same, piece.as_object()) else {
+            self.details.push(piece.clone());
+            return;
+        };
+        for (key, value) in fields.iter().filter(|(_, v)| !v.is_null()) {
+            match (key.as_str(), known[key].as_str(), value.as_str()) {
+                ("text" | "summary" | "data", Some(before), Some(more)) => {
+                    known[key] = json!(format!("{before}{more}"));
+                }
+                _ => known[key] = value.clone(),
+            }
         }
     }
 
@@ -139,7 +165,7 @@ impl StreamedReply {
                 "message": "the reply stopped before its end", "code": 502
             }}));
         }
-        Some(json!({
+        let mut whole = json!({
             "model": self.model,
             "usage": self.usage,
             "choices": [{
@@ -150,7 +176,11 @@ impl StreamedReply {
                     "tool_calls": self.calls,
                 },
             }],
-        }))
+        });
+        if !self.details.is_empty() {
+            whole["choices"][0]["message"]["reasoning_details"] = json!(self.details);
+        }
+        Some(whole)
     }
 }
 
@@ -218,6 +248,21 @@ mod tests {
             "s"
         );
         assert_eq!(calls[1]["id"], "b");
+    }
+
+    #[test]
+    fn thinking_is_put_back_together() {
+        let piece = |d: Value| json!({"choices": [{"delta": {"reasoning_details": [d]}}]});
+        let (_, whole) = feed(&[
+            piece(json!({"type": "reasoning.text", "index": 0, "text": "Let", "signature": null})),
+            piece(json!({"type": "reasoning.text", "index": 0, "text": " me", "signature": "s"})),
+            piece(json!({"type": "reasoning.encrypted", "index": 1, "data": "x"})),
+            json!({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}),
+        ]);
+        let details = &whole["choices"][0]["message"]["reasoning_details"];
+        assert_eq!(details[0]["text"], "Let me");
+        assert_eq!(details[0]["signature"], "s");
+        assert_eq!(details[1]["data"], "x");
     }
 
     #[test]

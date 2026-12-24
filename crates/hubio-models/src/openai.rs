@@ -9,29 +9,15 @@
 //! La traduction entre les types Hubio ([`Message`], [`Part`]) et le format
 //! OpenAI ne se fait qu'ici.
 
-use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
-use hyper::Request;
-use hyper_util::rt::TokioIo;
+use hyper::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
+use crate::http::{self, Endpoint};
+use crate::price::{Price, Tokens};
 use crate::{
     BoxFuture, ChatReply, ChatRequest, ContextLimits, Location, Message, ModelError, ModelInfo,
     ModelProvider, Part, Role, StopReason, Usage,
 };
-
-/// Où joindre le fournisseur.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Endpoint {
-    Unix(std::path::PathBuf),
-    /// `hôte:port`.
-    Tcp(String),
-    /// HTTPS : le nom (vérifié dans le certificat) et le port.
-    Https {
-        host: String,
-        port: u16,
-    },
-}
 
 /// Les écarts d'un fournisseur au format OpenAI.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -48,6 +34,10 @@ pub enum Flavor {
     /// réflexion est réglée au plus bas (`reasoning_effort: low`), pour
     /// ménager le quota gratuit.
     Gemini,
+    /// OpenRouter: each reply says what it cost (`usage.cost`, in dollars),
+    /// and `reasoning_details` go back unchanged, so that a thinking model
+    /// keeps its train of thought between two tool calls.
+    OpenRouter,
 }
 
 /// Le chemin des complétions, par défaut.
@@ -58,100 +48,9 @@ pub const DEFAULT_PATH: &str = "/v1/chat/completions";
 /// par Google pour ce cas précis.
 const GEMINI_NO_SIGNATURE: &str = "skip_thought_signature_validator";
 
-impl Endpoint {
-    pub fn parse(text: &str) -> anyhow::Result<Self> {
-        if let Some(path) = text.strip_prefix("unix:") {
-            Ok(Self::Unix(path.into()))
-        } else if let Some(rest) = text.strip_prefix("http://") {
-            let host = rest.trim_end_matches('/');
-            anyhow::ensure!(
-                !host.is_empty() && !host.contains('/'),
-                "endpoint “{text}”: only http://host:port"
-            );
-            Ok(Self::Tcp(host.to_owned()))
-        } else if let Some(rest) = text.strip_prefix("https://") {
-            let rest = rest.trim_end_matches('/');
-            anyhow::ensure!(
-                !rest.is_empty() && !rest.contains('/') && !rest.contains('@'),
-                "endpoint “{text}”: only https://host[:port]"
-            );
-            let (host, port) = match rest.rsplit_once(':') {
-                Some((host, port)) => (host, port.parse()?),
-                None => (rest, 443),
-            };
-            Ok(Self::Https {
-                host: host.to_owned(),
-                port,
-            })
-        } else {
-            anyhow::bail!("endpoint “{text}”: unix:/path, http://host:port or https://host")
-        }
-    }
-
-    /// L'en-tête `Host` : le nom, et le port s'il n'est pas celui par défaut.
-    fn host(&self) -> String {
-        match self {
-            Self::Unix(_) => "localhost".into(),
-            Self::Tcp(host) => host.clone(),
-            Self::Https { host, port: 443 } => host.clone(),
-            Self::Https { host, port } => format!("{host}:{port}"),
-        }
-    }
-
-    /// Une clé peut-elle passer par là ? HTTPS, socket Unix, ou HTTP vers
-    /// cette machine seulement (`localhost` ou une adresse de bouclage).
-    fn is_private_channel(&self) -> bool {
-        match self {
-            Self::Unix(_) | Self::Https { .. } => true,
-            Self::Tcp(hostport) => {
-                let host = hostport
-                    .rsplit_once(':')
-                    .map_or(hostport.as_str(), |(h, _)| h)
-                    .trim_start_matches('[')
-                    .trim_end_matches(']');
-                host == "localhost"
-                    || host
-                        .parse::<std::net::IpAddr>()
-                        .is_ok_and(|ip| ip.is_loopback())
-            }
-        }
-    }
-}
-
-/// La configuration TLS du client : racines de Mozilla (webpki-roots),
-/// fournisseur cryptographique aws-lc-rs nommé explicitement (pas de choix
-/// implicite au niveau du processus), TLS 1.2 et 1.3.
-fn tls_config() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
-    static CONFIG: std::sync::OnceLock<std::sync::Arc<rustls::ClientConfig>> =
-        std::sync::OnceLock::new();
-    if let Some(config) = CONFIG.get() {
-        return Ok(config.clone());
-    }
-    let mut roots = rustls::RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    // Une autorité de plus, seulement si SSL_CERT_FILE la nomme (machine de
-    // développement derrière un proxy qui re-chiffre, par exemple). L'image
-    // ne la pose pas : hubio-modeld n'y garde que les racines de Mozilla.
-    if let Some(path) = std::env::var_os("SSL_CERT_FILE").filter(|p| !p.is_empty()) {
-        let added = extra_roots(&mut roots, std::path::Path::new(&path))?;
-        eprintln!(
-            "hubio-modeld: {added} extra root certificate(s) from SSL_CERT_FILE ({})",
-            std::path::Path::new(&path).display()
-        );
-    }
-    let config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::aws_lc_rs::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    Ok(CONFIG.get_or_init(|| std::sync::Arc::new(config)).clone())
-}
-
 /// Les tokens de sortie demandés, au plus la moitié de la fenêtre connue du
 /// modèle (un petit modèle local ou Groq refuserait 16K tokens de sortie).
-fn output_cap(asked: u32, window: u64) -> u32 {
+pub(crate) fn output_cap(asked: u32, window: u64) -> u32 {
     if window == 0 {
         asked
     } else {
@@ -161,15 +60,12 @@ fn output_cap(asked: u32, window: u64) -> u32 {
     }
 }
 
-/// Ajoute aux racines les certificats PEM d'un fichier ; rend leur nombre.
-fn extra_roots(roots: &mut rustls::RootCertStore, path: &std::path::Path) -> anyhow::Result<usize> {
-    use rustls::pki_types::{CertificateDer, pem::PemObject};
-    let certs = CertificateDer::pem_file_iter(path)
-        .map_err(|e| anyhow::anyhow!("SSL_CERT_FILE {}: {e}", path.display()))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| anyhow::anyhow!("SSL_CERT_FILE {}: {e}", path.display()))?;
-    let (added, _ignored) = roots.add_parsable_certificates(certs);
-    Ok(added)
+/// The `Authorization` header of a key, marked as a secret.
+pub(crate) fn bearer(key: &str) -> Result<HeaderValue, ModelError> {
+    let mut value = HeaderValue::from_str(&format!("Bearer {key}"))
+        .map_err(|_| ModelError::before_send("the API key can't go in an HTTP header"))?;
+    value.set_sensitive(true);
+    Ok(value)
 }
 
 pub struct OpenAiCompatible {
@@ -261,118 +157,31 @@ impl OpenAiCompatible {
         }
         body
     }
+}
 
-    /// Sends the request; `on_data` sees the body of a successful answer as
-    /// it arrives.
+impl OpenAiCompatible {
+    /// Sends the request; `on_data` sees the body of a success as it arrives.
     async fn post(
         &self,
         body: Vec<u8>,
         on_data: &mut (dyn FnMut(&[u8]) + Send),
-    ) -> Result<(u16, Bytes), ModelError> {
-        let unreachable = |e: std::io::Error| ModelError {
-            retryable: true,
-            detail: format!(
-                "{} ({}) unreachable: {e}",
-                self.provider,
-                self.endpoint.host()
-            ),
-            sent: false,
-            usage: None,
-            context_exceeded: false,
-            quota: false,
-            fallback: false,
-        };
-        let request = {
-            let mut builder = Request::post(self.path.as_str())
-                .header("host", self.endpoint.host())
-                .header("content-type", "application/json");
-            if let Some(key) = &self.key {
-                builder = builder.header("authorization", format!("Bearer {key}"));
-            }
-            builder
-                .body(Full::new(Bytes::from(body)))
-                .map_err(|e| ModelError::before_send(e.to_string()))?
-        };
-        let lost = |e: hyper::Error| ModelError {
-            retryable: true,
-            detail: format!("exchange interrupted: {e}"),
-            sent: true,
-            usage: None,
-            context_exceeded: false,
-            quota: false,
-            fallback: false,
-        };
-        macro_rules! send {
-            ($stream:expr) => {{
-                let (mut sender, conn) =
-                    hyper::client::conn::http1::handshake(TokioIo::new($stream))
-                        .await
-                        .map_err(|e| ModelError {
-                            retryable: true,
-                            detail: format!("HTTP handshake: {e}"),
-                            sent: false,
-                            usage: None,
-                            context_exceeded: false,
-                            quota: false,
-                            fallback: false,
-                        })?;
-                tokio::spawn(conn);
-                let response = sender.send_request(request).await.map_err(lost)?;
-                let status = response.status().as_u16();
-                let mut body = response.into_body();
-                let mut bytes = Vec::new();
-                while let Some(frame) = body.frame().await {
-                    if let Some(data) = frame.map_err(lost)?.data_ref() {
-                        if (200..300).contains(&status) {
-                            on_data(data);
-                        }
-                        bytes.extend_from_slice(data);
-                    }
-                }
-                (status, Bytes::from(bytes))
-            }};
+    ) -> Result<(u16, bytes::Bytes), ModelError> {
+        let mut headers = HeaderMap::new();
+        if let Some(key) = &self.key {
+            headers.insert(AUTHORIZATION, bearer(key)?);
         }
-        Ok(match &self.endpoint {
-            Endpoint::Unix(path) => {
-                send!(
-                    tokio::net::UnixStream::connect(path)
-                        .await
-                        .map_err(unreachable)?
-                )
-            }
-            Endpoint::Tcp(host) => {
-                send!(
-                    tokio::net::TcpStream::connect(host)
-                        .await
-                        .map_err(unreachable)?
-                )
-            }
-            Endpoint::Https { host, port } => {
-                let tcp = tokio::net::TcpStream::connect((host.as_str(), *port))
-                    .await
-                    .map_err(unreachable)?;
-                let config = tls_config().map_err(|e| ModelError::before_send(e.to_string()))?;
-                let name = rustls::pki_types::ServerName::try_from(host.clone())
-                    .map_err(|e| ModelError::before_send(format!("host name {host}: {e}")))?;
-                let tls = tokio_rustls::TlsConnector::from(config)
-                    .connect(name, tcp)
-                    .await
-                    .map_err(|e| ModelError {
-                        retryable: true,
-                        detail: format!("TLS with {host}: {e}"),
-                        sent: false,
-                        usage: None,
-                        context_exceeded: false,
-                        quota: false,
-                        fallback: false,
-                    })?;
-                send!(tls)
-            }
-        })
+        let (status, _, bytes) = http::post_live(
+            &self.endpoint,
+            &self.provider,
+            &self.path,
+            headers,
+            body,
+            on_data,
+        )
+        .await?;
+        Ok((status.as_u16(), bytes))
     }
-}
 
-impl OpenAiCompatible {
     /// The provider's answer (`value`, read from `bytes`) as a Hubio reply.
     fn reply(
         &self,
@@ -383,37 +192,37 @@ impl OpenAiCompatible {
     ) -> Result<ChatReply, ModelError> {
         // Google puts its errors in a list of one.
         let value = value.get(0).unwrap_or(value);
-        // An error can also come inside a stream that started well (200).
+        // An error can also come inside a stream that started well, or
+        // (OpenRouter) with a success status.
         let failed = value.get("error").is_some_and(|e| !e.is_null());
         if !(200..300).contains(&status) || failed {
-            let detail = value["error"]["message"]
-                .as_str()
-                .or_else(|| value["message"].as_str())
-                .map(str::to_owned)
-                .unwrap_or_else(|| String::from_utf8_lossy(bytes).chars().take(300).collect());
             let code = value["error"]["code"]
                 .as_u64()
                 .and_then(|c| u16::try_from(c).ok())
                 .filter(|_| (200..300).contains(&status))
                 .unwrap_or(status);
-            return Err(ModelError {
-                retryable: code == 429 || code >= 500,
-                detail: format!(
-                    "{} ({}) answered {code}: {detail}",
-                    self.provider, self.info[0].id
-                ),
-                sent: true,
-                usage: None,
-                context_exceeded: exceeds_context(code, value, &detail),
-                quota: code == 429,
-                fallback: false,
-            });
+            return Err(http::refusal(
+                &self.provider,
+                &self.info[0].id,
+                code,
+                value,
+                bytes,
+            ));
         }
         let mut reply = from_openai(value, &self.info[0])?;
         if reply.usage.input_tokens == 0 {
             // Fournisseur muet sur l'usage : estimer.
             reply.usage.input_tokens = request.estimated_input();
             reply.usage.output_tokens = (reply.message.chars() as u64).div_ceil(3);
+        }
+        if self.flavor == Flavor::OpenRouter {
+            reply.usage.cost_micro = stated_cost(&value["usage"]).unwrap_or_else(|| {
+                UNSTATED_PRICE.cost(&Tokens {
+                    input: reply.usage.input_tokens,
+                    output: reply.usage.output_tokens,
+                    ..Default::default()
+                })
+            });
         }
         Ok(reply)
     }
@@ -452,7 +261,7 @@ fn to_openai(
     names: &mut std::collections::HashMap<String, String>,
 ) -> Vec<Value> {
     let call_id = |id: &str| match flavor {
-        Flavor::OpenAi | Flavor::Gemini => id.to_owned(),
+        Flavor::OpenAi | Flavor::Gemini | Flavor::OpenRouter => id.to_owned(),
         Flavor::Mistral => mistral_call_id(id),
     };
     // Gemini : les signatures gardées (parties opaques), par appel.
@@ -508,6 +317,11 @@ fn to_openai(
             if !calls.is_empty() {
                 message["tool_calls"] = Value::Array(calls);
             }
+            if flavor == Flavor::OpenRouter
+                && let Some(details) = m.parts.iter().find_map(reasoning_details)
+            {
+                message["reasoning_details"] = details;
+            }
             vec![message]
         }
         Role::Tool => m
@@ -528,6 +342,34 @@ fn to_openai(
             })
             .collect(),
     }
+}
+
+/// The `reasoning_details` kept from an OpenRouter reply.
+fn reasoning_details(part: &Part) -> Option<Value> {
+    match part {
+        Part::Opaque { data } => serde_json::from_str::<Value>(data)
+            .ok()?
+            .get_mut("reasoning_details")
+            .map(Value::take),
+        _ => None,
+    }
+}
+
+/// For a reply without a stated cost: the price of a large model, so that it
+/// still counts towards the daily limit.
+const UNSTATED_PRICE: Price = Price::flat(10_000_000, 50_000_000);
+
+/// What OpenRouter says a reply cost, in millionths. With a provider key of
+/// the user's own registered there, that provider bills the rest directly.
+/// `None` when it says nothing.
+fn stated_cost(usage: &Value) -> Option<u64> {
+    let mut cost = usage["cost"].as_f64()?;
+    if usage["is_byok"] == true {
+        cost += usage["cost_details"]["upstream_inference_cost"]
+            .as_f64()
+            .unwrap_or(0.0);
+    }
+    Some(crate::price::dollars(cost))
 }
 
 /// Un identifiant pour un appel d'outil que le fournisseur n'a pas nommé :
@@ -566,6 +408,14 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
     {
         parts.push(Part::Opaque {
             data: json!({"reasoning_content": reasoning}).to_string(),
+        });
+    }
+    if let Some(details) = message["reasoning_details"]
+        .as_array()
+        .filter(|d| !d.is_empty())
+    {
+        parts.push(Part::Opaque {
+            data: json!({"reasoning_details": details}).to_string(),
         });
     }
     if let Some(text) = message["content"].as_str().filter(|t| !t.is_empty()) {
@@ -634,29 +484,6 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
     })
 }
 
-/// Le refus d'une demande trop longue pour la fenêtre du modèle :
-/// llama-server (`exceed_context_size_error`), OpenAI
-/// (`context_length_exceeded`), Mistral (« … maximum context length »),
-/// Anthropic (« prompt is too long »).
-fn exceeds_context(status: u16, body: &Value, detail: &str) -> bool {
-    if status != 400 && status != 413 {
-        return false;
-    }
-    let code = |v: &Value| {
-        v.as_str()
-            .is_some_and(|c| c.contains("context_length") || c.contains("context_size"))
-    };
-    let detail = detail.to_lowercase();
-    code(&body["error"]["type"])
-        || code(&body["error"]["code"])
-        || code(&body["type"])
-        || code(&body["code"])
-        || detail.contains("context length")
-        || detail.contains("context size")
-        || detail.contains("context window")
-        || detail.contains("prompt is too long")
-}
-
 impl ModelProvider for OpenAiCompatible {
     fn id(&self) -> &str {
         &self.provider
@@ -716,6 +543,7 @@ impl ModelProvider for OpenAiCompatible {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::http::exceeds_context;
     use crate::{Location, Tier, ToolDef};
 
     fn info() -> ModelInfo {
@@ -838,6 +666,30 @@ mod tests {
             .with_flavor(Flavor::Gemini);
         assert!(p2.body(&request).get("reasoning_effort").is_none());
         assert!(p.with_path("pas/un/chemin").is_err());
+    }
+
+    #[test]
+    fn openrouter_costs_and_reasoning() {
+        assert_eq!(stated_cost(&json!({"cost": 0.0042})), Some(4_200));
+        let own_key = json!({"cost": 0.001, "is_byok": true,
+                             "cost_details": {"upstream_inference_cost": 0.02}});
+        assert_eq!(stated_cost(&own_key), Some(21_000));
+        assert_eq!(stated_cost(&json!({})), None);
+        let details = json!([{"type": "reasoning.encrypted", "data": "X"}]);
+        let body = json!({"choices": [{"finish_reason": "stop", "message":
+            {"content": "ok", "reasoning_details": details}}]});
+        let reply = from_openai(&body, &info()).unwrap();
+        let mut names = std::collections::HashMap::new();
+        let back = |flavor, names: &mut _| to_openai(&reply.message, flavor, names).remove(0);
+        assert_eq!(
+            back(Flavor::OpenRouter, &mut names)["reasoning_details"],
+            details
+        );
+        assert!(
+            back(Flavor::OpenAi, &mut names)
+                .get("reasoning_details")
+                .is_none()
+        );
     }
 
     #[test]

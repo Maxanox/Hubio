@@ -42,6 +42,9 @@ use crate::safety::{Cell, Choice};
 
 /// Délai d'un appel de modèle par défaut.
 pub const DEFAULT_TIMEOUT_MS: u32 = 120_000;
+/// The same in the cloud, where a large model may think for minutes; giving
+/// up early would pay for the call and lose the reply.
+pub const CLOUD_TIMEOUT_MS: u32 = 240_000;
 
 /// État du relais.
 #[derive(Default)]
@@ -587,10 +590,10 @@ impl Core {
             messages,
             tools,
             max_output_tokens,
-            timeout_ms: if self.models.timeout_ms == 0 {
-                DEFAULT_TIMEOUT_MS
-            } else {
-                self.models.timeout_ms
+            timeout_ms: match (self.models.timeout_ms, location) {
+                (0, Location::Cloud) => CLOUD_TIMEOUT_MS,
+                (0, Location::Local) => DEFAULT_TIMEOUT_MS,
+                (chosen, _) => chosen,
             },
         };
 

@@ -850,10 +850,20 @@ impl Loop {
             })
             .collect();
         if !parts.is_empty() {
-            self.messages.push(Message {
-                role: Role::Tool,
-                parts,
-            });
+            // Right after the calls, before a note added meanwhile
+            // (`note_repeat`): providers want the results first.
+            let at = self
+                .messages
+                .iter()
+                .rposition(|m| m.role == Role::Assistant)
+                .map_or(self.messages.len(), |i| i + 1);
+            self.messages.insert(
+                at,
+                Message {
+                    role: Role::Tool,
+                    parts,
+                },
+            );
         }
     }
 
@@ -1395,6 +1405,35 @@ mod tests {
             matches!(&e[0], Effect::InvokeModel(r) if r.op == "7.1.0"),
             "{e:?}"
         );
+    }
+
+    #[test]
+    fn the_repetition_note_comes_after_the_results() {
+        let mut l = Loop::new(config());
+        let mut e = l.step(Event::Start);
+        for _ in 0..3 {
+            let Effect::InvokeModel(r) = &e[0] else {
+                panic!("{e:?}")
+            };
+            e = l.step(Event::ModelReplied {
+                op: r.op.clone(),
+                reply: reply(vec![call("a", "fs_list", r#"{"path":"~/Downloads"}"#)]),
+            });
+            let Effect::CallTools(calls) = &e[0] else {
+                panic!("{e:?}")
+            };
+            e = l.step(Event::ToolSettled {
+                op: calls[0].op.clone(),
+                state: done("[]"),
+            });
+        }
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        let end = &r.messages[r.messages.len() - 3..];
+        let roles: Vec<Role> = end.iter().map(|m| m.role).collect();
+        assert_eq!(roles, [Role::Assistant, Role::Tool, Role::User]);
+        assert!(format!("{:?}", end[2]).contains("[Repetition]"));
     }
 
     #[test]
