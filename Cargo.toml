@@ -45,9 +45,12 @@ servo-net = { path = "third_party/servo-net" }
 # third_party/servo-layout/HUBIO.md.
 servo-layout = { path = "third_party/servo-layout" }
 
-# Drawing a PDF page unoptimised takes seconds: the demo runs in debug.
-[profile.dev.package]
-hayro.opt-level = 3
-hayro-interpret.opt-level = 3
-hayro-syntax.opt-level = 3
-vello_cpu.opt-level = 3
+# The demo runs in debug. Without this, Servo and the readers of documents run
+# unoptimised: ten times slower, one feels it at each click. Our own crates
+# stay as quick to build as before; what they depend on is built once.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+# Reading a workbook, a document, a folder: loops over tens of thousands of things.
+[profile.dev.package.hubio-tools]
+opt-level = 2

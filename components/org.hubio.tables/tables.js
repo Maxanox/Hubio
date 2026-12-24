@@ -15,6 +15,8 @@ const FOLDER = "~/Documents/Tables";
 const REFRESH_MS = 3000;
 const WIDTH = 90; // largeur d'une colonne par défaut, en px (celle du cœur)
 const HEIGHT = 26; // hauteur d'une ligne, en px
+const MAX_ROWS = 200_000;
+const MAX_AREA = 200_000; // cells asked at once (MAX_VIEW in the core)
 const MAX_EDITS = 64; // éditions par appel (celles du cœur)
 
 const FORMATS = [
@@ -83,6 +85,8 @@ const state = {
   active: { r: 1, c: 1 }, // la cellule active
   end: { r: 1, c: 1 }, // l'autre coin de la sélection
   dragging: false, // on étend la sélection à la souris
+  dirty: false, // the page shows something the core has not confirmed
+  moving: false, // rows, columns or a sheet's name are changing
   edition: null, // { r, c, field, bar, typed, point }
   rowsMin: 0, // lignes et colonnes demandées en plus (en défilant)
   colsMin: 0,
@@ -98,7 +102,8 @@ const state = {
   renamed: false, // un onglet est en train d'être renommé
 };
 
-/** Les cases de la grille dessinée : td[ligne][colonne]. */
+/** The cells drawn: td[row][column]. Only the rows near what is in sight are
+ *  (`showBlocks`), a row that isn't has no entry. */
 let cases = [];
 let colHeaders = [];
 let rowHeaders = [];
@@ -193,6 +198,13 @@ function dimensions() {
 const cellAt = (r, c) => state.cells.get(cellName(r, c));
 const styleOf = (cell) => (cell && cell.s != null ? state.styles[cell.s] || {} : {});
 const isCsv = () => state.data?.kind === "csv";
+/** What to write for the same cell again. A number shown as a date or a
+ *  percentage goes as the number it is: "15 Dec 2026" would come back a text. */
+const again = (cell) =>
+  cell?.t === "n" && typeof cell.n === "number" && !cell.in?.startsWith("=") ? String(cell.n) : cell?.in ?? null;
+/** What a cell holds, for the one who edits it. A .csv has no way to say that a text
+ *  is one: the quote the core puts in front of it is not shown. */
+const typed = (cell) => (isCsv() ? (cell?.in ?? "").replace(/^'/, "") : cell?.in ?? "");
 
 // Couleurs : une couleur très sombre (le noir d'un fichier Excel) ne se lit
 // pas sur le fond sombre de Hubio ; un fond clair demande un texte sombre.
@@ -339,6 +351,8 @@ async function open(path, sheet = null) {
   state.undo = [];
   state.redo = [];
   state.stale = false;
+  ui.address.textContent = "";
+  ui.input.value = "";
   const t = tables.get(path);
   if (t) t.isNew = false;
   keep(SETTINGS.last, path);
@@ -369,15 +383,37 @@ function requestedRange() {
   const d = state.data;
   if (!d || d.sheet !== state.sheet) return undefined;
   const filled = parseRange(d.filledRange);
-  const rows = Math.min(2000, Math.max(60, (filled ? filled.r2 : 0) + 30, state.rowsMin));
-  const cols = Math.min(200, Math.max(12, (filled ? filled.c2 : 0) + 4, state.colsMin));
-  // Pas plus de 40 000 cellules à la fois (le cœur refuse au-delà).
-  const l = Math.min(rows, Math.floor(40000 / cols));
+  const rows = Math.min(MAX_ROWS, Math.max(60, (filled ? filled.r2 : 0) + 30, state.rowsMin));
+  let cols = Math.min(200, Math.max(12, (filled ? filled.c2 : 0) + 4, state.colsMin));
+  // The core refuses a larger area: the empty columns go first.
+  if (filled && filled.r2 * cols > MAX_AREA) cols = Math.min(200, filled.c2);
+  const l = Math.min(rows, Math.floor(MAX_AREA / cols));
   return `A1:${cellName(l, cols)}`;
 }
 
-/** Relit la feuille montrée. `quiet` : ne redessine que si elle a changé. */
+/** Whether something filled is further than what is shown. */
+function cut() {
+  const filled = parseRange(state.data?.filledRange);
+  const { rows, cols } = dimensions();
+  return !!filled && (filled.r2 > rows || filled.c2 > cols);
+}
+
+/** What is on screen is not, or no longer, the sheet one would write in:
+ *  another one is about to show, or its rows and columns are moving. */
+const unsettled = () => !!state.data && (state.data.sheet !== state.sheet || !!state.moving);
+
 let loads = 0;
+let lastAsked = "";
+/** What the core leaves out: `in` when it is what shows, `n` when `v` reads as it. */
+function complete(cells) {
+  for (const x of cells) {
+    if (x.v == null) continue;
+    x.in ??= x.v;
+    if (x.t === "n") x.n ??= Number(x.v);
+  }
+}
+
+/** Reads the sheet shown again. `quiet`: only if its file has changed. */
 async function load(quiet = false) {
   const path = state.current;
   if (!path || state.seen === Infinity) return;
@@ -387,30 +423,41 @@ async function load(quiet = false) {
     if (state.sheet) args.sheet = state.sheet;
     const range = requestedRange();
     if (range) args.range = range;
+    // The same question again: the core answers only if the file has changed.
+    const asked = JSON.stringify(args);
+    if (quiet && !state.stale && !state.dirty && state.data?.stamp && asked === lastAsked) args.known = state.data.stamp;
     const r = await hubio.call("sheet_view", args);
+    if (r.same) return;
+    complete(r.cells);
     // Another load, or something written meanwhile: this answer is of before.
     if (path !== state.current || turn !== loads || state.busy) return;
+    lastAsked = asked;
     revisions.set(path, r.revision);
     // Un classeur recréé au même chemin repart de zéro.
     if (state.seen > r.revision) {
       state.seen = 0;
       return load(quiet);
     }
-    const before = state.data ? JSON.stringify(state.data) : "";
+    if (r.kind === "csv") r.widths = widthsFor(r.cells);
     const otherSheet = state.data && state.data.sheet !== r.sheet;
     state.data = r;
     state.sheet = r.sheet;
-    if (quiet && !state.stale && before === JSON.stringify(r)) return;
+    state.dirty = false;
+    state.moving = false;
     state.cells = new Map(r.cells.map((x) => [x.a, x]));
     state.styles = r.styles || [];
+    r.room = roomFor(r.cells, r.widths);
     if (otherSheet) {
       state.active = { r: 1, c: 1 };
       state.end = { r: 1, c: 1 };
     }
     state.changed = new Map(changesHere().map((x) => [x.cell, x]));
     renderWorkbook();
+    // The first answer keeps to the core's own bounds: more fits, maybe.
+    if (cut() && requestedRange() !== r.range) load();
   } catch (e) {
     if (path !== state.current || turn !== loads) return;
+    state.moving = false;
     // Une feuille disparue (renommée par un agent ?) : la première.
     if (state.sheet && /no sheet|not a sheet|unknown sheet/i.test(e.message)) {
       state.sheet = null;
@@ -552,7 +599,6 @@ async function sendAll() {
   sending = false;
   state.busy = false;
   await load();
-  if (!state.busy && state.data) widen();
 }
 
 async function send(batch) {
@@ -607,12 +653,18 @@ async function untouched(path, batch) {
     const now = new Map();
     let revision = null;
     for (const sheet of new Set([...seen.values()].map((x) => x.sheet))) {
-      const r = await hubio.call("sheet_view", { path, sheet });
+      const at = [...seen.values()].filter((x) => x.sheet === sheet).map((x) => readCell(x.a));
+      const range = rangeText({
+        r1: Math.min(...at.map((q) => q.r)), c1: Math.min(...at.map((q) => q.c)),
+        r2: Math.max(...at.map((q) => q.r)), c2: Math.max(...at.map((q) => q.c)),
+      });
+      const r = await hubio.call("sheet_view", { path, sheet, range });
+      complete(r.cells);
       if (r.sheet !== sheet || (revision != null && revision !== r.revision)) return false;
       revision = r.revision;
       for (const x of r.cells) if (x.in) now.set(`${sheet}!${x.a}`, x.in);
     }
-    for (const [key, x] of seen) if ((now.get(key) ?? "") !== x.text) return false;
+    for (const [key, x] of seen) if (x.text != null && (now.get(key) ?? "") !== x.text) return false;
     if (revision != null) revisions.set(path, revision);
     return revision != null;
   } catch {
@@ -664,7 +716,7 @@ function restoreRange(p) {
   const rows = [];
   for (let r = p.r1; r <= p.r2; r++) {
     const row = [];
-    for (let c = p.c1; c <= p.c2; c++) row.push(cellAt(r, c)?.in ?? null);
+    for (let c = p.c1; c <= p.c2; c++) row.push(again(cellAt(r, c)));
     rows.push(row);
   }
   return { kind: "writeCells", sheet: state.sheet, topLeft: cellName(p.r1, p.c1), rows };
@@ -711,6 +763,7 @@ function inverse(edits) {
 
 /** Shows the edits right away, before the core has computed anything. */
 function applyHere(edits) {
+  state.dirty = true;
   const styles = new Map();
   for (const e of edits) {
     if (e.sheet !== state.sheet) continue;
@@ -757,13 +810,14 @@ function put(r, c, text) {
     // A formula shows once the core has computed it.
     cell.v = t.startsWith("=") ? "" : t.replace(/^'/, "");
   }
-  if (cell.in == null && cell.s == null) state.cells.delete(a);
-  else state.cells.set(a, cell);
+  // Ours until the core's own version is read: `untouched` can't compare it.
+  cell.ours = true;
+  state.cells.set(a, cell);
 }
 
 /** What the user does to cells: shown now, written, and undone by Ctrl+Z. */
 function change(edits, to = state.undo) {
-  if (!state.data || !edits.length) return Promise.resolve(false);
+  if (!state.data || !edits.length || unsettled()) return Promise.resolve(false);
   if (state.data.readOnly) {
     message(readOnly(), true);
     return Promise.resolve(false);
@@ -774,7 +828,10 @@ function change(edits, to = state.undo) {
     for (const p of ranges) {
       const q = e.kind === "clearCells" ? cellsIn(p) : p;
       for (let r = q.r1; r <= q.r2; r++) {
-        for (let c = q.c1; c <= q.c2; c++) cells.push([cellName(r, c), cellAt(r, c)?.in ?? ""]);
+        for (let c = q.c1; c <= q.c2; c++) {
+          const cell = cellAt(r, c);
+          cells.push([cellName(r, c), cell?.ours ? null : cell?.in ?? ""]);
+        }
       }
     }
   }
@@ -783,13 +840,19 @@ function change(edits, to = state.undo) {
   if (to.length > 100) to.shift();
   if (to === state.undo && !turning) state.redo = [];
   applyHere(edits);
-  for (const [a] of cells) writtenColumns.add(readCell(a).c);
   return save(edits, entry);
 }
 
 /** Écrit des valeurs (comme tapées) à partir d'une cellule. */
 function write(r, c, rows, more = []) {
   const width = Math.max(...rows.map((l) => l.length));
+  const { r2, c2 } = { r2: r + rows.length - 1, c2: c + width - 1 };
+  if (r2 > dimensions().rows) moreRows(r2 + 30);
+  if (cut() && (r2 > dimensions().rows || c2 > dimensions().cols)) {
+    // What is there doesn't show: Ctrl+Z could not put it back.
+    message("That goes past what Tables shows of this sheet.", true);
+    return Promise.resolve(false);
+  }
   const values = rows.map((l) => {
     const full = l.map((v) => (v === "" || v == null ? null : v));
     while (full.length < width) full.push(null);
@@ -816,6 +879,10 @@ async function turnBack(from, to, nothing) {
     return;
   }
   if (entry.sheet !== state.sheet) await switchSheet(entry.sheet);
+  if (unsettled() || entry.sheet !== state.sheet) {
+    from.push(entry);
+    return;
+  }
   const p = entry.range;
   selectRange({ r: p.r1, c: p.c1 }, { r: p.r2, c: p.c2 });
   view(p.r1, p.c1);
@@ -945,6 +1012,7 @@ function renderWorkbook(error) {
   if (state.data?.readOnly) ui.reading.textContent = readOnly();
   if (error || !state.data) {
     cases = [];
+    blocks = [];
     drawn = "";
     ui.zone.textContent = "";
     ui.zone.appendChild(el("div", error ? "loading error" : "loading", error || "Loading…"));
@@ -969,21 +1037,22 @@ function renderWorkbook(error) {
 function gridLook() {
   const d = state.data;
   const { rows, cols } = dimensions();
-  return JSON.stringify([state.current, d.sheet, rows, cols, d.widths, d.frozenRows, d.frozenColumns]);
+  return JSON.stringify([state.current, d.sheet, rows, cols, d.widths, d.room, d.frozenRows, d.frozenColumns]);
 }
 
 /** Paints the cells that are not as they were painted last. */
 function paintChanged() {
   if (!drawn) return;
-  const touched = new Set();
-  for (const a of new Set([...painted.keys(), ...state.cells.keys(), ...state.changed.keys()])) {
-    const { r, c } = readCell(a);
-    const td = cases[r]?.[c];
-    if (!td || (painted.get(a) ?? "") === signature(a)) continue;
-    paintCell(td, r, c);
-    touched.add(r);
-  }
-  for (const r of touched) spill(r);
+  cases.forEach((line, r) => {
+    let touched = false;
+    for (let c = 1; c < line?.length; c++) {
+      const a = cellName(r, c);
+      if ((painted.get(a) ?? "") === signature(a)) continue;
+      paintCell(line[c], r, c);
+      touched = true;
+    }
+    if (touched) spill(r);
+  });
 }
 
 function signature(a) {
@@ -1011,24 +1080,29 @@ function textWidth(cell) {
   return styleOf(cell).b ? width * 1.05 : width;
 }
 
-/** The columns just written that nobody sized: wide enough for their numbers. */
-const writtenColumns = new Set();
-const widened = new Set();
-function widen() {
-  const columns = [...writtenColumns];
-  writtenColumns.clear();
-  if (isCsv() || !drawn) return;
-  for (const c of columns) {
-    const auto = `${state.current}|${state.sheet}|${c}`;
-    if (state.data.widths?.[letter(c)] && !widened.has(auto)) continue;
-    let width = 0;
-    for (const cell of state.cells.values()) {
-      if (cell.t === "n" && readCell(cell.a).c === c) width = Math.max(width, textWidth(cell));
-    }
-    if (width <= widthOf(c) - 13 || width > 400) continue;
-    widened.add(auto);
-    setWidth(c, Math.ceil(width + 18));
+/** A .csv says nothing of its widths: each column takes that of its texts. */
+function widthsFor(cells) {
+  const widest = {};
+  for (const cell of cells) {
+    const { r, c } = readCell(cell.a);
+    if (cell.v && r <= 500) widest[letter(c)] = Math.max(widest[letter(c)] ?? 0, textWidth(cell));
   }
+  for (const c in widest) widest[c] = Math.ceil(Math.max(60, Math.min(320, widest[c] + 18)));
+  return widest;
+}
+
+/** The columns nobody sized whose numbers need more room: they get it on
+ *  screen, the file is left as it is. */
+function roomFor(cells, widths) {
+  const wide = {};
+  for (const cell of cells) {
+    if (cell.t !== "n" || cell.v.length < 8) continue;
+    const c = letter(readCell(cell.a).c);
+    if (widths?.[c]) continue;
+    const width = Math.ceil(textWidth(cell) + 18);
+    if (width > (wide[c] ?? WIDTH) && width <= 400) wide[c] = width;
+  }
+  return wide;
 }
 
 /** A long text goes on over the empty cells after it. */
@@ -1046,7 +1120,7 @@ function spill(r) {
     room = cell?.v || cell?.in || c <= (state.data.frozenColumns || 0) + 1 ? 0 : room + wide;
   }
 }
-const widthOf = (c) => Number(state.data.widths?.[letter(c)]) || WIDTH;
+const widthOf = (c) => Number(state.data.widths?.[letter(c)] ?? state.data.room?.[letter(c)]) || WIDTH;
 
 let tabsDrawn = "";
 function drawTabs(again = false) {
@@ -1113,7 +1187,7 @@ function drawGrid() {
   width(corner, 0);
   corner.addEventListener("mousedown", (e) => {
     e.preventDefault();
-    selectRange({ r: 1, c: 1 }, { r: rows, c: cols });
+    selectRange({ r: 1, c: 1 }, { r: dimensions().rows, c: cols });
   });
   tr.appendChild(corner);
   colHeaders = [null];
@@ -1123,12 +1197,12 @@ function drawGrid() {
     th.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const p = range();
-      if (e.button === 0 && p.r1 === 1 && p.r2 === rows && p.c1 === c && p.c2 === c && !e.shiftKey) {
+      if (e.button === 0 && p.r1 === 1 && p.r2 === dimensions().rows && p.c1 === c && p.c2 === c && !e.shiftKey) {
         columnMenu(c, th);
         return;
       }
-      if (e.shiftKey) selectRange({ r: 1, c: state.active.c }, { r: rows, c });
-      else selectRange({ r: 1, c }, { r: rows, c });
+      if (e.shiftKey) selectRange({ r: 1, c: state.active.c }, { r: dimensions().rows, c });
+      else selectRange({ r: 1, c }, { r: dimensions().rows, c });
     });
     th.addEventListener("contextmenu", (e) => {
       e.preventDefault();
@@ -1141,51 +1215,200 @@ function drawGrid() {
   table.appendChild(thead);
 
   painted.clear();
-  const filledRows = new Set([...state.cells.keys()].map((a) => readCell(a).r));
-  const tbody = el("tbody");
-  cases = [null];
-  rowHeaders = [null];
-  for (let r = 1; r <= rows; r++) {
-    const row = el("tr");
-    const th = el("th", "row-number", String(r));
-    width(th, 0);
-    th.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      const p = range();
-      if (e.button === 0 && p.c1 === 1 && p.c2 === cols && p.r1 === r && p.r2 === r && !e.shiftKey) {
-        rowMenu(r, th);
-        return;
-      }
-      if (e.shiftKey) selectRange({ r: state.active.r, c: 1 }, { r, c: cols });
-      else selectRange({ r, c: 1 }, { r, c: cols });
-    });
-    th.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      rowMenu(r, th);
-    });
-    rowHeaders.push(th);
-    row.appendChild(th);
-    const line = [null];
-    for (let c = 1; c <= cols; c++) {
-      const td = el("td", "cell");
-      width(td, c);
-      td.appendChild(el("div", "v"));
-      paintCell(td, r, c);
-      td.dataset.r = r;
-      td.dataset.c = c;
-      line.push(td);
-      row.appendChild(td);
-    }
-    cases.push(line);
-    tbody.appendChild(row);
+  cases = [];
+  rowHeaders = [];
+  // No more than half of the view: the rest must stay within reach.
+  frozen.rows = Math.min(d.frozenRows || 0, rows, Math.floor((ui.zone.clientHeight || 600) / 2 / HEIGHT));
+  frozen.columns = Math.min(d.frozenColumns || 0, cols);
+  for (let w = 0, c = 1; c <= frozen.columns; c++) {
+    w += widths[c];
+    if (w > (ui.zone.clientWidth || 800) / 2) frozen.columns = c - 1;
   }
-  table.appendChild(tbody);
-  for (let r = 1; r <= rows; r++) if (filledRows.has(r)) spill(r);
+  frozen.lefts = [0];
+  let left = widths[0];
+  for (let c = 1; c <= frozen.columns; c++) {
+    frozen.lefts.push(left);
+    colHeaders[c].style.left = `${left}px`;
+    colHeaders[c].classList.add("frozen-c");
+    left += widths[c];
+  }
+  frozen.width = left - widths[0];
+  // The frozen rows are straight in the table: in a block, they would leave
+  // with it. The others come by blocks, empty until they are near.
+  for (let r = 1; r <= frozen.rows; r++) table.appendChild(buildRow(r, cols));
+  blocks = [];
   ui.zone.textContent = "";
   ui.zone.appendChild(table);
+  addBlocks(frozen.rows + 1, rows);
+  // The whole row sticks at the top (a cell would stay held in its row).
+  frozen.top = table.querySelector("thead").getBoundingClientRect().height;
+  for (let r = 1; r <= frozen.rows; r++) {
+    const row = rowHeaders[r].parentElement;
+    row.style.top = `${frozen.top}px`;
+    frozen.top += row.getBoundingClientRect().height;
+  }
   ui.zone.scrollTop = scrolling.top;
   ui.zone.scrollLeft = scrolling.left;
-  freeze();
+  showBlocks();
+}
+
+/** What stays in sight: how many rows and columns, and the room they take. */
+const frozen = { rows: 0, columns: 0, lefts: [], top: 0, width: 0 };
+const BLOCK = 30; // rows
+/** The rows below the frozen ones: { r1, r2, box, height, built }. */
+let blocks = [];
+
+function buildRow(r, cols) {
+  const row = el("tr");
+  const th = el("th", "row-number", String(r));
+  th.style.width = "44px";
+  th.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const p = range();
+    if (e.button === 0 && p.c1 === 1 && p.c2 === cols && p.r1 === r && p.r2 === r && !e.shiftKey) {
+      rowMenu(r, th);
+      return;
+    }
+    if (e.shiftKey) selectRange({ r: state.active.r, c: 1 }, { r, c: cols });
+    else selectRange({ r, c: 1 }, { r, c: cols });
+  });
+  th.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    rowMenu(r, th);
+  });
+  rowHeaders[r] = th;
+  row.appendChild(th);
+  const line = [null];
+  for (let c = 1; c <= cols; c++) {
+    const td = el("td", "cell");
+    td.style.width = `${widthOf(c)}px`;
+    td.appendChild(el("div", "v"));
+    if (c <= frozen.columns) {
+      td.style.left = `${frozen.lefts[c]}px`;
+      td.classList.add("frozen-c");
+      if (c === frozen.columns) td.classList.add("frozen-edge-c");
+    }
+    paintCell(td, r, c);
+    td.dataset.r = r;
+    td.dataset.c = c;
+    line.push(td);
+    row.appendChild(td);
+  }
+  cases[r] = line;
+  if (r <= frozen.rows) {
+    row.classList.add("frozen-row");
+    for (const x of [th, ...line.slice(1)]) {
+      x.classList.add("frozen-r");
+      if (r === frozen.rows) x.classList.add("frozen-edge-r");
+    }
+  }
+  if (line.some((td, c) => c && cellAt(r, c)?.v)) spill(r);
+  mark(r);
+  return row;
+}
+
+/** What is selected, pointed at or about to be filled, on a row just built. */
+function mark(r) {
+  const p = range();
+  const line = cases[r];
+  const put = (q, name) => {
+    if (!q || r < q.r1 || r > q.r2) return;
+    for (let c = q.c1; c <= Math.min(q.c2, line.length - 1); c++) line[c].classList.add(name);
+  };
+  put(p, "chosen");
+  if (r >= p.r1 && r <= p.r2) rowHeaders[r].classList.add("inside");
+  if (state.active.r === r) line[state.active.c]?.classList.add("active");
+  put(pointedRange, "pointed");
+  put(state.filling?.to, "filling");
+}
+
+function build(block) {
+  const rows = document.createDocumentFragment();
+  const { cols } = dimensions();
+  for (let r = block.r1; r <= block.r2; r++) rows.appendChild(buildRow(r, cols));
+  block.box.style.height = "";
+  block.box.appendChild(rows);
+  block.built = true;
+}
+
+/** More empty rows below. What is filled is here already, unless the sheet is
+ *  too large to be shown whole. */
+function moreRows(rows) {
+  const had = dimensions().rows;
+  state.rowsMin = Math.max(state.rowsMin, rows);
+  const range = requestedRange();
+  const { r2 } = parseRange(range);
+  const filled = parseRange(state.data.filledRange);
+  if (r2 <= had) return;
+  if (filled && filled.r2 > had) {
+    load();
+    return;
+  }
+  lastAsked = lastAsked.replace(`"range":"${state.data.range}"`, `"range":"${range}"`);
+  state.data.range = range;
+  addBlocks(had + 1, r2);
+  drawn = gridLook();
+  showBlocks();
+}
+
+function addBlocks(from, rows) {
+  const table = ui.zone.querySelector(".grid");
+  for (let r = from; r <= rows; r += BLOCK) {
+    const block = { r1: r, r2: Math.min(rows, r + BLOCK - 1), box: el("tbody"), built: false };
+    block.height = (block.r2 - r + 1) * HEIGHT;
+    block.box.style.height = `${block.height}px`;
+    blocks.push(block);
+    table.appendChild(block.box);
+  }
+}
+
+/** Back to an empty box of the same height. */
+function unbuild(block) {
+  block.height = block.box.getBoundingClientRect().height;
+  block.box.style.height = `${block.height}px`;
+  block.box.textContent = "";
+  block.built = false;
+  for (let r = block.r1; r <= block.r2; r++) {
+    for (let c = 1; c < cases[r].length; c++) painted.delete(cellName(r, c));
+    delete cases[r];
+    delete rowHeaders[r];
+  }
+}
+
+/** Builds the rows in sight and around, and lets go of those far away. */
+function showBlocks() {
+  if (!blocks.length) return;
+  const { scrollTop, clientHeight } = ui.zone;
+  let top = frozen.top;
+  const added = [];
+  let above = 0;
+  for (const b of blocks) {
+    const bottom = top + b.height;
+    const near = (px) => bottom > scrollTop - px && top < scrollTop + clientHeight + px;
+    if (!b.built && near(400)) {
+      build(b);
+      added.push([b, top]);
+    } else if (b.built && !near(1600) && !(state.edition && state.edition.r >= b.r1 && state.edition.r <= b.r2)) {
+      unbuild(b);
+    }
+    top = bottom;
+  }
+  // Rows taller than thought (a text on several lines): what is in sight
+  // doesn't move.
+  for (const [b, at] of added) {
+    const height = b.box.getBoundingClientRect().height;
+    if (at + b.height <= scrollTop) above += height - b.height;
+    b.height = height;
+  }
+  if (above) ui.zone.scrollTop = scrollTop + above;
+  if (added.length) placeHandle(range());
+}
+
+/** The row `r`, built if it wasn't. */
+function rowAt(r) {
+  const block = blocks.find((b) => r >= b.r1 && r <= b.r2);
+  if (block && !block.built) build(block);
+  return cases[r];
 }
 
 const STAYS = ["chosen", "active", "edition", "pointed", "filling", "frozen-r", "frozen-c", "frozen-edge-r", "frozen-edge-c"];
@@ -1221,56 +1444,24 @@ function paintCell(td, r, c) {
   td.title = cut ? cell.v : x ? `Agent · ${timeAgo(x.at)} · was ${x.before == null || x.before === "" ? "empty" : `“${x.before}”`}` : "";
 }
 
-/** Les lignes et colonnes figées restent en haut et à gauche au défilement. */
-function freeze() {
-  const d = state.data;
-  const fr = Math.min(d.frozenRows || 0, cases.length - 1);
-  const fc = Math.min(d.frozenColumns || 0, (cases[1]?.length || 1) - 1);
-  if (!fr && !fc) return;
-  const head = ui.zone.querySelector("thead tr");
-  let top = head ? head.getBoundingClientRect().height : HEIGHT;
-  for (let r = 1; r <= fr; r++) {
-    const h = rowHeaders[r].getBoundingClientRect().height;
-    // La ligne entière colle en haut (une case collante resterait prise
-    // dans sa ligne) ; ses cases prennent le fond.
-    const row = rowHeaders[r].parentElement;
-    row.style.top = `${top}px`;
-    row.classList.add("frozen-row");
-    for (const x of [rowHeaders[r], ...cases[r].slice(1)]) x.classList.add("frozen-r");
-    top += h;
-  }
-  if (fr) for (const x of [rowHeaders[fr], ...cases[fr].slice(1)]) x.classList.add("frozen-edge-r");
-  let left = 44;
-  for (let c = 1; c <= fc; c++) {
-    const w = colHeaders[c].getBoundingClientRect().width;
-    for (let r = 1; r < cases.length; r++) {
-      cases[r][c].style.left = `${left}px`;
-      cases[r][c].classList.add("frozen-c");
-      if (c === fc) cases[r][c].classList.add("frozen-edge-c");
-    }
-    colHeaders[c].style.left = `${left}px`;
-    colHeaders[c].classList.add("frozen-c");
-    left += w;
-  }
-}
-
 /** Marque la sélection, met à jour la barre de formule et le statut. */
 function paintSelection() {
-  if (!cases.length) return;
+  if (!drawn && !blocks.length) return;
   for (const td of ui.zone.querySelectorAll(".chosen, .active")) td.classList.remove("chosen", "active");
   for (const th of ui.zone.querySelectorAll("th.inside")) th.classList.remove("inside");
   const p = range();
   const { rows, cols } = dimensions();
   for (let r = p.r1; r <= Math.min(p.r2, rows); r++) {
-    rowHeaders[r]?.classList.add("inside");
-    for (let c = p.c1; c <= Math.min(p.c2, cols); c++) cases[r]?.[c]?.classList.add("chosen");
+    if (!cases[r]) continue;
+    rowHeaders[r].classList.add("inside");
+    for (let c = p.c1; c <= Math.min(p.c2, cols); c++) cases[r][c].classList.add("chosen");
   }
   for (let c = p.c1; c <= Math.min(p.c2, cols); c++) colHeaders[c]?.classList.add("inside");
   const td = cases[state.active.r]?.[state.active.c];
   if (td) td.classList.add("active");
   ui.address.textContent = rangeText(p);
   const cell = cellAt(state.active.r, state.active.c);
-  if (!state.edition) ui.input.value = cell?.in ?? "";
+  if (!state.edition) ui.input.value = typed(cell);
   placeHandle(p);
   const s = styleOf(cell);
   for (const b of ui.tools.querySelectorAll("[data-f]")) {
@@ -1295,15 +1486,20 @@ function placeHandle(p) {
 /** En bas à droite : somme, moyenne et nombre des cellules choisies. */
 function status() {
   const p = range();
-  ui.status.textContent = "";
+  const { rows, cols } = dimensions();
+  ui.status.textContent = cut() ? `Shown up to ${cellName(rows, cols)}: the sheet goes further` : "";
   if (p.r1 === p.r2 && p.c1 === p.c2) return;
   let n = 0;
   let numbers = 0;
   let sum = 0;
   let readable = true;
-  for (const cell of state.cells.values()) {
-    const q = readCell(cell.a);
-    if (!cell.in || q.r < p.r1 || q.r > p.r2 || q.c < p.c1 || q.c > p.c2) continue;
+  const filled = parseRange(state.data.filledRange) ?? { r2: 0, c2: 0 };
+  const chosen = [];
+  for (let r = p.r1; r <= Math.min(p.r2, filled.r2); r++) {
+    for (let c = p.c1; c <= Math.min(p.c2, filled.c2); c++) chosen.push(cellAt(r, c));
+  }
+  for (const cell of chosen) {
+    if (!cell?.in) continue;
     n++;
     if (cell.t !== "n") continue;
     if (typeof cell.n !== "number") readable = false;
@@ -1323,15 +1519,20 @@ function status() {
 // ---- Choisir, éditer ----------------------------------------------------------------
 
 function view(r, c) {
-  const td = cases[r]?.[c];
+  const td = rowAt(r)?.[c];
   if (!td) return;
   const z = ui.zone.getBoundingClientRect();
   const b = td.getBoundingClientRect();
-  const head = HEIGHT + 2;
-  if (b.top < z.top + head) ui.zone.scrollTop -= z.top + head - b.top;
-  else if (b.bottom > z.bottom) ui.zone.scrollTop += b.bottom - z.bottom;
-  if (b.left < z.left + 44) ui.zone.scrollLeft -= z.left + 44 - b.left;
-  else if (b.right > z.right) ui.zone.scrollLeft += b.right - z.right;
+  const head = z.top + frozen.top + 2;
+  const side = z.left + 44 + frozen.width;
+  if (r <= frozen.rows) {
+    // Always in sight.
+  } else if (b.top < head) ui.zone.scrollTop -= head - b.top;
+  else if (b.bottom > z.top + ui.zone.clientHeight) ui.zone.scrollTop += b.bottom - z.top - ui.zone.clientHeight;
+  if (c <= frozen.columns) return showBlocks();
+  if (b.left < side) ui.zone.scrollLeft -= side - b.left;
+  else if (b.right > z.left + ui.zone.clientWidth) ui.zone.scrollLeft += b.right - z.left - ui.zone.clientWidth;
+  showBlocks();
 }
 
 function choose(r, c, extend = false) {
@@ -1341,9 +1542,12 @@ function choose(r, c, extend = false) {
   state.tabFrom = null;
   // Au-delà de ce qui est dessiné : on demande plus de lignes ou de colonnes.
   if (r > rows || c > cols) {
-    state.rowsMin = Math.max(state.rowsMin, r + 30);
     state.colsMin = Math.max(state.colsMin, c + 4);
-    load().then(() => view(r, c));
+    if (c <= cols) moreRows(r + 30);
+    else load().then(() => view(r, c));
+    // Never on a row the page can't show.
+    r = Math.min(r, Math.max(dimensions().rows, parseRange(requestedRange())?.r2 ?? 1));
+    c = Math.min(c, 200);
   }
   if (extend) state.end = { r, c };
   else {
@@ -1366,7 +1570,7 @@ function selectRange(a, b) {
 /** Writes in the active cell: from `start` when one types on it, else in
  *  what it holds. `bar`: in the formula bar. */
 function startEdit(start = null, bar = false) {
-  if (!state.data) return;
+  if (!state.data || unsettled()) return;
   if (state.data.readOnly) {
     message(readOnly(), true);
     if (bar) ui.input.blur();
@@ -1380,13 +1584,15 @@ function startEdit(start = null, bar = false) {
     paintSelection();
     return;
   }
+  // Typing brings the cell back in sight.
+  view(r, c);
   const td = cases[r]?.[c];
   if (!td) return;
   const cell = cellAt(r, c);
   const field = el("input", "editor");
   field.type = "text";
   field.spellcheck = false;
-  field.value = start != null ? start : cell?.in ?? "";
+  field.value = start != null ? start : typed(cell);
   td.classList.add("edition");
   td.appendChild(field);
   // `typed`: the arrows leave the cell, as in any spreadsheet; opened on
@@ -1496,11 +1702,13 @@ function point(start, end) {
   closeHints();
 }
 
+let pointedRange = null;
 function markPointed(p) {
+  pointedRange = p;
   for (const td of ui.zone.querySelectorAll(".pointed")) td.classList.remove("pointed");
   if (!p) return;
   for (let r = p.r1; r <= Math.min(p.r2, cases.length - 1); r++) {
-    for (let c = p.c1; c <= p.c2; c++) cases[r][c]?.classList.add("pointed");
+    for (let c = p.c1; c <= p.c2; c++) cases[r]?.[c]?.classList.add("pointed");
   }
 }
 
@@ -1697,13 +1905,14 @@ function closed(text) {
 async function commitEdit(dr = 0, dc = 0) {
   const ed = state.edition;
   if (!ed) return;
-  const text = closed(ed.field.value);
+  // In a .csv, a first quote is part of the text.
+  const text = isCsv() ? ed.field.value.replace(/^'/, "''") : closed(ed.field.value);
   const tabFrom = state.tabFrom;
   finishEdit();
   ui.zone.focus();
-  const before = cellAt(ed.r, ed.c)?.in ?? "";
+  const before = typed(cellAt(ed.r, ed.c));
   let done = null;
-  if (text === before) paintSelection();
+  if (ed.field.value === before) paintSelection();
   else if (isCsv() && text.startsWith("=")) {
     message("A .csv keeps values only: use “Save as workbook” for formulas.", true);
   } else done = write(ed.r, ed.c, [[text]]);
@@ -1789,11 +1998,12 @@ ui.zone.addEventListener("dblclick", (e) => {
 // Plus bas : plus de lignes.
 ui.zone.addEventListener("scroll", () => {
   const z = ui.zone;
-  if (state.busy || !state.data) return;
+  if (!state.data) return;
+  showBlocks();
+  if (state.busy) return;
   const { rows, cols } = dimensions();
-  if (z.scrollTop + z.clientHeight > z.scrollHeight - 300 && rows < 2000) {
-    state.rowsMin = rows + 60;
-    load();
+  if (z.scrollTop + z.clientHeight > z.scrollHeight - 300 && rows < MAX_ROWS && (rows + 1) * cols < MAX_AREA) {
+    moreRows(rows + 60);
   } else if (z.scrollLeft + z.clientWidth > z.scrollWidth - 200 && cols < 200) {
     state.colsMin = cols + 6;
     load();
@@ -1849,6 +2059,9 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "Home") {
     e.preventDefault();
     choose(ctrl ? 1 : e.shiftKey ? f.r : r, 1, e.shiftKey);
+    if (ctrl) ui.zone.scrollTop = 0;
+    ui.zone.scrollLeft = 0; // even when the first ones are frozen
+    showBlocks();
   } else if (e.key === "End") {
     e.preventDefault();
     const last = parseRange(state.data.filledRange) ?? { r2: 1, c2: 1 };
@@ -1950,7 +2163,7 @@ function takeCells(p, cut) {
     const row = [];
     for (let c = p.c1; c <= p.c2; c++) {
       const cell = cellAt(r, c);
-      row.push({ in: cell?.in ?? null, style: styleOf(cell) });
+      row.push({ in: again(cell), style: styleOf(cell) });
     }
     cells.push(row);
   }
@@ -1978,7 +2191,7 @@ document.addEventListener("paste", (e) => {
   if (!text) return;
   e.preventDefault();
   const clip = state.clip?.text === text.replace(/\r\n?/g, "\n") ? state.clip : null;
-  const source = clip ? clip.cells : rowsOf(text).map((l) => l.map((t) => ({ in: t || null })));
+  const source = clip ? clip.cells : rowsOf(text).map((l) => l.map((t) => ({ in: (isCsv() ? t.replace(/^'/, "''") : t) || null })));
   const h = source.length;
   const w = Math.max(...source.map((l) => l.length));
   const p = range();
@@ -2041,7 +2254,7 @@ function pullTo(r, c) {
 function fillTo(to) {
   const p = range();
   const along = to.c1 === p.c1 && to.c2 === p.c2 ? "row" : "col";
-  const asDate = (cell) => cell?.t === "n" && /[ymd]/i.test(styleOf(cell).fmt || "") && !/[#0]/.test(styleOf(cell).fmt);
+  const asDate = (cell) => cell?.t === "n" && !cell.in?.startsWith("=") && /[ymd]/i.test(styleOf(cell).fmt || "") && !/[#0]/.test(styleOf(cell).fmt);
   const line = (n) => {
     const cells = [];
     if (along === "row") for (let r = p.r1; r <= p.r2; r++) cells.push(cellAt(r, n));
@@ -2082,7 +2295,7 @@ function fillDown() {
   const first = p.r1 === p.r2 ? p.r1 : p.r1 + 1;
   lay(first, p.c1, p.r2 - first + 1, p.c2 - p.c1 + 1, (i, j) => {
     const cell = cellAt(from, p.c1 + j);
-    return { in: cell?.in ? formulas.moved(cell.in, first + i - from, 0) : null, style: styleOf(cell) };
+    return { in: cell?.in ? formulas.moved(again(cell), first + i - from, 0) : null, style: styleOf(cell) };
   });
 }
 
@@ -2161,12 +2374,13 @@ function showWidth(c, width) {
   const table = ui.zone.querySelector(".grid");
   table.style.width = `${parseFloat(table.style.width) + width - parseFloat(colHeaders[c].style.width)}px`;
   colHeaders[c].style.width = `${width}px`;
-  for (let r = 1; r < cases.length; r++) cases[r][c].style.width = `${width}px`;
+  cases.forEach((line) => line?.[c] && (line[c].style.width = `${width}px`));
 }
 
 function setWidth(c, width) {
   showWidth(c, width);
   state.data.widths = { ...state.data.widths, [letter(c)]: width };
+  if (c <= frozen.columns) drawGrid(); // the next frozen ones move
   drawn = gridLook();
   painted.clear();
   paintChanged();
@@ -2224,7 +2438,12 @@ function structure(edit) {
     return;
   }
   // Les adresses changent : ce que Ctrl+Z remettrait ne tombe plus juste.
-  if (edit.kind !== "setColumnWidths" && edit.kind !== "setSheetSettings") forgetUndo();
+  if (unsettled()) return;
+  if (edit.kind !== "setColumnWidths" && edit.kind !== "setSheetSettings") {
+    forgetUndo();
+    if (!state.data.readOnly) state.moving = true;
+  }
+  state.dirty = true;
   return save([edit]);
 }
 
@@ -2315,10 +2534,13 @@ function renameSheet(name, tab) {
     const fresh = field.value.trim();
     if (keepName && fresh && fresh !== name) {
       forgetUndo();
+      // The next load asks for it by its new name.
+      const shown = state.sheet === name;
+      if (shown) state.sheet = fresh;
       const ok = await save([{ kind: "renameSheet", sheet: name, name: fresh }]);
-      if (ok && state.sheet === name) {
-        state.sheet = fresh;
-        keep(SETTINGS.sheet(state.current), fresh);
+      if (shown && state.sheet === fresh) {
+        if (!ok) state.sheet = name;
+        keep(SETTINGS.sheet(state.current), state.sheet);
         await load();
       }
     }

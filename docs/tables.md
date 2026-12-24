@@ -25,7 +25,8 @@ Code : `crates/hubio-tools/src/sheet.rs` (outils), `components/org.hubio.tables/
   fait un `.xlsx` à côté. Ses champs restent le texte du fichier (`50%`,
   `1,000`, `01234`, `true` se réécrivent tels quels), sauf les nombres
   écrits comme le tableur les écrirait ; ses fins de ligne, sa marque
-  d'ordre et ses lignes blanches sont gardées.
+  d'ordre et ses lignes blanches sont gardées. Ce qu'on y tape reste aussi tel
+  quel (`0123`).
 - Le fichier est la source de vérité. La base des documents (`docs.db`,
   décision 50) garde, à chaque version, le contenu de chaque cellule en
   texte, l'auteur et le moment : c'est la révision, et ce qui permet de
@@ -71,12 +72,36 @@ hub. L'agent généraliste a les trois outils et le droit d'écrire dans
   (ajouter, renommer par double-clic, supprimer en deux fois), barre
   d'outils (gras, italique, souligné, barré, couleurs, alignement, retour à
   la ligne, formats de nombre, figer).
-- Clavier : flèches (Maj : étendre), Entrée ou F2 pour éditer, taper
-  remplace, Entrée descend, Tab passe à droite, Échap annule, Suppr vide la
-  sélection, Ctrl+B/I/U, Ctrl+A, Ctrl+Z défait la dernière écriture de
-  l'utilisateur (pas la mise en forme). Copier, couper, coller en texte
-  séparé par des tabulations (comme Excel et Sheets). En tapant une formule,
-  un clic sur une case ajoute son adresse.
+- Écrire se fait à la vitesse de la frappe : ce qui est tapé s'affiche tout
+  de suite, l'enregistrement suit dans une file. Si le fichier a changé
+  entre-temps ailleurs que dans ces cellules, l'écriture passe quand même ;
+  sinon elle est refusée et l'app dit laquelle (« D17 was changed
+  meanwhile »).
+- Clavier : flèches (Maj : étendre ; Ctrl : jusqu'au bout de ce qui est
+  rempli), Début, Fin, Ctrl+Début, Ctrl+Fin, page haut et bas. Entrée ou F2
+  pour éditer, taper remplace (les flèches quittent alors la cellule), Tab
+  passe à droite, Entrée descend et, après une suite de Tab, revient sous la
+  première cellule de la ligne. Échap annule, Suppr vide, Ctrl+B/I/U,
+  Ctrl+A, Ctrl+D (recopier vers le bas), Ctrl+Z et Ctrl+Y (ou Ctrl+Maj+Z),
+  mise en forme comprise.
+- Formules : le nom des fonctions est proposé pendant la frappe avec ce
+  qu'elles attendent ; les flèches ou la souris désignent les cellules ; F4
+  passe de `B2` à `$B$2` ; la parenthèse oubliée est ajoutée. Σ propose la
+  somme de ce qui est au-dessus ou à gauche.
+- Copier, couper, coller : entre deux endroits de l'app, avec les formules
+  (qui suivent) et l'apparence ; avec un autre tableur, en texte séparé par
+  des tabulations.
+- Le coin de la sélection se tire : une formule suit, une suite continue
+  (1, 2 ; Mon, Tue ; Week 1 ; dates), le reste se répète. Double-clic : jusqu'au
+  bas de la colonne voisine.
+- Colonnes : tirer le bord, double-clic pour la largeur juste. Un nombre ou
+  une date trop large s'affiche `####` (jamais coupé, on le lirait comme un
+  autre) ; une colonne jamais réglée s'élargit à l'écran
+  pour ses nombres, sans que le fichier change.
+- Seules les lignes proches de ce qui est à l'écran sont dans la page, par
+  blocs de 30. Un `sheet_view` montre jusqu'à 200 000 cases ; la relecture
+  toutes les 3 secondes passe `known` (le `stamp` d'avant) et ne coûte rien
+  tant que le fichier n'a pas changé.
 - Le menu d'une ligne ou d'une colonne (clic droit, ou clic sur un en-tête
   déjà choisi) : insérer, largeur, figer jusque-là, supprimer.
 - En bas à droite : somme, moyenne et nombre des cellules choisies.

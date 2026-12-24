@@ -78,6 +78,8 @@ export interface Hub {
 	/** Les aperçus des apps du hub qui en déclarent un ([preview]) ; `card`
 	 *  nul tant que l'app n'a pas donné le sien. */
 	previews?: Record<string, AppPreview>;
+	/** Those of its files that are folders. */
+	folders?: string[];
 }
 
 /** Le widget qu'une app donne (`widget.set` du SDK) : la carte simple

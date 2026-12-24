@@ -33,6 +33,9 @@ test('a few cells pulled further go on', () => {
 	assert.deepEqual(next(['novembre']), ['octobre', 'décembre', 'janvier']);
 	assert.deepEqual(next(['Week 1', 'Week 3']), ['Week 1', 'Week 5', 'Week 7']);
 	assert.deepEqual(next(['Item 09']), ['Item 08', 'Item 10', 'Item 11']);
+	assert.deepEqual(next(['007']), ['006', '008', '009']);
+	assert.deepEqual(next(["'2026-01-31"]), ["'2026-01-30", "'2026-02-01", "'2026-02-02"]);
+	assert.deepEqual(next(['2026-01-05', '2026-01-12']), ['2025-12-29', '2026-01-19', '2026-01-26']);
 	assert.deepEqual(next(['=B2*2']), ['=B1*2', '=B3*2', '=B4*2']);
 	assert.deepEqual(next(['=B2*2'], 'col'), ['=A2*2', '=C2*2', '=D2*2']);
 	assert.deepEqual(next(['a', 'b']), ['b', 'a', 'b']);

@@ -675,7 +675,7 @@ impl Loop {
             }
         }
         let _ = retry;
-        self.fail(format!("The core refused the model call: {reason}"))
+        self.fail(format!("No model could go on: {reason}"))
     }
 
     fn on_reply(&mut self, reply: ChatReply) -> Vec<Effect> {

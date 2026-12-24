@@ -49,7 +49,7 @@ const MAX_FILE: usize = 5 * 1024 * 1024;
 const MAX_CELLS: usize = 200_000;
 /// Cellules d'une lecture d'agent, et d'une vue de l'app.
 const MAX_READ: usize = 5_000;
-const MAX_VIEW: usize = 40_000;
+const MAX_VIEW: usize = 200_000;
 /// Éditions d'un appel, et cellules qu'elles écrivent.
 const MAX_EDITS: usize = 64;
 const MAX_WRITE: usize = 10_000;
@@ -373,6 +373,8 @@ fn open_bytes(path: &HomePath, kind: Kind, bytes: Vec<u8>) -> Result<Book, ToolE
 fn csv_input(field: &str) -> String {
     if let Ok(n) = field.parse::<f64>()
         && n.is_finite()
+        // The workbook writes the very small and very large ones as 1e-6.
+        && (n == 0.0 || (1e-4..1e15).contains(&n.abs()))
     {
         let canonical = if n.fract() == 0.0 && n.abs() < 1e15 {
             format!("{}", n as i64)
@@ -385,6 +387,28 @@ fn csv_input(field: &str) -> String {
         }
     }
     format!("'{field}")
+}
+
+/// Un texte qui, retapé dans un classeur, pourrait devenir autre chose : un
+/// nombre, un montant, une date (« 02139 », « 5 Jan 2026 »), un booléen. Une
+/// adresse (« 12 main street ») reste ce qu'elle est.
+fn would_change(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    if t == "true" || t == "false" {
+        return true;
+    }
+    const WORDS: [&str; 15] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "am",
+        "pm", "e",
+    ];
+    t.contains(|c: char| c.is_ascii_digit())
+        && t.split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+            .all(|w| {
+                WORDS
+                    .iter()
+                    .any(|m| w == *m || (m.len() == 3 && w.starts_with(m)))
+            })
 }
 
 impl Book {
@@ -444,7 +468,18 @@ impl Book {
             return None;
         }
         // Avec son « ' » de tête quand le texte est forcé.
-        self.model.get_cell_content(sheet, row, column).ok()
+        let text = self.model.get_cell_content(sheet, row, column).ok()?;
+        // Un texte qui, retapé, deviendrait un nombre ou une date (« 02139 »
+        // venu d'un autre logiciel) : avec un « ' », pour rester lui-même
+        // quand on le copie, qu'on défait ou qu'un agent le réécrit.
+        let is_text = matches!(
+            model.get_cell_value_by_index(sheet, row, column),
+            Ok(CellValue::String(_))
+        );
+        if is_text && !text.starts_with('\'') && would_change(&text) {
+            return Some(format!("'{text}"));
+        }
+        Some(text)
     }
 
     /// La plus petite plage qui contient toutes les cellules remplies.
@@ -1253,6 +1288,7 @@ fn apply(book: &mut Book, e: &Edit, written: &mut usize) -> Result<(), String> {
             {
                 return Err("the cells go past the sheet's last row or column".into());
             }
+            let csv = book.kind == Kind::Csv;
             let m = &mut book.model;
             m.pause_evaluation();
             for (dr, line) in rows.iter().enumerate() {
@@ -1260,6 +1296,10 @@ fn apply(book: &mut Book, e: &Edit, written: &mut usize) -> Result<(), String> {
                     let (r, c) = (r0 + dr as i32, c0 + dc as i32);
                     let cell_name = address(r, c);
                     match typed(v).map_err(|e| format!("{cell_name}: {e}"))? {
+                        // The file keeps what was typed: 01234 is not 1234.
+                        Some(text) if csv && !text.starts_with(['=', '\'']) => m
+                            .set_user_input(i, r, c, &csv_input(&text))
+                            .map_err(|e| format!("{cell_name}: {e}"))?,
                         Some(text) => m
                             .set_user_input(i, r, c, &text)
                             .map_err(|e| format!("{cell_name}: {e}"))?,
@@ -1700,6 +1740,23 @@ struct ViewArgs {
     /// The revision the user last saw: the cells an agent changed since come in `changes`.
     #[serde(default)]
     since: Option<i64>,
+    /// The `stamp` of the last answer to these same arguments: when the file has not changed since, the answer is only {"same": true}.
+    #[serde(default)]
+    known: Option<String>,
+}
+
+/// What tells that a file is not the one read before: its inode (a save makes
+/// a new one), its time and its size.
+fn stamp_of(ctx: &ToolContext, path: &HomePath) -> Option<String> {
+    use cap_std::fs::MetadataExt;
+    let m = ctx.home().symlink_metadata(path.relative()).ok()?;
+    Some(format!(
+        "{}-{}-{}-{}",
+        m.ino(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.len()
+    ))
 }
 
 struct SheetView;
@@ -1709,7 +1766,7 @@ impl Tool for SheetView {
         VIEW_TOOL
     }
     fn description(&self) -> &'static str {
-        "For apps: a sheet's cells as shown (value, formula, look), its sheets, column widths, frozen panes, and the cells an agent changed since a revision."
+        "For apps: a sheet's cells as shown (`v`; `in` what was typed when it differs, `n` the number when `v` does not read as it; look), its sheets, column widths, frozen panes, and the cells an agent changed since a revision."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ViewArgs>()
@@ -1730,6 +1787,11 @@ impl Tool for SheetView {
         let store = store(ctx)?;
         let tilde = path.tilde();
         let held = store.hold(&tilde);
+        // Read before the file: at worst one reads it once more.
+        let stamp = stamp_of(ctx, &path);
+        if a.known.is_some() && a.known == stamp {
+            return Ok(ok(json!({"same": true})));
+        }
         let book = open(ctx, &path)?;
         let rev = sync(store, &tilde, &book)?;
         let past = match a.since {
@@ -1785,8 +1847,11 @@ impl Tool for SheetView {
             }
             let mut v = json!({"a": address(r, c)});
             if let Some(input) = &input {
-                v["in"] = json!(input);
-                v["v"] = json!(model.get_formatted_cell_value(i, r, c).unwrap_or_default());
+                let shown = model.get_formatted_cell_value(i, r, c).unwrap_or_default();
+                // Tens of thousands of cells: what says nothing more is left out.
+                if *input != shown {
+                    v["in"] = json!(input);
+                }
                 v["t"] = json!(match model.get_cell_type(i, r, c) {
                     Ok(CellType::Number) => "n",
                     Ok(CellType::LogicalValue) => "b",
@@ -1795,8 +1860,11 @@ impl Tool for SheetView {
                 });
                 // Le nombre lui-même (pour la somme d'une sélection).
                 if let Ok(CellValue::Number(n)) = model.get_cell_value_by_index(i, r, c) {
-                    v["n"] = json!(n);
+                    if number_json(n).to_string() != shown {
+                        v["n"] = json!(n);
+                    }
                 }
+                v["v"] = json!(shown);
             }
             if !look.is_empty() {
                 let key = Value::Object(look.clone()).to_string();
@@ -1817,6 +1885,7 @@ impl Tool for SheetView {
         let mut out = json!({
             "path": tilde,
             "revision": rev,
+            "stamp": stamp,
             "sheets": names,
             "sheet": names[i as usize],
             "range": format!("{}:{}", address(r1, c1), address(r2, c2)),
@@ -2095,6 +2164,21 @@ mod tests {
         assert_eq!(csv_input("01234"), "'01234");
         assert_eq!(csv_input("=cmd()"), "'=cmd()");
         assert_eq!(csv_input("12.5"), "12.5");
+        assert_eq!(csv_input("0.000001"), "'0.000001");
+        for t in [
+            "02139",
+            "1,000",
+            "50%",
+            "2026-01-05",
+            "5 Jan 2026",
+            "10:30 pm",
+            "True",
+        ] {
+            assert!(would_change(t), "{t}");
+        }
+        for t in ["Week 1", "12 main street", "plain", "B2", "- item"] {
+            assert!(!would_change(t), "{t}");
+        }
     }
 
     #[test]
@@ -2379,13 +2463,14 @@ mod tests {
         call(
             "sheet_edit",
             json!({"path": p, "base": rev, "edits": [
-                {"kind": "writeCells", "sheet": "Mix", "topLeft": "E4", "rows": [["+33 6 12"]]}
+                {"kind": "writeCells", "sheet": "Mix", "topLeft": "E4", "rows": [["+33 6 12"]]},
+                {"kind": "writeCells", "sheet": "Mix", "topLeft": "A3", "rows": [["01234", "2026-01-05"]]}
             ]}),
         )
         .unwrap();
         assert_eq!(
             std::fs::read_to_string(&f).unwrap(),
-            "\u{feff}Item,Share,Cost,Ok,\r\nA,50%,\"1,000\",true,\r\n\r\nB,1.50€,12,- x,+33 6 12\r\n"
+            "\u{feff}Item,Share,Cost,Ok,\r\nA,50%,\"1,000\",true,\r\n01234,2026-01-05,,,\r\nB,1.50€,12,- x,+33 6 12\r\n"
         );
     }
 
@@ -2430,7 +2515,7 @@ mod tests {
             .run(&ctx, &json!({"path": p}))
             .unwrap();
         let v: Value = serde_json::from_str(&v.output).unwrap();
-        assert_eq!(v["range"], "A1:GR200");
+        assert_eq!(v["range"], "A1:GR1000");
     }
 
     #[test]

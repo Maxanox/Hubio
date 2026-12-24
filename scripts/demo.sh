@@ -81,9 +81,10 @@ if [[ ! -f "$root/ui/build/index.html" || -n "${HUBIO_UI_REBUILD:-}" ]] \
 fi
 
 features=()
-[[ $engine == servo ]] && features=(--features servo)
-cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored -p hubio-web -p hubio-mcp
-cargo build -q -p hubio-shell "${features[@]}"
+[[ $engine == servo ]] && features=(--features hubio-shell/servo)
+# En une fois : séparément, ce que les deux partagent se compilerait deux fois.
+cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored -p hubio-web -p hubio-mcp \
+  -p hubio-shell "${features[@]}"
 [[ $mode == compositor ]] && cargo build -q -p hubio-compositor
 
 # hubio-modeld : le seul qui parle au modèle. Hors de l'image, il accepte

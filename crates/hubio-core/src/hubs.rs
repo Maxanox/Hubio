@@ -771,6 +771,21 @@ impl Core {
             .filter_map(|m| Some((m.target.clone(), self.preview_view(&m.target, Some(id))?)))
             .collect();
         v["previews"] = Value::Object(previews);
+        // Which of its files are folders: they are shown as such.
+        if let Ok(home) = self.user_home() {
+            let folders: Vec<&str> = self
+                .hub(id)?
+                .members
+                .iter()
+                .filter(|m| m.kind == MemberKind::File)
+                .filter(|m| {
+                    HomePath::parse(&m.target)
+                        .is_ok_and(|p| home.metadata(p.relative()).is_ok_and(|m| m.is_dir()))
+                })
+                .map(|m| m.target.as_str())
+                .collect();
+            v["folders"] = json!(folders);
+        }
         Ok(v)
     }
 

@@ -343,6 +343,8 @@
 						<button class="row clickable" onclick={() => onopen(r)}>
 							{#if r.kind === 'doc'}
 								<FileTextIcon class="size-3.5" color={ink.ok} data-n={n()} />
+							{:else if hub.folders?.includes(r.target)}
+								<FolderIcon class="size-3.5" color={ink.accent} data-n={n()} />
 							{:else}
 								<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
 							{/if}

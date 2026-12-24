@@ -194,7 +194,11 @@ input:placeholder-shown::selection { background: transparent; }
   display: flex; align-items: center; justify-content: center;
   border-right: 1px solid var(--hb-line); border-bottom: 1px solid var(--hb-line);
 }
-.grid th.inside { color: var(--hb-text); background: rgb(var(--hb-accent-c) / 0.12); }
+/* Opaque: what scrolls under a header must not show through. */
+.grid th.inside {
+  color: var(--hb-text); background-color: var(--hb-bg);
+  background-image: linear-gradient(rgb(var(--hb-accent-c) / 0.12), rgb(var(--hb-accent-c) / 0.12));
+}
 .grid th:hover { color: var(--hb-text); }
 .cell {
   position: relative; min-height: 26px; padding: 0 0.375rem;

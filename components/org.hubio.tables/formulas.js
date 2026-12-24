@@ -65,7 +65,10 @@ window.formulas = (() => {
 
   /** Numbers written as they are typed: no "0.30000000000000004". */
   const tidy = (n) => String(Number(n.toPrecision(12)));
-  const NUMBER = /^-?\d+(\.\d+)?$/;
+  const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+  /** A date kept as a text, as in a .csv ('2026-01-05). */
+  const DAY = /^('?)(\d{4}-\d{2}-\d{2})$/;
+  const DAY_MS = 86_400_000;
   const mod = (a, n) => ((a % n) + n) % n;
 
   /**
@@ -97,8 +100,13 @@ window.formulas = (() => {
       if (places.includes(-1)) continue;
       return steady(places, 1, (x) => inCase(list[mod(x, list.length)], texts[0])) ?? repeat;
     }
-    // "Week 1", "Item 09": the number at the end goes on.
-    const ends = texts.map((t) => /^(.*?\D)(\d{1,9})$/s.exec(t));
+    const days = texts.map((t) => DAY.exec(t));
+    if (days.every((m) => m && Number.isFinite(Date.parse(m[2])))) {
+      return steady(days.map((m) => Date.parse(m[2]) / DAY_MS), 1,
+        (x) => days[0][1] + new Date(x * DAY_MS).toISOString().slice(0, 10)) ?? repeat;
+    }
+    // "Week 1", "Item 09", "007": the number at the end goes on.
+    const ends = texts.map((t) => /^((?:.*\D)?)(\d{1,9})$/s.exec(t));
     if (ends.every((m) => m && m[1] === ends[0][1])) {
       const wide = ends[0][2].startsWith("0") ? ends[0][2].length : 0;
       return steady(ends.map((m) => Number(m[2])), 1,
