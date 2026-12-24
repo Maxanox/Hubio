@@ -12,6 +12,7 @@ mod cell;
 mod containing_block;
 mod context;
 mod counters;
+mod relations;
 mod display_list;
 mod dom;
 mod dom_traversal;

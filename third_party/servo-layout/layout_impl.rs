@@ -91,6 +91,7 @@ use webrender_api::units::{DevicePixel, LayoutRect, LayoutVector2D};
 
 use crate::accessibility::{AccessibilityContext, AccessibilityDamageMap, AccessibilityTree};
 use crate::counters::{self, Counters};
+use crate::relations::Relations;
 use crate::context::{CachedImageOrError, ImageResolver, LayoutContext};
 use crate::display_list::{
     DisplayListBuilder, HitTest, PaintTimingHandler, StackingContextTree, TopLayerContents,
@@ -186,6 +187,9 @@ pub struct LayoutThread {
     /// `counters`).
     counters: RefCell<Option<Arc<Counters>>>,
 
+    /// Hubio (HUBIO.md): what the `:has()` of the page answered (see `relations`).
+    relations: RefCell<Relations>,
+
     /// Whether a new display list is necessary due to changes to layout or stacking
     /// contexts. This is set to true every time layout changes, even when a display list
     /// isn't requested for this layout, such as for layout queries. The next time a
@@ -279,6 +283,7 @@ impl LayoutFactory for LayoutFactoryImpl {
         // So are the masks of a background, and what it shows through a text.
         stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
         stylo_static_prefs::set_pref!("layout.css.counters.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
         stylo_static_prefs::set_pref!("layout.css.background-clip.text.enabled", true);
         stylo_static_prefs::set_pref!("layout.css.webkit-text-fill-color.enabled", true);
         Box::new(LayoutThread::new(config))
@@ -940,6 +945,7 @@ impl LayoutThread {
             device_has_changed: false,
             need_containing_block_calculation: Cell::new(false),
             counters: Default::default(),
+            relations: Default::default(),
             need_new_display_list: Cell::new(false),
             need_new_stacking_context_tree: Cell::new(false),
             box_tree: Default::default(),
@@ -1378,6 +1384,12 @@ impl LayoutThread {
                 .clone_from(&reflow_request.new_top_layer);
         }
 
+        let root_node = root_element.as_node();
+        let relations_changed = self
+            .relations
+            .borrow_mut()
+            .ask_again(root_node, &self.stylist);
+
         let layout_context = LayoutContext {
             style_context: self.build_shared_style_context(
                 guards,
@@ -1411,11 +1423,16 @@ impl LayoutThread {
         {
             let _span = profile_traits::trace_span!("Styling").entered();
 
-            let original_dirty_root = unsafe {
-                ServoLayoutNode::new(&restyle.dirty_root.unwrap())
-                    .as_element()
-                    .unwrap()
-                    .dangerous_style_element()
+            // Hubio: what a `:has()` styles can be anywhere.
+            let original_dirty_root = if relations_changed {
+                dangerous_root_element
+            } else {
+                unsafe {
+                    ServoLayoutNode::new(&restyle.dirty_root.unwrap())
+                        .as_element()
+                        .unwrap()
+                        .dangerous_style_element()
+                }
             };
 
             recalc_style_traversal = RecalcStyle::new(&layout_context);
@@ -1434,7 +1451,9 @@ impl LayoutThread {
             dirty_root = driver::traverse_dom(&recalc_style_traversal, token, rayon_pool).as_node();
         }
 
-        let root_node = root_element.as_node();
+        self.relations
+            .borrow_mut()
+            .remember(root_node, &self.stylist);
         let mut dirty_root = dirty_root.layout_node();
         if layout_context.needs_counters.load(Ordering::Relaxed) {
             let before = self.counters.take().unwrap_or_default();
