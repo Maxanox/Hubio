@@ -1762,6 +1762,11 @@ impl Core {
         if !resumed {
             self.emit(task, "tool_started", json!({"op": op}))?;
         }
+        let arguments = if name == hubio_tools::board::SET_TOOL {
+            self.overview_dressed(task, arguments)
+        } else {
+            arguments
+        };
         self.broker.in_flight.insert((task, op.clone()));
         Ok(Step::RunTool(ToolTicket {
             task,

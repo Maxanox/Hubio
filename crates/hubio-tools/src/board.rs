@@ -194,10 +194,17 @@ impl Tool for OverviewSet {
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
         let a = SetArgs::parse(args)?;
         let mut seen = Seen::default();
+        // One wait for all of them: the brief should not be late for a look.
+        let by = std::time::Instant::now() + crate::widget::LINE_WAIT;
         for c in &a.cards {
+            let left = by.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
             let Some(drawn) = ctx.booth().draw(
-                &Value::String(sample(&c.card.replace("\"auto\"", "\"cobalt\""))),
-                crate::widget::DRAW_WAIT,
+                &Value::String(sample(&c.card)),
+                crate::widget::DRAW_WAIT.min(left),
+                left,
             ) else {
                 continue;
             };
@@ -261,10 +268,11 @@ fn sample(card: &str) -> String {
         out.push_str(&rest[..at]);
         rest = &after[name.len() + 1..];
         out.push_str(match name {
-            "answers.first" => "Lucas Bernard",
-            "steps.next" => "Book the removal van",
-            n if n.starts_with("money.") => "€1,240",
             n if n.ends_with(".share") => "0.6",
+            n if n.ends_with(".first") => "Lucas Bernard",
+            n if n.ends_with(".next") => "Book the removal van",
+            n if n.starts_with("money") || n.ends_with("_amount") => "€1,240",
+            n if n.starts_with("trend") => "+1.4 kg",
             _ => "12",
         });
     }
@@ -283,6 +291,11 @@ mod tests {
         assert_eq!(v["value"], "12 of 12");
         assert_eq!(v["caption"], "Lucas Bernard");
         assert_eq!(v["view"]["type"], "bar");
+        assert_eq!(sample("{money.share} {money2.left}"), "0.6 €1,240");
+        assert_eq!(
+            sample("{answers.late_amount} {steps2.next}"),
+            "€1,240 Book the removal van"
+        );
         assert_eq!(sample("{\"a\": {}}"), "{\"a\": {}}");
         assert_eq!(sample("{open"), "{open");
     }

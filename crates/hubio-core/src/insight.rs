@@ -468,6 +468,17 @@ fn unit_in(text: &str) -> Option<String> {
         .map(|c| c.to_string())
 }
 
+/// Euros and dollars in one column: they don't add up, nor compare.
+fn many_moneys(cells: &Cells, column: usize) -> bool {
+    let mut seen = cells
+        .iter()
+        .filter_map(|r| unit_in(&r.get(column)?.0))
+        .collect::<Vec<_>>();
+    seen.sort();
+    seen.dedup();
+    seen.len() > 1
+}
+
 fn figures_of(cells: &Cells) -> Option<Figures> {
     let (header, rows) = cells.split_first()?;
     let heads: Vec<String> = header.iter().map(|(h, _)| fold(h)).collect();
@@ -594,7 +605,30 @@ fn tone_of(said: &str) -> Tone {
             Tone::Waiting
         };
     }
-    if is(&["late"]) || starts(&["block", "bloqu", "retard", "overdue"]) {
+    // "Paid late", "Livré en retard": it came in the end.
+    let settled = is(&[
+        "paid",
+        "paye",
+        "payee",
+        "regle",
+        "reglee",
+        "done",
+        "fait",
+        "faite",
+        "delivered",
+        "livre",
+        "livree",
+        "received",
+        "recu",
+        "recue",
+        "finished",
+        "returned",
+        "rendu",
+        "rendue",
+    ]);
+    if settled && !is(&["being", "to", "a"]) {
+        Tone::Good
+    } else if is(&["late"]) || starts(&["block", "bloqu", "retard", "overdue"]) {
         Tone::Late
     } else if is(&["lost", "perdu"])
         || starts(&[
@@ -686,6 +720,7 @@ fn states_of(cells: &Cells) -> Option<States> {
                 .filter(|r| r.get(*c).is_some_and(|x| x.1.is_some()))
                 .count()
                 >= 2
+            && !many_moneys(cells, *c)
     });
     let asked = any(
         &heads[at],
@@ -715,6 +750,10 @@ fn states_of(cells: &Cells) -> Option<States> {
         said_once |= !said.is_empty();
         let (said, tone) = match said {
             "" => (silence, Tone::Waiting),
+            // "Late stage" is how far a deal is, not that it waits.
+            _ if fold(said).starts_with("late ") && heads[at].contains("stage") => {
+                (said, Tone::Plain)
+            }
             _ => (said, tone_of(said)),
         };
         if r.get(at).is_some_and(|x| x.1.is_some()) || said.chars().count() > 28 {
@@ -741,12 +780,9 @@ fn states_of(cells: &Cells) -> Option<States> {
         if let (Some(p), Some(n)) = (&mut s.people, count) {
             *p += n;
         }
-        if let (Some(sum), Some(n)) = (
-            &mut s.amount,
-            price.and_then(|c| r.get(c)).and_then(|x| x.1),
-        ) {
-            *sum += n;
-        }
+        // One amount missing, and the sum would say less than there is.
+        let paid = price.and_then(|c| r.get(c)).and_then(|x| x.1);
+        s.amount = s.amount.zip(paid).map(|(sum, n)| sum + n);
         if s.who.len() < MAX_NAMES {
             s.who.push(who);
         }
@@ -1024,6 +1060,86 @@ fn measure(text: &str) -> Option<(f64, String)> {
     word.then(|| (n, unit.to_owned()))
 }
 
+/// Where a day stands among the others, and after how long they start again
+/// (a date without its year, a day of the week).
+fn moment(text: &str) -> Option<(f64, Option<f64>)> {
+    let said = fold(text.trim());
+    let w = words(&said);
+    let day = |y: Option<i32>, m: u32, d: u32| {
+        let at = f64::from(y.unwrap_or(0)) * 372.0 + f64::from(m * 31 + d);
+        (at, y.is_none().then_some(372.0))
+    };
+    let month = |x: &str| {
+        MONTHS
+            .iter()
+            .position(|m| m.contains(&x))
+            .map(|m| m as u32 + 1)
+    };
+    let numbers: Option<Vec<u32>> = w.iter().map(|x| x.parse().ok()).collect();
+    match numbers.as_deref() {
+        Some([y, m, d]) if *y >= 1000 => return Some(day(Some(*y as i32), *m, *d)),
+        Some([d, m, y]) => {
+            let (d, m) = if *m > 12 { (m, d) } else { (d, m) };
+            return Some(day(Some(*y as i32), *m, *d));
+        }
+        Some([d, m]) => return Some(day(None, *m, *d)),
+        Some([n]) => return Some((f64::from(*n), None)),
+        _ => {}
+    }
+    if let Some((d, m, y)) = day_in(&w) {
+        return Some(day(y, m, d));
+    }
+    if let Some(m) = w.first().and_then(|x| month(x)) {
+        let year = w.get(1).and_then(|y| y.parse().ok());
+        return Some(day(year, m, 0));
+    }
+    const WEEK: [&[&str]; 7] = [
+        &["mon", "monday", "lun", "lundi"],
+        &["tue", "tues", "tuesday", "mar", "mardi"],
+        &["wed", "wednesday", "mer", "mercredi"],
+        &["thu", "thur", "thurs", "thursday", "jeu", "jeudi"],
+        &["fri", "friday", "ven", "vendredi"],
+        &["sat", "saturday", "sam", "samedi"],
+        &["sun", "sunday", "dim", "dimanche"],
+    ];
+    if let [x] = w[..]
+        && let Some(d) = WEEK.iter().position(|d| d.contains(&x))
+    {
+        return Some((d as f64, Some(7.0)));
+    }
+    // "Week 3", "S12".
+    let digits: String = said.chars().filter(char::is_ascii_digit).collect();
+    (w.len() <= 2)
+        .then(|| digits.parse().ok())
+        .flatten()
+        .map(|n| (n, None))
+}
+
+/// Are these days written the oldest first (`Some(true)`), the newest first,
+/// or in no order anyone can tell?
+fn oldest_first<'a>(days: impl Iterator<Item = &'a str>) -> Option<bool> {
+    let days: Vec<_> = days.map(moment).collect::<Option<_>>()?;
+    let turn = days.first()?.1;
+    if days.iter().any(|d| d.1 != turn) {
+        return None;
+    }
+    // The whole way, when each step goes this way: a year passes once.
+    let way = |sign: f64| {
+        let steps = days.windows(2).map(|w| (w[1].0 - w[0].0) * sign);
+        match turn {
+            _ if steps.clone().all(|s| s >= 0.0) => Some(steps.sum::<f64>()),
+            Some(turn) => {
+                Some(steps.map(|s| s.rem_euclid(turn)).sum()).filter(|all: &f64| *all <= turn * 0.9)
+            }
+            None => None,
+        }
+    };
+    match (way(1.0), way(-1.0)) {
+        (Some(a), Some(b)) => Some(a <= b),
+        (a, b) => a.map(|_| true).or(b.map(|_| false)),
+    }
+}
+
 /// A figure that is followed: a column of days, and the first column that has
 /// a number on each. Runs, weights, savings, readings of a meter.
 fn trend_of(cells: &Cells) -> Option<Trend> {
@@ -1048,9 +1164,12 @@ fn trend_of(cells: &Cells) -> Option<Trend> {
         .filter(|c| {
             !matches!(
                 heads[*c].as_str(),
-                "id" | "no" | "n" | "nr" | "number" | "numero"
+                "id" | "no" | "n" | "nr" | "number" | "numero" | "nights" | "nuits"
             )
         })
+        // What each thing cost is a list of things, not a figure followed.
+        .filter(|c| !any(&heads[*c], PRICE) || heads.len() == 2)
+        .filter(|c| !many_moneys(cells, *c))
         .find_map(|c| {
             let read = |r: &&Vec<(String, Option<f64>)>| {
                 let (text, n) = r.get(c)?;
@@ -1076,6 +1195,9 @@ fn trend_of(cells: &Cells) -> Option<Trend> {
             }
             if points.len() < 3 {
                 return None;
+            }
+            if !oldest_first(points.iter().map(|p| p.0.as_str()))? {
+                points.reverse();
             }
             points.drain(..points.len().saturating_sub(MAX_POINTS));
             if unit.is_empty() {
@@ -1138,11 +1260,28 @@ fn budget_in(doc: &str) -> Option<(f64, String)> {
         let said = fold(l);
         let after = &said[said.find("budget")?..];
         let from = after.find(|c: char| c.is_ascii_digit())?;
-        // Digits, and the marks between thousands.
-        let long = after[from..]
-            .find(|c: char| !c.is_ascii_digit() && !",. '\u{a0}\u{202f}".contains(c))
-            .unwrap_or(after.len() - from);
+        // Digits, and the marks between thousands: a comma or a full stop
+        // with a space after it ends the number.
+        let said: Vec<(usize, char)> = after[from..].char_indices().collect();
+        let digits_at = |i: usize, n: usize| {
+            (i..i + n).all(|i| said.get(i).is_some_and(|c| c.1.is_ascii_digit()))
+        };
+        let long = (0..said.len())
+            .find(|i| match said[*i].1 {
+                ',' | '.' | '\'' => !digits_at(i + 1, 1),
+                ' ' | '\u{a0}' | '\u{202f}' => !digits_at(i + 1, 3) || digits_at(i + 4, 1),
+                c => !c.is_ascii_digit(),
+            })
+            .map_or(after.len() - from, |i| said[i].0);
         let (digits, rest) = after[from..].split_at(long);
+        let rest = rest.trim_start();
+        let (rest, times) = match rest.strip_prefix('k') {
+            Some(r) if !r.starts_with(char::is_alphabetic) => (r.trim_start(), 1000.0),
+            _ => (rest, 1.0),
+        };
+        if rest.starts_with("million") || rest.starts_with("m€") {
+            return None;
+        }
         // Said to be money, right there: "€8,500", "8,500 euros".
         let money = |t: &str| ["€", "$", "£"].iter().any(|m| t.contains(m));
         let words = ["€", "$", "£", "eur", "dollar", "pound"];
@@ -1154,7 +1293,7 @@ fn budget_in(doc: &str) -> Option<(f64, String)> {
             .find(|m| after[..from].contains(m) || rest.starts_with(m))
             .or(rest.starts_with("eur").then_some("€"))
             .unwrap_or_default();
-        amount(digits.trim_end_matches([',', '.', ' '])).map(|a| (a.0, unit.to_owned()))
+        amount(digits).map(|a| (a.0 * times, unit.to_owned()))
     });
     let budget = found.next()?;
     // Two of them: which one is for this?
@@ -1170,7 +1309,17 @@ fn offers_of(cells: &Cells) -> Option<Offers> {
         .position(|h| any(h, PRICE) && !any(h, NOT_AN_AMOUNT))?;
     let name = (0..heads.len())
         .find(|c| *c != price && rows.iter().all(|r| r.get(*c).is_none_or(|x| x.1.is_none())))?;
-    if !any(&heads[name], CHOSEN) {
+    if !any(&heads[name], CHOSEN) || many_moneys(cells, price) {
+        return None;
+    }
+    // A day to pay by, or one it was paid: bills, unless they are called
+    // offers.
+    #[rustfmt::skip]
+    const BILL: &[&str] = &["date", "due", "paid", "paye", "echeance", "invoice", "facture"];
+    let offers = [
+        "quote", "devis", "offer", "offre", "option", "choice", "choix",
+    ];
+    if !any(&heads[name], &offers) && heads.iter().any(|h| any(h, BILL)) {
         return None;
     }
     let also = (0..heads.len()).find(|c| *c != price && *c != name && !heads[*c].is_empty());
@@ -1295,6 +1444,113 @@ mod tests {
         assert_eq!(of_doc("- [ ] alone\n").steps, None);
         assert_eq!(lead_of("Before we start"), None);
         assert_eq!(lead_of("Budget"), None);
+    }
+
+    #[test]
+    fn what_came_late_is_not_late() {
+        for said in ["Paid late", "Payé en retard", "Delivered late"] {
+            assert_eq!(tone_of(said), Tone::Good, "{said}");
+        }
+        for said in ["Late", "En retard", "Overdue", "Late payment", "Blocked"] {
+            assert_eq!(tone_of(said), Tone::Late, "{said}");
+        }
+        let deals = of_table(&cells(&[
+            &["Client", "Stage"],
+            &["Alma", "Late stage"],
+            &["Tide", "Late stage"],
+            &["Nour", "Early"],
+        ]));
+        assert!(
+            deals
+                .states
+                .unwrap()
+                .states
+                .iter()
+                .all(|s| s.tone == Tone::Plain)
+        );
+    }
+
+    #[test]
+    fn sums_say_all_or_nothing() {
+        let of = |rows: &[&[&str]]| of_table(&cells(rows)).states.unwrap().states[0].amount;
+        let head: &[&str] = &["Client", "Amount", "Status"];
+        let (paid, c) = (&["C", "€10", "Paid"][..], &["D", "€20", "Paid"][..]);
+        let a: &[&str] = &["A", "€1200", "Late"];
+        assert_eq!(
+            of(&[head, a, &["B", "€900", "Late"], paid, c]),
+            Some(2100.0)
+        );
+        assert_eq!(of(&[head, a, &["B", "$900", "Late"], paid, c]), None);
+        assert_eq!(of(&[head, a, &["B", "", "Late"], paid, c]), None);
+    }
+
+    #[test]
+    fn a_budget_is_one_number() {
+        for (said, n) in [
+            ("Budget: €8,500, 3 rooms to redo", 8500.0),
+            ("Budget: €9,000. 2 quotes are in.", 9000.0),
+            ("Budget: €15k", 15000.0),
+            ("Budget : 8 500 € au plus", 8500.0),
+            ("The budget is 1,234.50 euros", 1234.5),
+        ] {
+            assert_eq!(budget_in(said).map(|b| b.0), Some(n), "{said}");
+        }
+    }
+
+    #[test]
+    fn bills_are_not_offers() {
+        let rows: &[&[&str]] = &[
+            &["Supplier", "Amount", "Date"],
+            &["A1", "120", "3 May"],
+            &["B2", "480", "9 May"],
+        ];
+        assert_eq!(of_table(&cells(rows)).offers, None);
+        let rows: &[&[&str]] = &[
+            &["Quote", "Price", "Date"],
+            &["Rivet", "120", "3 May"],
+            &["Lenoir", "480", "9 May"],
+        ];
+        assert!(of_table(&cells(rows)).offers.is_some());
+        let rows: &[&[&str]] = &[&["Quote", "Price"], &["Rivet", "€120"], &["Lenoir", "$480"]];
+        assert_eq!(of_table(&cells(rows)).offers, None);
+    }
+
+    #[test]
+    fn days_are_put_in_order() {
+        let of = |days: &[&str]| oldest_first(days.iter().copied());
+        assert_eq!(of(&["6 Dec", "13 Dec", "20 Dec"]), Some(true));
+        assert_eq!(of(&["20 Dec", "13 Dec", "6 Dec"]), Some(false));
+        assert_eq!(of(&["Nov", "Dec", "Jan"]), Some(true));
+        assert_eq!(of(&["2026-01-04", "2025-12-28", "2025-12-21"]), Some(false));
+        assert_eq!(of(&["Week 9", "Week 10", "Week 11"]), Some(true));
+        assert_eq!(of(&["Mon", "Wed", "Fri"]), Some(true));
+        assert_eq!(of(&["12/12/2026", "5/12/2026", "28/11/2026"]), Some(false));
+        assert_eq!(of(&["3 May", "1 Dec", "9 June"]), None);
+        assert_eq!(of(&["before", "after", "later"]), None);
+        let t = of_table(&cells(&[
+            &["Date", "Poids"],
+            &["20 Dec", "71,4 kg"],
+            &["13 Dec", "72 kg"],
+            &["6 Dec", "72,5 kg"],
+        ]));
+        assert_eq!(t.trend.unwrap().points[2], ("20 Dec".into(), 71.4));
+        for rows in [
+            &[
+                ["Day", "City", "Nights"],
+                ["1", "Porto", "2"],
+                ["3", "Braga", "1"],
+                ["4", "Faro", "3"],
+            ],
+            &[
+                ["Date", "What", "Amount"],
+                ["1 May", "Paint", "20"],
+                ["3 May", "Wood", "50"],
+                ["4 May", "Nails", "3"],
+            ],
+        ] {
+            let rows: Vec<&[&str]> = rows.iter().map(|r| &r[..]).collect();
+            assert_eq!(of_table(&cells(&rows)).trend, None);
+        }
     }
 
     #[test]

@@ -241,6 +241,8 @@
 		const i = open.indexOf(s);
 		return i < 0 ? color[s.tone] : `rgb(${hue([0, 5, 1][i % 3]).join(' ')})`;
 	};
+	/** Money on each line, or a count on each: never the two mixed. */
+	const priced = $derived(states?.states.every((s) => s.amount != null) ?? false);
 	/** What counts first: what is late, else what is still open. */
 	const lead = $derived.by(() => {
 		const of = late.length ? late : open;
@@ -249,7 +251,7 @@
 		return {
 			name: of.length === 1 ? of[0].name : late.length ? 'Late' : 'still open',
 			count: sum((s) => s.count),
-			amount: sum((s) => s.amount ?? 0)
+			amount: of.every((s) => s.amount != null) ? sum((s) => s.amount ?? 0) : 0
 		};
 	});
 </script>
@@ -414,7 +416,7 @@
 						{#each s.who.slice(0, wide ? 5 : 3) as w (w)}<span class="face" title={w} style:color={colorOf(s)}><i style:background={colorOf(s)}></i><b>{initials(w)}</b></span>{/each}
 					</span>
 					<span class="who ellipsis">{s.who.join(', ')}{s.count > s.who.length ? '…' : ''}</span>
-					<span class="num">{s.amount ? money(s.amount, states.unit ?? '') : s.count}</span>
+					<span class="num">{priced ? money(s.amount ?? 0, states.unit ?? '') : s.count}</span>
 				</li>
 			{/each}
 		</ul>

@@ -583,6 +583,13 @@ fn a_widget_that_says_nothing_new_or_leaves_its_place_empty() {
 }
 
 #[test]
+fn an_offer_is_named_in_whole_words() {
+    assert!(names_it("call atelier rivet today", "Atelier Rivet"));
+    assert!(!names_it("a widget about boxes", "A"));
+    assert!(!names_it("martinique in may", "Martin"));
+}
+
+#[test]
 fn how_a_widget_looks_goes_back_to_its_maker() {
     let run = || ToolRun {
         output: json!({"ok": true}).to_string(),

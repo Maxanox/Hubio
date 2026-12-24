@@ -237,7 +237,7 @@ impl Tool for WidgetCheck {
     }
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
         let a = CheckArgs::parse(args)?;
-        let drawn = ctx.booth().draw(&a.card, DRAW_WAIT);
+        let drawn = ctx.booth().draw(&a.card, DRAW_WAIT, LINE_WAIT);
         Ok(ToolRun {
             output: serde_json::to_string(&drawn).unwrap_or_default(),
             labels: Labels::default(),
@@ -252,7 +252,7 @@ pub(crate) const DRAW_WAIT: Duration = Duration::from_secs(12);
 /// How long it waits for the picture once the page has measured the card.
 const PICTURE_WAIT: Duration = Duration::from_secs(4);
 /// How long it waits in all, its turn included.
-const LINE_WAIT: Duration = Duration::from_secs(40);
+pub(crate) const LINE_WAIT: Duration = Duration::from_secs(40);
 /// The interface asks for drafts all the time; silent for this long, it is
 /// not there (no screen, a test) and nothing waits.
 const INTERFACE_GONE: Duration = Duration::from_secs(6);
@@ -308,9 +308,10 @@ impl Booth {
         self.line.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Waits until the card is drawn, or `wait` at most. `None`: the card
-    /// has faults, or nobody draws.
-    pub fn draw(&self, card: &Value, wait: Duration) -> Option<Drawn> {
+    /// Waits until the card is drawn, `wait` at most once its turn came and
+    /// `in_all` with the line before it. `None`: the card has faults, or
+    /// nobody draws.
+    pub fn draw(&self, card: &Value, wait: Duration, in_all: Duration) -> Option<Drawn> {
         let card = self.checker.get()?(card)?;
         let mut line = self.line();
         if line.asked.is_none_or(|t| t.elapsed() > INTERFACE_GONE) {
@@ -324,7 +325,7 @@ impl Booth {
             drawn: Drawn::default(),
             since: None,
         });
-        let last = Instant::now() + LINE_WAIT.max(wait);
+        let last = Instant::now() + in_all.max(wait);
         let mut picture_by = None;
         // Gone from the line: it can't be drawn.
         while let Some(d) = line.drafts.iter().find(|d| d.id == id) {
@@ -439,13 +440,13 @@ mod tests {
         booth.set_checker(|c| c["value"].is_string().then(|| c.clone()));
         let long = Duration::from_secs(20);
         // Nobody draws: no wait.
-        assert_eq!(booth.draw(&card, long), None);
+        assert_eq!(booth.draw(&card, long, LINE_WAIT), None);
         assert_eq!(booth.first(), None);
         // A card with faults is not drawn.
-        assert_eq!(booth.draw(&json!({}), long), None);
+        assert_eq!(booth.draw(&json!({}), long, LINE_WAIT), None);
         let agent = {
             let (booth, card) = (booth.clone(), card.clone());
-            std::thread::spawn(move || booth.draw(&card, long))
+            std::thread::spawn(move || booth.draw(&card, long, LINE_WAIT))
         };
         let id = loop {
             if let Some(id) = booth.first() {
@@ -464,7 +465,7 @@ mod tests {
         // It can't be drawn: the wait ends at once.
         let agent = {
             let (booth, card) = (booth.clone(), card.clone());
-            std::thread::spawn(move || booth.draw(&card, long))
+            std::thread::spawn(move || booth.draw(&card, long, LINE_WAIT))
         };
         let id = loop {
             if let Some(id) = booth.first() {

@@ -575,7 +575,8 @@ fn offers_data(o: &Offers, budget: Option<(&(f64, String), &str)>) -> Value {
         let (low, high) = (o.prices[0].price, o.prices[o.prices.len() - 1].price);
         b >= low * 0.4 && b <= high * 2.5
     };
-    if let Some(((limit, unit), path)) = budget.filter(|b| near(b.0.0)) {
+    let same = |unit: &str| unit.is_empty() || o.unit.is_empty() || unit == o.unit;
+    if let Some(((limit, unit), path)) = budget.filter(|b| near(b.0.0) && same(&b.0.1)) {
         v["limit"] = json!(limit);
         if o.unit.is_empty() {
             v["unit"] = json!(unit);
@@ -1603,13 +1604,14 @@ fn late_names(states: &Value) -> Vec<&str> {
 
 /// What the lines in this state add up to, when the table has amounts.
 fn amount_of(states: &Value, tone: &str) -> Option<f64> {
-    let sums: Vec<f64> = states["states"]
+    // All of them, or nothing: a part of the sum would be taken for it.
+    let sums: Option<Vec<f64>> = states["states"]
         .as_array()?
         .iter()
         .filter(|s| s["tone"] == tone)
-        .filter_map(|s| s["amount"].as_f64())
+        .map(|s| s["amount"].as_f64())
         .collect();
-    let sum = sums.iter().sum::<f64>();
+    let sum = sums?.iter().sum::<f64>();
     (sum > 0.0).then_some(sum)
 }
 
@@ -2404,6 +2406,34 @@ impl Core {
             .ok_or_else(|| ToolError::Invalid("this pass is over".into()))
     }
 
+    /// What `overview_set` was given, as the page will show it: the colours of
+    /// the hub on its widgets, since they are drawn before the core's turn.
+    /// None to draw on a page the user arranged.
+    pub(crate) fn overview_dressed(&self, task: TaskId, mut args: Value) -> Value {
+        let Some((hub, _)) = self.boards.hubs.iter().find(|(_, b)| b.task == Some(task)) else {
+            return args;
+        };
+        let own = self
+            .hub(hub)
+            .is_ok_and(|h| h.blocks.as_ref().is_some_and(|b| !b.is_empty()));
+        let Some(cards) = args.get_mut("cards").and_then(Value::as_array_mut) else {
+            return args;
+        };
+        if own {
+            cards.clear();
+        }
+        for (i, c) in cards.iter_mut().enumerate() {
+            let text = c["card"].as_str().unwrap_or_default();
+            if let Ok(mut card) = serde_json::from_str::<Value>(text)
+                && card.is_object()
+            {
+                dress(&mut card, hub, i);
+                c["card"] = json!(card.to_string());
+            }
+        }
+        args
+    }
+
     /// `overview_get`: what Hubio needs to know to compose the overview.
     pub(crate) fn overview_get_tool(
         &mut self,
@@ -2475,12 +2505,15 @@ impl Core {
         let values: Value = if tells {
             tokens
                 .iter()
-                .map(|(k, (said, _))| {
+                .map(|(k, (said, n))| {
                     let hold = is_words(k) && hidden_words(k);
                     (
                         format!("{{{k}}}"),
                         if hold {
                             json!("(not told)")
+                        } else if k.starts_with("trend") && hidden_words(k) {
+                            // Its unit is a word of the file too.
+                            json!(n)
                         } else {
                             json!(said)
                         },
@@ -2659,8 +2692,7 @@ impl Core {
                         !p.is_empty()
                             && !repeats_a_tile(p)
                             && !repeats_a_promise(p, &promised)
-                            && !(offers_named(tiles, p) > 0
-                                && p.contains(|c: char| c.is_ascii_digit()))
+                            && !offers_priced(tiles, p)
                     })
                     .collect(),
                 at_ms: now,
@@ -2690,8 +2722,14 @@ impl Core {
             json!({"type": "hub_board_composed", "task": task, "hub": hub,
                    "tiles": a.tiles.len(), "cards": a.cards.len()}),
         );
+        let note = if own {
+            "The user arranged this page: your brief is there, the tiles and widgets stay as they \
+             put them. You are done."
+        } else {
+            "The overview is as you composed it."
+        };
         Ok(ToolRun {
-            output: json!({"ok": true, "note": "The overview is as you composed it."}).to_string(),
+            output: json!({"ok": true, "note": note}).to_string(),
             labels: Labels::default(),
             undo: None,
         })
@@ -2951,8 +2989,39 @@ fn offers_named(tiles: &[Tile], text: &str) -> usize {
         .filter(|t| t.block.kind == BlockKind::Offers)
         .flat_map(|t| t.data["prices"].as_array().into_iter().flatten())
         .filter_map(|o| o["name"].as_str())
-        .filter(|n| said.contains(&fold(n)))
+        .filter(|n| names_it(&said, n))
         .count()
+}
+
+/// Is this name there, in whole words? Not for one of a letter or two:
+/// "Option A" would be in every sentence.
+fn names_it(folded: &str, name: &str) -> bool {
+    let plain = |t: &str| {
+        let w: Vec<&str> = (t.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .collect();
+        format!(" {} ", w.join(" "))
+    };
+    let name = plain(&fold(name));
+    name.trim().chars().count() >= 3 && plain(folded).contains(&name)
+}
+
+/// An offer and its price in a line: the tile says it.
+fn offers_priced(tiles: &[Tile], line: &str) -> bool {
+    let said = fold(line);
+    let digits: String = line
+        .chars()
+        .filter(|c| !matches!(c, ' ' | ',' | '.' | '\u{a0}' | '\u{202f}'))
+        .collect();
+    tiles
+        .iter()
+        .filter(|t| t.block.kind == BlockKind::Offers)
+        .flat_map(|t| t.data["prices"].as_array().into_iter().flatten())
+        .any(|o| {
+            let price = o["price"].as_f64().unwrap_or(0.0);
+            names_it(&said, o["name"].as_str().unwrap_or_default())
+                && digits.contains(&format!("{price:.0}"))
+        })
 }
 
 /// A short line that only names something promised, already on its tile.
