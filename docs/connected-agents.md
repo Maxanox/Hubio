@@ -38,8 +38,8 @@ be running for either to work.
 
 | Access | What it gets |
 |---|---|
-| **Read only** | Search, open and read: files, docs, tables, hubs, what you asked Hubio and its threads, and the Web pages you have open. It can't go on the Web, and changes nothing. |
-| **Full control** | Also write, move, trash, undo, make and arrange hubs, apps, widgets and agents, run commands in the isolated shell, and go on the Web. |
+| **Read only** | Search, open and read: files, docs, tables, hubs, your agenda and calendars, what you asked Hubio and its threads, and the Web pages you have open. It can't go on the Web, and changes nothing. |
+| **Full control** | Also write, move, trash, undo, make and arrange hubs, apps, widgets and agents, add to and change your agenda, run commands in the isolated shell, and go on the Web. |
 
 On top of that, everything that governs an agent governs it: the profile and
 the cells of Settings › Safety, and exceptions for this agent only. With the
@@ -54,7 +54,8 @@ Whatever the settings, a connected agent never gets:
 - Hubio's memory, the timeline, and your Home;
 - your settings, including its own access: only you can add, change, turn off
   or remove a connection;
-- Hubio's threads: it does the work itself, and cannot start one.
+- Hubio's threads: it does the work itself, and cannot start one, nor write a
+  routine that would start one later.
 
 ## What leaves this computer
 
@@ -68,7 +69,8 @@ cloud model, read as they are when there is no local model:
 - "local only" on untrusted content, or "never" on content that is both: the
   result is withheld, and the agent is told so.
 
-The names of your hubs, threads and open pages count as private, and so does
+The names of your hubs, threads and open pages count as private, like your
+agenda, and so does
 what you asked Hubio. What the isolated shell prints counts as all the work
 has read.
 

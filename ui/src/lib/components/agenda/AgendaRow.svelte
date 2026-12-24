@@ -125,7 +125,7 @@
 		</svelte:element>
 		{#if hub && !plain}<span class="hb-chip"><LayersIcon class="size-3" color={ink.muted} data-n="hub-{number}" /> {hub}</span>{/if}
 		{#if item.repeat && at}<span class="mini" title={repeatText(item.repeat, at)}><RepeatIcon class="size-3" color={ink.faint} data-n="rep-{number}" /></span>{/if}
-		{#if item.by === 'hubio' && !plain}<span class="mini" title="Added by Hubio"><SparklesIcon class="size-3" color={ink.accent} data-n="by-{number}" /></span>{/if}
+		{#if item.by !== 'user' && !plain}<span class="mini" title={item.by === 'hubio' ? 'Added by Hubio' : 'Added by a connected agent'}><SparklesIcon class="size-3" color={ink.accent} data-n="by-{number}" /></span>{/if}
 		{#if live}<span class="when now">now</span>{:else if when}<span class={['when', late && 'late']}>{when}</span>{/if}
 	</div>
 	{#if open}

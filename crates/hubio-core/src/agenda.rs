@@ -108,7 +108,7 @@ pub struct Item {
     pub last_run_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_task: Option<TaskId>,
-    /// `user` or `hubio`.
+    /// `user`, `hubio`, or `agent` for a connected agent.
     pub by: String,
     pub created_ms: u64,
     pub updated_ms: u64,
@@ -345,7 +345,7 @@ fn one_line(text: &str) -> String {
 }
 
 impl Agenda {
-    fn item(&self, id: &str) -> Option<&Item> {
+    pub(crate) fn item(&self, id: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
     }
 
@@ -857,10 +857,20 @@ impl Core {
         let invalid = |e: anyhow::Error| ToolError::Invalid(format!("{e:#}"));
         if name == tools::LIST_TOOL {
             let a = ListArgs::parse(args)?;
+            let connected = self.is_connected(caller);
+            // What is in a hub kept on this machine doesn't leave it.
+            let kept = if connected {
+                self.kept_hubs()
+            } else {
+                Vec::new()
+            };
+            let shown =
+                |i: &&Item| !(i.hub.as_deref()).is_some_and(|h| kept.iter().any(|k| k.is(h)));
             let mut items: Vec<&Item> = self
                 .agenda
                 .items
                 .iter()
+                .filter(shown)
                 .filter(|i| i.done_ms.is_none())
                 .collect();
             items.sort_by_key(|i| (i.at_ms.unwrap_or(u64::MAX), i.created_ms));
@@ -869,6 +879,7 @@ impl Core {
                 .agenda
                 .items
                 .iter()
+                .filter(shown)
                 .filter(|i| a.include_done && i.done_ms.is_some())
                 .collect();
             done.sort_by_key(|i| std::cmp::Reverse(i.done_ms));
@@ -877,6 +888,7 @@ impl Core {
                 .iter()
                 .chain(&done)
                 .fold(Labels::default(), |l, i| l.union(i.labels));
+            labels.private |= connected;
             let facts =
                 |l: &[&Item]| -> Vec<Value> { l.iter().map(|i| self.agenda_fact(i)).collect() };
             let mut output = json!({"now": LocalTime::at(now).describe(), "items": facts(&items)});
@@ -922,7 +934,11 @@ impl Core {
         let labels = self.agenda_labels(task)?;
         let writer = Writer {
             actor: caller.as_str(),
-            by: "hubio",
+            by: if self.is_connected(caller) {
+                "agent"
+            } else {
+                "hubio"
+            },
             labels,
         };
         let when = |text: &str| read_when(text).map_err(ToolError::Invalid);

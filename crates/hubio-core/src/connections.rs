@@ -80,6 +80,7 @@ const READ_TOOLS: &[&str] = &[
     "hub_list",
     "hub_get",
     "component_list",
+    "agenda_list",
 ];
 const READ_CAPABILITIES: &[&str] = &[
     "os:*:read",
@@ -89,6 +90,7 @@ const READ_CAPABILITIES: &[&str] = &[
     "hub:*:list",
     "hub:*:read",
     "component:*:list",
+    "agenda:*:read",
 ];
 
 /// What Full control adds. Left out: what belongs to Hubio's own
@@ -125,6 +127,8 @@ const CONTROL_TOOLS: &[&str] = &[
     "shell_export",
     "changes_list",
     "changes_undo",
+    "agenda_add",
+    "agenda_change",
 ];
 const CONTROL_CAPABILITIES: &[&str] = &[
     "fs:~:write",
@@ -146,6 +150,9 @@ const CONTROL_CAPABILITIES: &[&str] = &[
     "component:new:install",
     "net:*:read",
     "shell:sandbox:run",
+    // Not `routine`: a request Hubio would run later by itself is not a
+    // connected agent's to write.
+    "agenda:item:write",
 ];
 
 /// A connection, as kept on disk. Never holds the token itself.
@@ -1062,6 +1069,17 @@ impl Core {
                 return Some(hub.name.clone());
             }
         }
+        if name.starts_with("agenda_") {
+            let hub = |id: &str| kept.iter().find(|h| h.is(id)).map(|h| h.name.clone());
+            let item = arguments["id"]
+                .as_str()
+                .and_then(|id| self.agenda.item(id.trim())?.hub.as_deref());
+            return arguments["hub"]
+                .as_str()
+                .map(str::trim)
+                .and_then(hub)
+                .or_else(|| item.and_then(hub));
+        }
         if name.starts_with("hub_") || name.starts_with("os_") {
             let named: Vec<String> = arguments
                 .as_object()
@@ -1971,6 +1989,74 @@ mod tests {
         }
         let r = tool(&mut core, &token, "os_search", json!({"query": "diary"}));
         assert!(!content(&r).contains("diary.md"), "{r}");
+    }
+
+    #[test]
+    fn the_agenda_is_private_and_a_kept_hub_stays_out_of_it() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hub = user(&mut core, "create_hub", json!({"name": "Secret"}))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for item in [
+            json!({"kind": "todo", "title": "Call the plumber"}),
+            json!({"kind": "todo", "title": "Buy the ring", "hub": hub}),
+        ] {
+            user(&mut core, "agenda_save", json!({"item": item}));
+        }
+        core.policy
+            .exceptions
+            .model_sources
+            .push(crate::safety::ModelSource {
+                scope: format!("hub:{hub}"),
+                model: Choice::LocalOnly,
+            });
+        let token = connect(&mut core, "full");
+        let work = start(&mut core, &token);
+        let r = tool(&mut core, &token, "agenda_list", json!({}));
+        assert_eq!(r["status"], "pending", "{r}");
+        answer(&mut core, work, "once");
+        let r = mcp(
+            &mut core,
+            "connector_resume",
+            json!({"token": token, "call": r["call"]}),
+        );
+        assert!(content(&r).contains("plumber"), "{r}");
+        assert!(!content(&r).contains("ring"), "{r}");
+        // Neither the hub nor what it holds can be written to.
+        let kept = core.agenda.items[1].id.clone();
+        for (name, args) in [
+            ("agenda_change", json!({"id": kept, "mark": "delete"})),
+            (
+                "agenda_add",
+                json!({"kind": "todo", "title": "x", "hub": hub}),
+            ),
+            (
+                "agenda_add",
+                json!({"kind": "routine", "title": "x", "prompt": "x", "when": "2030-01-01 09:00"}),
+            ),
+        ] {
+            let r = tool(&mut core, &token, name, args);
+            assert_eq!(r["is_error"], true, "{r}");
+        }
+        assert_eq!(core.agenda.items.len(), 2);
+        let r = tool(
+            &mut core,
+            &token,
+            "agenda_add",
+            json!({"kind": "todo", "title": "Pack"}),
+        );
+        if r["status"] == "pending" {
+            answer(&mut core, work, "once");
+            mcp(
+                &mut core,
+                "connector_resume",
+                json!({"token": token, "call": r["call"]}),
+            );
+        }
+        assert_eq!(core.agenda.items[2].title, "Pack");
+        assert_eq!(core.agenda.items[2].by, "agent");
     }
 
     #[test]
