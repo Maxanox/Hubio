@@ -7,7 +7,7 @@
 	// closes: see `shell.popup`.
 	import { onMount, tick } from 'svelte';
 	import { shell, type PageAsk, type PageMenuItem, type PageOption } from '#lib';
-	import { session } from '#lib/session.svelte.js';
+	import { OverApp } from '#lib/over-app.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import FileMenu, { type MenuEntry } from '#lib/components/files/FileMenu.svelte';
 	import FileChooser from './FileChooser.svelte';
@@ -64,15 +64,15 @@
 	onMount(() => {
 		const w = window as unknown as { __hubioPageAsk?: typeof receive };
 		w.__hubioPageAsk = receive;
+		// Hubio, Settings or a menu opens over everything: what was asked closes.
+		OverApp.closeAsks = () => {
+			for (const a of [...asks]) answer(a);
+		};
 		return () => {
 			delete w.__hubioPageAsk;
-			shell.popup(null).catch(() => {});
+			OverApp.closeAsks = null;
+			OverApp.ask(null);
 		};
-	});
-
-	// Hubio opens over everything: what was asked closes.
-	$effect(() => {
-		if (session.modal) for (const a of asks) answer(a);
 	});
 
 	// ---- Each question starts afresh -------------------------------------
@@ -119,7 +119,7 @@
 				const r = { x: b.left, y: b.top, width: b.width, height: b.height };
 				if (JSON.stringify(r) === last) return;
 				last = JSON.stringify(r);
-				shell.popup(r, { dim: anchored ? 0 : 0.35 }).catch(() => {});
+				OverApp.ask(r, anchored ? 0 : 0.35);
 			});
 		};
 		const sizes = new ResizeObserver(measure);
@@ -133,7 +133,7 @@
 		};
 	}
 	$effect(() => {
-		if (!ask) shell.popup(null).catch(() => {});
+		if (!ask) OverApp.ask(null);
 	});
 
 	// ---- A list ------------------------------------------------------------

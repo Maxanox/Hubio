@@ -14,6 +14,10 @@ use serde_json::{Value, json};
 const GESTURE: Duration = Duration::from_secs(60);
 /// `<a download>` and the navigation it makes.
 const NAMED: Duration = Duration::from_secs(5);
+/// Files one gesture gives: a page can't fill the disk from a single click.
+const PER_GESTURE: u32 = 5;
+/// A document opens by itself this long after the click that asked for it.
+const AT_ONCE: Duration = Duration::from_secs(8);
 /// As many as the list shows.
 const KEPT: usize = 20;
 
@@ -45,9 +49,17 @@ pub struct Downloads {
     list: Mutex<Vec<Download>>,
     /// The engine's name for a page → its view.
     pages: Mutex<HashMap<String, u64>>,
-    /// When the person last did something in a view.
-    touched: Mutex<HashMap<u64, Instant>>,
-    named: Mutex<HashMap<u64, (String, Instant)>>,
+    /// When the person last did something in a view, and the files given
+    /// since.
+    touched: Mutex<HashMap<u64, (Instant, u32)>>,
+    named: Mutex<HashMap<u64, Named>>,
+}
+
+struct Named {
+    name: String,
+    at: Instant,
+    /// A navigation went through on its account.
+    used: bool,
 }
 
 /// What an answer to a navigation says of itself.
@@ -171,10 +183,11 @@ pub fn wanted(h: &Headers, named: Option<&str>) -> Option<Wanted> {
     let kind = essence(h.content_type);
     let (attachment, said) = h.disposition.map_or((false, None), disposition);
     let displayed = kind.as_deref().is_none_or(shown);
-    if !attachment && named.is_none() && displayed {
+    // What a page made itself is never a page: it only got here as a file.
+    let local = h.url.starts_with("blob:") || h.url.starts_with("data:");
+    if !attachment && named.is_none() && displayed && !local {
         return None;
     }
-    let local = h.url.starts_with("blob:") || h.url.starts_with("data:");
     let address = h.url.split(['?', '#']).next().unwrap_or("");
     let last = address
         .split_once("://")
@@ -229,32 +242,43 @@ impl Downloads {
 
     /// The person did something in this view, or sent it somewhere.
     pub fn touch(&self, view: u64) {
-        lock(&self.touched).insert(view, Instant::now());
+        lock(&self.touched).insert(view, (Instant::now(), 0));
     }
 
-    /// A page left alone gives no file.
-    pub fn may_give(&self, view: u64) -> bool {
-        lock(&self.touched)
-            .get(&view)
-            .is_some_and(|t| t.elapsed() <= GESTURE)
+    /// A page left alone gives no file, and one gesture only gives a few.
+    /// `Some(true)`: it answers the click just made.
+    pub fn may_give(&self, view: u64) -> Option<bool> {
+        let mut touched = lock(&self.touched);
+        let (at, given) = touched.get_mut(&view)?;
+        let since = at.elapsed();
+        if since > GESTURE || *given >= PER_GESTURE {
+            return None;
+        }
+        *given += 1;
+        Some(*given == 1 && since <= AT_ONCE)
     }
 
     /// The next navigation of this view is a file, with this name.
     pub fn name_next(&self, view: u64, name: &str) {
         let name = name.chars().take(300).collect();
-        lock(&self.named).insert(view, (name, Instant::now()));
+        let named = Named {
+            name,
+            at: Instant::now(),
+            used: false,
+        };
+        lock(&self.named).insert(view, named);
     }
 
-    /// It said so, just now.
-    pub fn is_named(&self, view: u64) -> bool {
+    /// It said so, just now: one navigation goes through, not two.
+    pub fn let_through(&self, view: u64) -> bool {
         lock(&self.named)
-            .get(&view)
-            .is_some_and(|(_, at)| at.elapsed() <= NAMED)
+            .get_mut(&view)
+            .is_some_and(|n| n.at.elapsed() <= NAMED && !std::mem::replace(&mut n.used, true))
     }
 
     pub fn take_name(&self, view: u64) -> Option<String> {
-        let (name, at) = lock(&self.named).remove(&view)?;
-        (at.elapsed() <= NAMED).then_some(name)
+        let n = lock(&self.named).remove(&view)?;
+        (n.at.elapsed() <= NAMED).then_some(n.name)
     }
 
     pub fn start(&self, wanted: &Wanted, total: Option<u64>) -> u64 {
@@ -421,14 +445,25 @@ mod tests {
     #[test]
     fn a_page_left_alone_gives_no_file() {
         let d = Downloads::default();
-        assert!(!d.may_give(3));
+        assert_eq!(d.may_give(3), None);
         d.touch(3);
-        assert!(d.may_give(3));
+        assert_eq!(d.may_give(3), Some(true));
+        for _ in 1..PER_GESTURE {
+            assert_eq!(d.may_give(3), Some(false));
+        }
+        assert_eq!(d.may_give(3), None);
+        d.touch(3);
+        assert_eq!(d.may_give(3), Some(true));
+        assert!(!d.let_through(3));
         d.name_next(3, "x.csv");
+        assert!(d.let_through(3));
+        assert!(!d.let_through(3));
         assert_eq!(d.take_name(3).as_deref(), Some("x.csv"));
         assert_eq!(d.take_name(3), None);
         d.closed(3);
-        assert!(!d.may_give(3));
+        assert_eq!(d.may_give(3), None);
+        // Its own page, without a name: a file all the same.
+        assert!(ask("data:text/html,x", "text/html", "", None).is_some());
     }
 
     #[test]

@@ -60,6 +60,15 @@ pub struct Asks {
     /// The windows pages opened (`target=_blank`): alive until their address
     /// is known, then it opens as a page of Hubio.
     pub opened: RefCell<Vec<WebView>>,
+    /// The copies of files given to each view, gone with it.
+    given: RefCell<Vec<(u64, PathBuf)>>,
+}
+
+/// Each copy has a folder of its own.
+fn drop_copy(copy: &std::path::Path) {
+    if let Some(dir) = copy.parent() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 fn rect(r: DeviceIntRect) -> Option<(f64, f64, f64, f64)> {
@@ -247,6 +256,42 @@ impl Asks {
 
     /// The person's answer (`None`: closed without choosing). `file` finds
     /// a file of theirs from its `~/` path.
+    /// These copies were made for the view that asked.
+    pub fn give(&self, ask: u64, copies: impl Iterator<Item = PathBuf>) {
+        let view = self
+            .waiting
+            .borrow()
+            .iter()
+            .find(|w| w.id == ask)
+            .map(|w| w.view);
+        // Nobody waits any more: they go at once.
+        let mut given = self.given.borrow_mut();
+        for copy in copies {
+            match view {
+                Some(view) => given.push((view, copy)),
+                None => drop_copy(&copy),
+            }
+        }
+    }
+
+    /// The page is gone, and what it was given with it.
+    pub fn take_back(&self, view: u64) {
+        self.given.borrow_mut().retain(|(v, copy)| {
+            if *v == view {
+                drop_copy(copy);
+            }
+            *v != view
+        });
+    }
+
+    /// The home page starts again: nobody can answer any more.
+    pub fn close_all(&self) {
+        let ids: Vec<u64> = self.waiting.borrow().iter().map(|w| w.id).collect();
+        for id in ids {
+            self.answer(id, None, |_| None);
+        }
+    }
+
     pub fn answer(
         &self,
         id: u64,

@@ -779,6 +779,7 @@ impl State {
                     // La WebView est détruite avec sa vue ; Servo ferme son
                     // processus de contenu.
                     views.downloads.closed(id);
+                    self.asks.take_back(id);
                     for ask in self.asks.closed(id) {
                         views.command(ViewCommand::PageAskGone(ask));
                     }
@@ -990,9 +991,16 @@ impl State {
                         let path = std::path::PathBuf::from(path);
                         uploads
                             .as_ref()
-                            .is_ok_and(|root| path.starts_with(root))
+                            .is_ok_and(|root| {
+                                let up = std::path::Component::ParentDir;
+                                path.starts_with(root) && !path.components().any(|c| c == up)
+                            })
                             .then_some(path)
                     };
+                    // Only the files given have that shape: a list of paths.
+                    let copies = value.iter().filter_map(|v| v.as_array()).flatten();
+                    self.asks
+                        .give(ask, copies.filter_map(|p| p.as_str()).filter_map(file));
                     match self.asks.answer(ask, value.as_ref(), file) {
                         Then::Nothing => {}
                         Then::Open { view, url } => {
@@ -2325,6 +2333,8 @@ const DOWNLOAD_SCRIPT: &str = r#"(() => {
   URL.revokeObjectURL = (u) => (String(u) === last ? setTimeout(revoke, 20000, u) : revoke(u));
 })();"#;
 const NAMED_FILE: &str = "hubio-download ";
+/// Windows of pages waiting for their address.
+const MAX_OPENED: usize = 4;
 /// Finds words in a page: a function of the words and where to go.
 const FIND_SCRIPT: &str = include_str!("find.js");
 /// Reading mode.
@@ -2402,11 +2412,14 @@ fn take_files(bridge: Arc<Bridge>, views: Arc<Views>) {
         if Bridge::is_hubio_url(offer.url.trim_start_matches("blob:")) {
             wanted.from = views.name_of(view).unwrap_or_default();
         }
+        let may = views.downloads.may_give(view);
+        // It opens by itself only as the answer to a click.
+        wanted.read &= may == Some(true);
         let id = views.downloads.start(&wanted, offer.length);
         // The engine waits when the core is slower than the network.
         let (sink, mut pieces) = tokio::sync::mpsc::channel(64);
-        if !views.downloads.may_give(view) {
-            let why = "a page nobody touched can't give a file".to_owned();
+        if may.is_none() {
+            let why = "a page gives a file when one clicks in it, not by itself".to_owned();
             views.downloads.finish(id, Err(why));
             return Some(sink);
         }
@@ -2520,6 +2533,19 @@ impl WebViewDelegate for ViewDelegate {
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: servo::LoadStatus) {
+        if status == servo::LoadStatus::Started
+            && let Some(views) = &self.views
+        {
+            match self.view {
+                // Loaded again, a page is whole: out of reading mode.
+                Some(id) => views.command(ViewCommand::TellHome {
+                    function: "__hubioReader",
+                    value: serde_json::json!({"view": id, "on": false, "none": false}),
+                    keyboard: false,
+                }),
+                None => self.asks.close_all(),
+            }
+        }
         track!(self, |v| {
             v.loading = !matches!(
                 status,
@@ -2573,6 +2599,13 @@ impl WebViewDelegate for ViewDelegate {
         let (Some(view), Some(views)) = (self.view, &self.views) else {
             return;
         };
+        // A page left alone opens nothing, and never many at once.
+        if !views.just_clicked(view) {
+            return;
+        }
+        if self.asks.opened.borrow().len() >= MAX_OPENED {
+            return views.command(ViewCommand::DropOpened);
+        }
         let opened = request
             .builder(parent.rendering_context())
             .delegate(Rc::new(OpenedWindow {
@@ -2621,7 +2654,7 @@ impl WebViewDelegate for ViewDelegate {
     fn request_navigation(&self, _: WebView, request: NavigationRequest) {
         let url = request.url.as_str();
         let file = (url.starts_with("blob:") || url.starts_with("data:"))
-            && matches!((self.view, &self.views), (Some(id), Some(v)) if v.downloads.is_named(id));
+            && matches!((self.view, &self.views), (Some(id), Some(v)) if v.downloads.let_through(id));
         let allowed = match self.bridge.window_identity() {
             // Never shown: taken as a file (`take_files`).
             _ if file => true,

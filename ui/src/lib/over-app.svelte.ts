@@ -5,7 +5,8 @@
 // every click and key until it closes.
 //
 // The shell shows one thing at a time: the last one opened. What was open
-// before and closes later leaves it alone.
+// before and closes later leaves it alone. What a page asks (PageAsks.svelte)
+// comes over all of these, and gives them their place back.
 
 import { windows } from './floating.svelte.js';
 import { shell, type Rect, type WindowInfo } from './shell.js';
@@ -28,6 +29,24 @@ export class OverApp {
 	/** The one the shell shows, or showed last. */
 	static #shown: OverApp | null = null;
 
+	/** Something a page asks is over everything. */
+	static #asking = false;
+	/** Closes what a page asks: something else opens. Set by PageAsks. */
+	static closeAsks: (() => void) | null = null;
+
+	/** Where the question of a page is; null: answered, the page has the
+	 *  keyboard again, or what was open under the question. */
+	static ask(at: Rect | null, dim = 0) {
+		if (at) {
+			OverApp.#asking = true;
+			shell.popup(at, { dim }).catch(() => {});
+		} else if (OverApp.#asking) {
+			OverApp.#asking = false;
+			if (OverApp.#shown) OverApp.#shown.#watch();
+			else shell.popup(null, { back: true }).catch(() => {});
+		}
+	}
+
 	/** Darkens all the rest itself: the home page must not (it would darken
 	 *  only its own part). */
 	#dims: boolean;
@@ -46,6 +65,7 @@ export class OverApp {
 
 	/** It opens. Returns what is behind, or null outside the shell. */
 	async begin() {
+		OverApp.closeAsks?.();
 		this.#open = true;
 		this.#since = performance.now();
 		this.#behind(windows);
@@ -95,7 +115,15 @@ export class OverApp {
 
 	/** It closes because another opens in its place, over the same things. */
 	pass() {
-		if (this.#open) this.#stop();
+		if (!this.#open) return;
+		this.#stop();
+		// Nothing came after all: the app behind is not left under it.
+		setTimeout(() => {
+			if (OverApp.#shown !== this || this.#open) return;
+			OverApp.#shown = null;
+			this.#app = null;
+			shell.popup(null, { back: true }).catch(() => {});
+		}, 1500);
 	}
 
 	/** The app in front, behind this. */
@@ -131,7 +159,7 @@ export class OverApp {
 		let still = 0;
 		const look = () => {
 			const el = this.#el;
-			if (!this.#open || !this.active || !el || OverApp.#shown !== this) return;
+			if (!this.#open || !this.active || !el || OverApp.#shown !== this || OverApp.#asking) return;
 			const cards = [...el.querySelectorAll<HTMLElement>(':scope > [data-over]')];
 			const parts = (cards.length ? cards : [el]).slice(0, 2);
 			const at: Rect[] = parts

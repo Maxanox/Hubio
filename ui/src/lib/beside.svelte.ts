@@ -75,14 +75,20 @@ class Beside {
 		window.addEventListener('resize', measure);
 		const w = window as unknown as { __hubioBeside?: () => void; __hubioOpenLink?: (link: { view: number; url: string }) => void };
 		w.__hubioBeside = () => void this.toggle();
-		// The Web tab takes those of its own pages (HubWeb.svelte).
-		w.__hubioOpenLink = (link) => void this.#openLink(link);
+		w.__hubioOpenLink = (link) => {
+			for (const takes of this.linkTakers) if (takes(link)) return;
+			void this.#openLink(link);
+		};
 		return () => {
 			window.removeEventListener('resize', measure);
 			delete w.__hubioBeside;
 			delete w.__hubioOpenLink;
 		};
 	}
+
+	/** Those who open the links of their own pages themselves (the Web tab
+	 *  of a hub): true when the link was one of theirs. */
+	linkTakers = new Set<(link: { view: number; url: string }) => boolean>();
 
 	/** The app in front, that could go beside. */
 	front = $derived(windows.list.find((w) => w.focused && !w.home && !w.guest));

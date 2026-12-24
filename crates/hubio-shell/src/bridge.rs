@@ -247,10 +247,34 @@ static UPLOADS: Mutex<Option<tempfile::TempDir>> = Mutex::new(None);
 pub fn uploads() -> Result<PathBuf, String> {
     let mut dir = UPLOADS.lock().unwrap_or_else(|e| e.into_inner());
     if dir.is_none() {
-        let made = tempfile::Builder::new().prefix("hubio-uploads-").tempdir();
+        forget_old_uploads();
+        let prefix = format!("{UPLOADS_NAME}{}-", std::process::id());
+        let made = tempfile::Builder::new().prefix(&prefix).tempdir();
         *dir = Some(made.map_err(|e| format!("no folder to prepare the file in: {e}"))?);
     }
     Ok(dir.as_ref().expect("just made").path().to_owned())
+}
+
+const UPLOADS_NAME: &str = "hubio-uploads-";
+
+/// The copies of a shell that did not stop by itself: its number is in the
+/// name of its folder.
+fn forget_old_uploads() {
+    for entry in std::fs::read_dir(std::env::temp_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name();
+        let pid = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(UPLOADS_NAME))
+            .and_then(|n| n.split('-').next())
+            .and_then(|n| n.parse::<u32>().ok());
+        if pid.is_some_and(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// The shell stops: the copies go.
@@ -2786,7 +2810,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert_eq!(get("reader?view=3"), 200);
         assert_eq!(get("reader"), 400);
         assert_eq!(get("zoom?view=3&do=400"), 400);
-        assert_eq!(views.take_commands().len(), 2);
+        assert_eq!(views.take_commands().len(), 3);
         assert_eq!(get("site_icon?host=nowhere.example"), 404);
     }
 

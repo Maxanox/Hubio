@@ -27,6 +27,7 @@
 	import ReaderButton from './ReaderButton.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { core, shell, WEB_PAGE_APP, type WebGroup, type WebPagePrefs, type WebPageRecord, type WindowInfo } from '#lib';
+	import { beside } from '#lib/beside.svelte.js';
 	import { webAddress, searchUrl, ENGINES, type SearchEngine } from '#lib/components/modal/search.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -248,9 +249,13 @@
 		});
 		const poll = setInterval(refresh, 700);
 		const pollRecords = setInterval(loadRecords, 15_000);
-		const w = window as unknown as { __hubioWebSidebar?: () => void; __hubioReopenPage?: () => void; __hubioOpenLink?: typeof openLink };
-		const elsewhere = w.__hubioOpenLink;
-		w.__hubioOpenLink = (link) => (views.some((v) => v.id === link.view) ? openLink(link) : elsewhere?.(link)) as Promise<void>;
+		const w = window as unknown as { __hubioWebSidebar?: () => void; __hubioReopenPage?: () => void };
+		const takes = (link: { view: number; url: string }) => {
+			const mine = views.some((v) => v.id === link.view);
+			if (mine) void openLink(link);
+			return mine;
+		};
+		beside.linkTakers.add(takes);
 		w.__hubioWebSidebar = toggleFocus;
 		w.__hubioReopenPage = reopenLast;
 		return () => {
@@ -258,7 +263,7 @@
 			clearInterval(pollRecords);
 			delete w.__hubioWebSidebar;
 			delete w.__hubioReopenPage;
-			w.__hubioOpenLink = elsewhere;
+			beside.linkTakers.delete(takes);
 			shell.overlay(null).catch(() => {});
 			pulse.site = null;
 		};
