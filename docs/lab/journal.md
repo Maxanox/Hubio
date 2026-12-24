@@ -291,6 +291,39 @@ de la page une fois qu'on l'a quittée.
 
 ![Ce qui attend, sous la cloche](waiting.webp)
 
+### Une demande, un accord, tout est prêt
+
+![Une seule demande : le hub, la liste, le budget et la date](one-request.webp)
+
+Une phrase suffit : Hubio fait le hub, la liste, le budget, et met la date dans
+l'agenda du hub. Il ne demande qu'un accord, pour le hub, là où il en demandait
+un à chaque étape. Essayé aussi avec un voyage, un mariage et les repas de la
+semaine.
+
+![Le hub du mariage, avec ses docs et son tableau](wedding.webp)
+
+- Un tableau montre ses premières cellules dans son hub et dans Files, au lieu
+  d'une icône et d'une taille.
+- Un tableau fait par un agent a des colonnes assez larges et ses titres en
+  gras, dans Hubio comme dans Excel.
+- Un thread lancé hors d'un hub puis mis dedans y amène les docs et les
+  tableaux qu'il a écrits, et la carte les nomme.
+
+![L'accord dit quel document le modèle du nuage va lire](approval.webp)
+
+- Les accords parlent clair : « Let the cloud model read Planning de repas »
+  remplace « Send this task to the cloud model ».
+- Une modification qui ne peut pas se faire est refusée à l'agent tout de
+  suite, sans te déranger pour rien.
+- Un agent ne peut plus poser une date déjà passée, et une chose de plusieurs
+  jours se montre sur tous ses jours.
+
+![Ce qu'un agent a changé dans un doc, à garder ou à défaire](docs-review.webp)
+
+- Dans la recherche, les mots se tapent dans l'ordre qu'on veut (« lyon
+  budget »), et ce qui les a tous passe devant.
+- Le brief du Home nomme les threads finis que tu n'as pas encore lus.
+
 ## Choisi en route
 
 - **Un seul calque par-dessus tout.** Tout ce que Hubio pose sur une app passe
@@ -321,6 +354,13 @@ de la page une fois qu'on l'a quittée.
 - **Les invitations sont écrites par d'autres.** Hubio n'en voit d'abord que
   le nombre ; quand il les lit, sa demande est marquée comme ayant lu du
   contenu non fiable, et avec un modèle dans le nuage il redemande l'accord.
+
+- **Un nouveau doc ne demande plus d'accord** dans `Documents/Docs` et
+  `Documents/Tables` : rien n'est écrasé et tout s'annule. Le thread peut aussi
+  continuer ce qu'il vient d'écrire, tant que personne d'autre n'y a touché.
+  Settings › Safety remet la question (« Write new docs and tables »).
+- **Changer un doc à toi demande toujours**, même si tu viens de le demander :
+  c'est le prochain réglage à discuter, car ce changement s'annule aussi.
 
 ## Pas encore, ou pas prouvé
 

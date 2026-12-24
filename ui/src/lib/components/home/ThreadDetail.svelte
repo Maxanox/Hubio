@@ -147,6 +147,23 @@
 		onchange();
 	}
 
+	/** Asks again what failed. */
+	async function retry(text: string) {
+		if (sending) return;
+		sending = true;
+		error = '';
+		try {
+			await core.writeToThread(root.id, text);
+			await session.refresh();
+			atBottom();
+		} catch (e) {
+			error = (e as Error).message;
+		} finally {
+			sending = false;
+		}
+		onchange();
+	}
+
 	/**
 	 * « Undo changes » ouvre la liste des changements du thread (les
 	 * écritures de ses tours, la réponse la plus récente d'abord) : on en
@@ -337,7 +354,7 @@
 		{/if}
 
 		<div class="chat">
-			{#each exchanges as ex (ex.task.id)}
+			{#each exchanges as ex, i (ex.task.id)}
 				{#if ex.task.redirected !== undefined}
 					{@const turn = ex.task}
 					<div class="flex flex-col gap-2">
@@ -368,6 +385,7 @@
 						author={author(ex.task)}
 						{agentName}
 						onthread={(id) => onopen?.(id)}
+						onretry={!outside && i === exchanges.length - 1 ? retry : undefined}
 					/>
 				{/if}
 			{/each}
