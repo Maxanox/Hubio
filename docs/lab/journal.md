@@ -455,9 +455,6 @@ semaine.
 - La vue d'ensemble n'a été essayée qu'avec Gemini Flash-Lite. La correction
   d'un widget raté marche, vérifiée avec un modèle dont j'écrivais les réponses ;
   Gemini n'en a pas encore raté un devant moi.
-- Quand un agent connecté relit l'agenda où il a lui-même écrit, Hubio prend ces
-  mots pour du contenu de dehors : pendant une heure, il ne peut plus lancer de
-  thread, sauf si Settings › Safety le permet.
 - La clé gratuite permet 15 demandes par minute et 500 par jour. Au-delà, la
   page reste celle du système, sans la phrase de Hubio.
 - Les graphiques de Tables ne sont pas gardés dans le fichier Excel.

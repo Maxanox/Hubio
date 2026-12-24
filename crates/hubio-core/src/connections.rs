@@ -3407,6 +3407,16 @@ mod tests {
         // Its own words are no news to it: writing them closes nothing.
         assert!(core.agenda.items[3].labels.untrusted);
         assert!(!core.tasks[&work].labels.untrusted);
+        let list = tool(&mut core, &token, "agenda_list", json!({}));
+        assert!(content(&list).contains("News"), "{list}");
+        assert!(
+            !core.tasks[&work].labels.untrusted,
+            "nor reading them again"
+        );
+        // Another connected agent's words are.
+        core.agenda.items[3].own_words = Some("connected.other".into());
+        tool(&mut core, &token, "agenda_list", json!({}));
+        assert!(core.tasks[&work].labels.untrusted);
     }
 
     #[test]

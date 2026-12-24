@@ -117,6 +117,10 @@ pub struct Item {
     pub updated_ms: u64,
     #[serde(default, skip_serializing_if = "no_labels")]
     pub labels: Labels,
+    /// The connected agent whose words are all there is of untrusted here:
+    /// reading them again teaches it nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_words: Option<String>,
 }
 
 fn no_labels(labels: &Labels) -> bool {
@@ -302,6 +306,14 @@ fn next_time(at: u64, repeat: Repeat, month_day: Option<u32>, now: u64) -> u64 {
 }
 
 impl Item {
+    /// What `reader` takes with it when it reads this item.
+    fn labels_for(&self, reader: &str) -> Labels {
+        Labels {
+            untrusted: self.labels.untrusted && self.own_words.as_deref() != Some(reader),
+            ..self.labels
+        }
+    }
+
     /// When it is said: its time, or the morning of its day.
     fn said_at(&self) -> Option<u64> {
         let at = self.at_ms?;
@@ -457,6 +469,8 @@ struct Writer<'a> {
     actor: &'a str,
     by: &'static str,
     labels: Labels,
+    /// Its words are untrusted only for coming from a connected agent.
+    own_words: bool,
 }
 
 const USER: Writer<'static> = Writer {
@@ -466,6 +480,7 @@ const USER: Writer<'static> = Writer {
         private: false,
         untrusted: false,
     },
+    own_words: false,
 };
 
 // ------------------------------------------------------------------ Core
@@ -584,6 +599,12 @@ impl Core {
             labels: before
                 .as_ref()
                 .map_or(writer.labels, |b| b.labels.union(writer.labels)),
+            own_words: match &before {
+                Some(b) if b.labels.untrusted => b.own_words.clone().filter(|own| {
+                    !writer.labels.untrusted || (writer.own_words && own == writer.actor)
+                }),
+                _ => writer.own_words.then(|| writer.actor.to_owned()),
+            },
         };
         // The day it comes back on. A series that went through a short month
         // keeps the day it was planned for.
@@ -1008,10 +1029,9 @@ impl Core {
                 .collect();
             done.sort_by_key(|i| std::cmp::Reverse(i.done_ms));
             done.truncate(20);
-            let mut labels = items
-                .iter()
-                .chain(&done)
-                .fold(Labels::default(), |l, i| l.union(i.labels));
+            let mut labels = items.iter().chain(&done).fold(Labels::default(), |l, i| {
+                l.union(i.labels_for(caller.as_str()))
+            });
             labels.private |= connected;
             let facts =
                 |l: &[&Item]| -> Vec<Value> { l.iter().map(|i| self.agenda_fact(i)).collect() };
@@ -1061,14 +1081,16 @@ impl Core {
         // that were there before bring their labels.
         let mut back = labels;
         if let Some(i) = args["id"].as_str().and_then(|id| self.agenda.item(id)) {
-            back = back.union(i.labels);
+            back = back.union(i.labels_for(caller.as_str()));
         }
         // Nobody here knows what an agent of elsewhere has read.
+        let own_words = connected && !labels.untrusted;
         labels.untrusted |= connected;
         let writer = Writer {
             actor: caller.as_str(),
             by: if connected { "agent" } else { "hubio" },
             labels,
+            own_words,
         };
         let when = |text: &str| read_when(text).map_err(ToolError::Invalid);
         if let Some(refusal) = self.agenda_past(name, args) {

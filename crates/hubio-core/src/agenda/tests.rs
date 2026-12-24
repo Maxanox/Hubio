@@ -513,6 +513,7 @@ fn a_routine_may_be_let_use_the_cloud() {
     assert_eq!(consent(&mut core), (Some(true), false));
     // Rewritten by an agent, it is another request: it asks again.
     let by_hubio = Writer {
+        own_words: false,
         actor: HUBIO,
         by: "hubio",
         labels: Labels::default(),
