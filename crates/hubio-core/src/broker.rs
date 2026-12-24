@@ -3119,6 +3119,9 @@ mod tests {
             write(&mut core, second, "4", json!({"list": "999", "items": []}))["status"],
             "invalid"
         );
+        // Refused while the list was taken: the same call stays refused.
+        let refused = json!({"list": trip, "items": items("pending", "pending")});
+        assert_eq!(write(&mut core, second, "1", refused)["status"], "invalid");
         finish(&mut core, second);
 
         // It all survives a restart.
@@ -3138,6 +3141,37 @@ mod tests {
         assert_eq!(history(&mut core, third), json!([]));
         let mine = json!({"list": second.to_string(), "items": items("done", "done")});
         assert_eq!(write(&mut core, third, "1", mine)["status"], "invalid");
+        finish(&mut core, third);
+
+        // A private list labels the reply that hears about it, but not every
+        // later reply for good.
+        let private = ask(&mut core, "Something private");
+        write(
+            &mut core,
+            private,
+            "1",
+            json!({"items": items("done", "pending")}),
+        );
+        core.emit(
+            private,
+            "labels_added",
+            json!({"add": {"private": true}, "from": "test"}),
+        )
+        .unwrap();
+        finish(&mut core, private);
+        let next = ask(&mut core, "Next");
+        assert_eq!(history(&mut core, next).as_array().unwrap().len(), 1);
+        assert!(core.task(next).unwrap().labels.private);
+        finish(&mut core, next);
+        // Cleared of that chain: only the list itself could label them.
+        core.tasks.get_mut(&next).unwrap().labels = Labels::default();
+        for _ in 0..6 {
+            let t = ask(&mut core, "Hello");
+            finish(&mut core, t);
+        }
+        let late = ask(&mut core, "Much later");
+        assert_eq!(history(&mut core, late), json!([]));
+        assert!(!core.task(late).unwrap().labels.private);
     }
 
     /// In a thread, the next message continues the thread's lists.

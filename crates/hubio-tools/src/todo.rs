@@ -148,7 +148,7 @@ impl Tool for TodoWrite {
         TODO_TOOL
     }
     fn description(&self) -> &'static str {
-        "Publishes your task list so the user sees where you are. Use it for work of three steps or more: give the whole list at the start, then call the tool again at each change of state (only one task of a list in progress at a time). You can keep several lists: when the user asks for something else while a list is unfinished, start another with new: true instead of overwriting it. To go on with an unfinished list, even one from an earlier reply, pass its id as list, with all its tasks. Not needed for a simple answer."
+        "Publishes your task list so the user sees where you are. Use it for work of three steps or more: give the whole list at the start, then call the tool again at each change of state (only one task of a list in progress at a time). You can keep several lists: when the user asks for something else while a list is unfinished, start another with new: true instead of overwriting it. To go on with an unfinished list, even one from an earlier reply, pass its id as list, with all its tasks. An empty items drops a list the user no longer wants. Not needed for a simple answer."
     }
     fn input_schema(&self) -> Value {
         schema_of::<Todo>()

@@ -246,11 +246,14 @@
 			.join()
 	);
 	let grown = '';
+	let settled = false;
 	$effect(() => {
-		// Another thread in the same view starts where it opens, at the top.
+		// A thread starts where it opens, at the top: its replies arriving
+		// just after (the first growth) are not something new to follow.
 		const same = grown.startsWith(`${root.id}|`);
 		grown = `${root.id}|${growth}`;
-		const follow = same && !untrack(() => far);
+		const follow = same && settled && !untrack(() => far);
+		settled = same;
 		const t = setTimeout(() => (follow ? toLatest() : measure()), 0);
 		return () => clearTimeout(t);
 	});

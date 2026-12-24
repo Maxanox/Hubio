@@ -17,11 +17,9 @@ export interface ShownList {
 
 /** For each reply of a conversation (in order), the lists to show under it. */
 export function listsByTask(tasks: Task[]): Map<number, ShownList[]> {
-	const first = new Map<string, number>();
 	const latest = new Map<string, { task: number; list: TodoList }>();
 	for (const t of tasks) {
 		for (const list of t.todo_lists ?? []) {
-			if (!first.has(list.id)) first.set(list.id, t.id);
 			const known = latest.get(list.id);
 			if (!known || known.list.updated < list.updated) latest.set(list.id, { task: t.id, list });
 		}
@@ -30,11 +28,12 @@ export function listsByTask(tasks: Task[]): Map<number, ShownList[]> {
 		tasks.map((t) => [
 			t.id,
 			(t.todo_lists ?? [])
-				.filter((l) => l.items.length > 0)
+				// Emptied since: the list was dropped.
+				.filter((l) => latest.get(l.id)!.list.items.length > 0)
 				.map((l) => {
 					const now = latest.get(l.id)!;
 					const moved = now.task !== t.id;
-					return { list: moved ? now.list : l, moved, resumed: first.get(l.id) !== t.id };
+					return { list: moved ? now.list : l, moved, resumed: l.id.split('.')[0] !== String(t.id) };
 				})
 				// In the order they were started, not last written: a card must
 				// not change place while one watches it.

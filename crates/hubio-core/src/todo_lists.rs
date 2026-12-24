@@ -17,7 +17,7 @@ use hubio_tools::todo::Todo;
 use serde_json::{Value, json};
 
 use crate::core::{Core, Task, TaskState};
-use crate::hubs::conversation_key;
+use crate::hubs::{HISTORY_EXCHANGES, conversation_key};
 use crate::journal::blob_ref;
 use crate::protocol::{Labels, TaskEvent, TaskId};
 
@@ -60,31 +60,34 @@ impl Core {
         op: &str,
         todo: &Todo,
     ) -> anyhow::Result<Result<Value, String>> {
+        // Refused once, refused again when the loop replays the call after a
+        // restart, even if the list is free by then.
+        if let Some(message) = self.refused_before(task, op) {
+            return Ok(Err(message));
+        }
         let t = self.task(task)?;
+        let conversation = self.conversation_lists(task)?;
+        // Taken from another reply: what it wrote now shows here.
+        let mut picked_up = None;
         let id = if let Some(id) = t.todo_ops.get(op) {
             id.clone()
         } else if let Some(id) = &todo.list {
             let id = id.trim();
             if !t.todo_lists.iter().any(|l| l.id == id) {
-                match self.conversation_lists(task)?.get(id) {
-                    None => {
-                        return Ok(Err(format!(
-                            "no list {id} in this conversation: leave list out to start one"
-                        )));
-                    }
+                match conversation.get(id) {
                     Some((writer, _)) if at_work(writer) => {
                         return Ok(Err(format!(
                             "another reply is working on list {id}: start your own with new: true"
                         )));
                     }
-                    // Not told about it (`recalled_lists`), so it can't know
-                    // what it would replace.
-                    Some((writer, _)) if self.withheld(writer, t) => {
+                    Some((writer, _)) if !self.withheld(writer, t) => picked_up = Some(*writer),
+                    // Withheld or unknown, said the same way: it was not
+                    // told about it, so it can't know what it would replace.
+                    _ => {
                         return Ok(Err(format!(
-                            "list {id} is not available to you: start another with new: true"
+                            "no list {id} available here: start one with new: true"
                         )));
                     }
-                    Some(_) => {}
                 }
             }
             id.to_owned()
@@ -110,7 +113,14 @@ impl Core {
                 }
             }
         };
-        let conversation = self.conversation_lists(task)?;
+        // This reply stopped at its limit, and a later one took the list over.
+        if let Some((writer, _)) = conversation.get(&id)
+            && writer.id > task
+        {
+            return Ok(Err(format!(
+                "a later reply went on with list {id}: start another with new: true if you need one"
+            )));
+        }
         let before = t
             .todo_lists
             .iter()
@@ -126,6 +136,15 @@ impl Core {
             .todo_lists
             .last()
             .is_some_and(|l| l.id == id && l.items == items && l.title == title);
+        let labels = picked_up.map_or(t.labels, |p| t.labels.union(p.labels));
+        let relabel = labels != t.labels;
+        if relabel {
+            self.emit(
+                task,
+                "labels_added",
+                json!({"add": labels, "from": "todo_write"}),
+            )?;
+        }
         if !unchanged {
             // Du texte de l'agent sur le travail de l'utilisateur : dans des
             // blocs, comme les arguments d'un outil.
@@ -154,13 +173,21 @@ impl Core {
         Ok(Ok(out))
     }
 
-    /// The lists of a task's conversation as they stand, each with the task
-    /// that last wrote it: the turns of its thread, or Hubio's requests in
-    /// the same conversation since the user last cleared it.
-    fn conversation_lists(
-        &self,
-        task: TaskId,
-    ) -> anyhow::Result<BTreeMap<String, (&Task, &TodoList)>> {
+    /// The message of an earlier refusal of this same call.
+    fn refused_before(&self, task: TaskId, op: &str) -> Option<String> {
+        let event = self
+            .events
+            .get(&task)?
+            .iter()
+            .find(|e| e.kind == "tool_rejected" && e.body["op"] == op)?;
+        self.journal.render(&event.body)["message"]
+            .as_str()
+            .map(str::to_owned)
+    }
+
+    /// The replies of a task's conversation: the turns of its thread, or
+    /// Hubio's requests in the same conversation since the user cleared it.
+    fn conversation_tasks(&self, task: TaskId) -> anyhow::Result<Vec<&Task>> {
         let t = self.task(task)?;
         let converses = t.parent.is_none()
             && t.follows.is_none()
@@ -168,7 +195,7 @@ impl Core {
                 .as_ref()
                 .and_then(|a| self.components.get(a))
                 .is_some_and(|m| m.is_orchestrator());
-        let tasks: Vec<&Task> = if converses {
+        Ok(if converses {
             let cleared = self
                 .hubs
                 .cleared
@@ -188,9 +215,17 @@ impl Core {
                 .collect()
         } else {
             self.thread_turns(self.thread_root(task)?)
-        };
+        })
+    }
+
+    /// The lists of a task's conversation as they stand, each with the task
+    /// that last wrote it.
+    fn conversation_lists(
+        &self,
+        task: TaskId,
+    ) -> anyhow::Result<BTreeMap<String, (&Task, &TodoList)>> {
         let mut lists: BTreeMap<String, (&Task, &TodoList)> = BTreeMap::new();
-        for p in tasks {
+        for p in self.conversation_tasks(task)? {
             for l in &p.todo_lists {
                 let newer = lists
                     .get(&l.id)
@@ -215,6 +250,20 @@ impl Core {
             })
             .collect();
         open.sort_by_key(|(_, l)| l.updated);
+        // Kept as long as it is unfinished. But one old list must not label
+        // every later reply for good: past the replies still recalled, only
+        // the lists that add no label come back.
+        let recent: Vec<TaskId> = self
+            .conversation_tasks(task)?
+            .iter()
+            .map(|p| p.id)
+            .filter(|id| *id < task)
+            .collect();
+        let since = recent[recent.len().saturating_sub(HISTORY_EXCHANGES)..]
+            .first()
+            .copied()
+            .unwrap_or(0);
+        open.retain(|(p, _)| p.id >= since || reader.labels.union(p.labels) == reader.labels);
         let skip = open.len().saturating_sub(LISTS_RECALLED);
         let mut labels = Labels::default();
         let mut out = Vec::new();
@@ -231,14 +280,11 @@ impl Core {
     /// learns nothing it isn't labelled for: it can go on ticking the list.
     /// The turns of a thread already share their labels.
     fn withheld(&self, writer: &Task, reader: &Task) -> bool {
-        if reader.labels.untrusted {
-            return false;
-        }
         let lifted = self
             .events
             .get(&writer.id)
             .is_some_and(|e| e.iter().any(|e| e.kind == "label_removed"));
-        writer.parent.is_none() && (writer.labels.untrusted || lifted)
+        writer.parent.is_none() && (lifted || (writer.labels.untrusted && !reader.labels.untrusted))
     }
 }
 

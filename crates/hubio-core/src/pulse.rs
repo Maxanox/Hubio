@@ -413,7 +413,7 @@ pub struct PulseBus {
     controls: HashMap<ComponentId, Vec<(u64, String)>>,
     control_seq: u64,
     /// L'étape annoncée de chaque thread (une seule fois par étape).
-    steps: HashMap<TaskId, usize>,
+    steps: HashMap<TaskId, HashMap<String, usize>>,
     /// Le dernier `pulse_done` de chaque app.
     app_done: HashMap<ComponentId, u64>,
     /// Le dernier palier de batterie annoncé (20, 10).
@@ -552,10 +552,12 @@ impl Core {
                 if total < 2 || done == 0 || done >= total {
                     return;
                 }
-                if self.pulse.steps.get(&root) == Some(&done) {
+                // Per list: going from one to another is not a step.
+                let list = task.todo_lists.last().map_or("", |l| &l.id).to_owned();
+                let steps = self.pulse.steps.entry(root).or_default();
+                if steps.insert(list, done) == Some(done) {
                     return;
                 }
-                self.pulse.steps.insert(root, done);
                 let title = self.thread_title(root);
                 let e = self.pulse_push(
                     format!("thread:{root}"),

@@ -151,7 +151,12 @@ rendu par l'outil). Sans `list` ni `new`, il met à jour la dernière liste
 - Rien n'est partagé entre les tâches : chacune garde ses listes comme elle
   les a laissées (`todo_lists` dans `list_tasks`), et l'état le plus récent
   (`updated`) fait foi (`crates/hubio-core/src/todo_lists.rs`).
-- Une liste sur laquelle une autre réponse travaille encore ne se prend pas.
+- Une liste sur laquelle une autre réponse travaille encore ne se prend pas,
+  et une réponse arrêtée à sa limite ne réécrit pas une liste reprise depuis.
+- Une liste écrite avec `items` vide est abandonnée : elle ne se montre plus.
+- Au-delà des six derniers échanges, une liste inachevée n'est rendue que si
+  elle n'ajoute aucune étiquette : une vieille liste privée ne doit pas
+  garder toutes les réponses suivantes hors du nuage.
 - Même règle que les réponses rappelées : dans la conversation de Hubio, ce
   qu'une tâche non fiable a écrit n'est ni rendu ni repris (sauf par une
   tâche déjà non fiable), et les étiquettes de ce qui est rendu passent à

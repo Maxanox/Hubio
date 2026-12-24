@@ -209,11 +209,11 @@ class Session {
 			.sort((a, b) => a.id - b.id)
 			.slice(-MAX_EXCHANGES)
 	);
-	#lists = $derived(listsByTask(this.requests));
+	/** Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini. */
+	#shown = $derived(this.requests.filter((t) => !(t.silent && !liveList(t))));
+	#lists = $derived(listsByTask(this.#shown));
 	exchanges: Exchange[] = $derived(
-		this.requests
-			// Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini.
-			.filter((t) => !(t.silent && !liveList(t)))
+		this.#shown
 			.map((t) => ({
 				task: t,
 				reply: lastReply(this.feeds[t.id]),
