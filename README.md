@@ -89,6 +89,7 @@ This one came from a single sentence.
 | **The Web, without a browser** | A link opens over what you are doing. Each hub has its own tabs, which Hubio can name and group. [More](docs/web.md) |
 | **Home** | A living page with what waits for you and what to pick up again. Hubio arranges it, and never moves a block you pinned. [More](docs/home.md) |
 | **Pulse** | The centre of the top bar comes alive when something happens: a question, a timer, a thread that ends. [More](docs/pulse.md) |
+| **Appearance** | Make Hubio yours: light or dark, any colour, fonts, corners, and your style in your own words, that Hubio's agents follow when they make something. [More](docs/appearance.md) |
 | **Map** | Everything Hubio knows, at a glance: an island per hub or folder, a dot per thing, its ties when you point at it. [More](docs/map.md) |
 | **Memory** | Hubio remembers what you want it to. You can read, correct or erase every line. [More](docs/memoire.md) |
 | **Profile** | Your name, email, address and the like, in fields you or Hubio fill. The OS uses them, and each app only reads the ones you allow. [More](docs/profil.md) |

@@ -2,7 +2,7 @@
 	// The replies to selected passages (SelectionReply.svelte), waiting inside
 	// the conversation's field: they all go out with the next message.
 	import XIcon from '@lucide/svelte/icons/x';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { excerpt } from '#lib/app-context.js';
 	import type { QuotedReply } from '#lib/quotes.js';
 	import { n } from './hub/Block.svelte';

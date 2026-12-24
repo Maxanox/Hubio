@@ -41,7 +41,7 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 
 	const ICONS: Record<BreadcrumbTab['icon'], typeof LayersIcon> = {
 		overview: LayersIcon,
@@ -474,7 +474,7 @@
 		margin-right: 0.375rem;
 		border: 0;
 		border-radius: 0.375rem;
-		background: linear-gradient(140deg, rgb(126 134 255), rgb(170 120 240));
+		background: var(--hb-mark);
 		cursor: pointer;
 		transition:
 			transform var(--hb-motion-1) cubic-bezier(0.3, 1.18, 0.5, 1),

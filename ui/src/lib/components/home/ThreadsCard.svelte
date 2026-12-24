@@ -4,7 +4,7 @@
 	// ../threads/ThreadList).
 	import type { PendingRequest, Resolution, Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 	import ThreadList from '../threads/ThreadList.svelte';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';

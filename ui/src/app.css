@@ -17,49 +17,28 @@
 	--font-mono: var(--hb-font-mono);
 }
 
+/* The shadcn components take Hubio's own theme: light, dark or the user's
+   colours (Settings › Appearance). */
 :root {
-	--radius: 0.625rem;
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.145 0 0);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.145 0 0);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.145 0 0);
-	--primary: oklch(0.205 0 0);
-	--primary-foreground: oklch(0.985 0 0);
-	--secondary: oklch(0.97 0 0);
-	--secondary-foreground: oklch(0.205 0 0);
-	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.556 0 0);
-	--accent: oklch(0.97 0 0);
-	--accent-foreground: oklch(0.205 0 0);
-	--destructive: oklch(0.577 0.245 27.325);
-	--border: oklch(0.922 0 0);
-	--input: oklch(0.922 0 0);
-	--ring: oklch(0.708 0 0);
-}
-
-.dark {
-	/* Thème sombre de Hubio : des gris à peine bleutés, un seul accent. Les
-	   composants shadcn (page Activité, fil d'un thread) suivent ces valeurs. */
-	--background: rgb(13 14 18);
-	--foreground: rgb(236 237 241);
-	--card: rgb(21 22 28);
-	--card-foreground: rgb(236 237 241);
-	--popover: rgb(21 22 28);
-	--popover-foreground: rgb(236 237 241);
-	--primary: rgb(236 237 241);
-	--primary-foreground: rgb(19 20 26);
-	--secondary: rgb(38 40 49);
-	--secondary-foreground: rgb(236 237 241);
-	--muted: rgb(38 40 49);
-	--muted-foreground: rgb(160 163 175);
-	--accent: rgb(38 40 49);
-	--accent-foreground: rgb(236 237 241);
-	--destructive: rgb(240 128 128);
-	--border: rgb(255 255 255 / 9%);
-	--input: rgb(255 255 255 / 14%);
-	--ring: rgb(142 150 255 / 60%);
+	--radius: calc(var(--hb-radius-md) - 0.125rem);
+	--background: var(--hb-bg);
+	--foreground: var(--hb-text);
+	--card: var(--hb-panel);
+	--card-foreground: var(--hb-text);
+	--popover: var(--hb-menu);
+	--popover-foreground: var(--hb-text);
+	--primary: var(--hb-text);
+	--primary-foreground: var(--hb-on-light);
+	--secondary: var(--hb-surface-strong);
+	--secondary-foreground: var(--hb-text);
+	--muted: var(--hb-surface-strong);
+	--muted-foreground: var(--hb-text-2);
+	--accent: var(--hb-surface-strong);
+	--accent-foreground: var(--hb-text);
+	--destructive: var(--hb-danger);
+	--border: var(--hb-line);
+	--input: var(--hb-line-strong);
+	--ring: var(--hb-accent-line);
 }
 
 @theme inline {

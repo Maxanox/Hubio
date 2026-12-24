@@ -13,7 +13,6 @@
 @import url("hubio://theme/hubio.css");
 
 :root {
-  color-scheme: dark;
   --h-bg: var(--hb-bg);
   --h-surface: var(--hb-surface);
   --h-surface-2: var(--hb-surface-hover);
@@ -21,7 +20,7 @@
   --h-text: var(--hb-text);
   --h-muted: var(--hb-text-2);
   --h-accent: var(--hb-accent);
-  --h-accent-text: var(--hb-on-light);
+  --h-accent-text: var(--hb-on-accent);
   --h-ok: var(--hb-ok);
   --h-warn: var(--hb-warn);
   --h-error: var(--hb-danger);
@@ -75,7 +74,7 @@ body {
 }
 .h-button:hover { background: var(--hb-surface-hover); }
 .h-button.h-primary { background: var(--hb-text); color: var(--hb-on-light); border-color: transparent; }
-.h-button.h-primary:hover { background: rgb(255 255 255); }
+.h-button.h-primary:hover { background: var(--hb-text-strong); }
 .h-input {
   font: inherit; font-size: var(--hb-text-sm); color: var(--h-text); background: var(--h-surface);
   border: 1px solid var(--hb-line-strong); border-radius: var(--hb-radius-sm);

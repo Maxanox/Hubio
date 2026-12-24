@@ -531,6 +531,8 @@ pub struct Core {
     pub(crate) settings_path: Option<std::path::PathBuf>,
     /// Réglages de l'interface (mouvement réduit…), gardés pour elle.
     pub(crate) interface: hubio_protocol::model::InterfacePreferences,
+    /// Settings › Appearance.
+    pub(crate) appearance: crate::appearance::Kept,
     /// Settings › Shortcuts : les actions changées par l'utilisateur.
     pub(crate) shortcuts: hubio_protocol::shortcuts::ShortcutOverrides,
     /// Les garde-fous des agents (Settings › Limits, décision 31).
@@ -636,6 +638,7 @@ impl Core {
             store: Default::default(),
             settings_path: None,
             interface: Default::default(),
+            appearance: Default::default(),
             shortcuts: Default::default(),
             limits: Default::default(),
             cloud_spend: (0, 0),
@@ -1798,6 +1801,10 @@ impl Core {
                 let component = Self::caller(peer, component)?;
                 Response::ok(self.hub_history(&component, task)?)
             }
+            Request::AgentStyle { component } => {
+                let component = Self::caller(peer, component)?;
+                Response::ok(json!({"style": self.style_notes(&component)}))
+            }
             Request::MyTasks { component } => {
                 let component = Self::caller(peer, component)?;
                 Response::ok(
@@ -2189,6 +2196,10 @@ impl Core {
             Request::PulseControl { app, control } => {
                 let app: ComponentId = app.parse()?;
                 Response::ok(self.pulse_control(&app, &control)?)
+            }
+            Request::GetAppearance => Response::ok(self.appearance_view()),
+            Request::SetAppearance { change, undo } => {
+                Response::ok(self.set_appearance(&change, undo)?)
             }
             Request::SetPulseSettings { prefs, calm } => {
                 let prefs = prefs

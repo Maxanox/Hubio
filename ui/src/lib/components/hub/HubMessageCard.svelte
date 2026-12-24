@@ -4,7 +4,7 @@
 	// hubs, or not. Always is an exception of Settings › Safety.
 	import type { Resolution } from '#lib';
 	import { session } from '#lib/session.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import SendIcon from '@lucide/svelte/icons/send';
 	import HubIcon from './HubIcon.svelte';
 	import { n } from './Block.svelte';

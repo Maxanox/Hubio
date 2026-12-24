@@ -37,7 +37,7 @@ use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
     Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
     MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext, Opts, RenderingContext,
-    Servo, ServoBuilder, StorageType, UserContentManager, UserScript, WebResourceLoad,
+    Servo, ServoBuilder, StorageType, Theme, UserContentManager, UserScript, WebResourceLoad,
     WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent,
     WheelMode, WindowRenderingContext,
 };
@@ -282,6 +282,15 @@ const NO_ENGINE_STORAGE_SCRIPT: &str = r#"(() => {
 })();"#;
 const CONTROLS_STYLE: &str = include_str!("../../../../ui/theme/controls.css");
 
+/// The theme of Hubio, as the pages ask for it (`prefers-color-scheme`).
+fn theme() -> Theme {
+    if crate::appearance::is_light() {
+        Theme::Light
+    } else {
+        Theme::Dark
+    }
+}
+
 struct State {
     home: RefCell<Option<View>>,
     apps: RefCell<Vec<(u64, View)>>,
@@ -382,6 +391,7 @@ impl State {
             .user_content_manager(content.clone())
             .delegate(Rc::new(delegate))
             .build();
+        webview.notify_theme_change(theme());
         View {
             webview,
             context,
@@ -653,6 +663,21 @@ impl State {
                                 "hubio-shell: the app of view {id} stopped responding, closed"
                             );
                             views.close_dead(id);
+                        }
+                    }
+                }
+                ViewCommand::Appearance => {
+                    let script = crate::appearance::script();
+                    let list = views.list();
+                    for (id, view) in self.apps.borrow().iter() {
+                        // What `prefers-color-scheme` says, on the Web too.
+                        view.webview.notify_theme_change(theme());
+                        // The rest is for Hubio's apps only.
+                        if list
+                            .iter()
+                            .any(|v| v.id == *id && v.url.starts_with("hubio://app/"))
+                        {
+                            view.webview.evaluate_javascript(&script, |_| {});
                         }
                     }
                 }

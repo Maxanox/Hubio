@@ -16,7 +16,7 @@
 	// only what changes moves); the width follows, with a slight overshoot
 	// when growing, never when shrinking.
 	import { untrack } from 'svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 
 	let {
 		label,

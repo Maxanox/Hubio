@@ -14,7 +14,7 @@
 		type ShortcutAction,
 		type ShortcutRow
 	} from '#lib/shortcuts.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import XIcon from '@lucide/svelte/icons/x';
 
 	let { settings, onchange }: { settings: Settings; onchange: (s: Settings) => void } = $props();

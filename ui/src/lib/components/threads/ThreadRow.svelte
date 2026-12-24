@@ -5,7 +5,7 @@
 	// A thread that needs you can be answered in place (Allow / Deny).
 	import type { PendingRequest, Resolution, Task } from '#lib';
 	import { n } from '#lib/svg-number.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import {
 		age,
 		isUnread,

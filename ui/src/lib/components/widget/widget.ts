@@ -3,6 +3,7 @@
 // que Brick.svelte dessine. Ici : les types, les couleurs et les formats.
 // Voir docs/widgets.md.
 
+import { ink, isLight } from '../../palette.svelte.js';
 import THEMES from '../../../../theme/widget-themes.json';
 
 export type WidgetSize = 'S' | 'M' | 'L';
@@ -71,10 +72,24 @@ const looks: Record<string, Omit<Look, 'font'>> = Object.fromEntries(
 	})
 );
 
+const NEUTRAL = 'rgb(27, 28, 35)';
+
 /** L'habillage d'un thème (`ocean`, `taxi`…), ou celui du bloc neutre. Sert
  *  aussi aux blocs du shell qui veulent les mêmes couleurs. */
 export function lookOf(theme?: string, font?: string): Look {
-	return { ...(theme && Object.hasOwn(looks, theme) ? looks[theme] : { tokens: TOKENS }), font };
+	if (theme && Object.hasOwn(looks, theme)) return { ...looks[theme], font };
+	// Its colours were checked on a dark block: on a light page it brings one.
+	return { tokens: TOKENS, background: isLight() ? NEUTRAL : undefined, font };
+}
+
+/** The colours of the page itself, for Hubio's own blocks and for simple
+ *  cards when the user wants quiet blocks (Settings › Appearance). */
+export function pageLook(font?: string): Look {
+	const over = (a: number) => (isLight() ? `rgba(24, 26, 48, ${a})` : `rgba(255, 255, 255, ${a})`);
+	const { text, muted, faint, accent, warn, ok, danger } = ink;
+	const own = { text, muted, faint, accent, 'accent-2': warn, warn, ok, danger, 'on-light': ink.onLight };
+	const tokens = { ...TOKENS, ...own, track: over(0.1), surface: over(0.04), 'surface-strong': over(0.1), line: over(0.08) };
+	return { tokens, bright: isLight(), font };
 }
 
 /** Une couleur pleine en CSS (un dégradé donne sa première couleur). */

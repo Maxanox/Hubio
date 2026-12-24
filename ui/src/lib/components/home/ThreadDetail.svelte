@@ -26,7 +26,7 @@
 	import { n } from '../hub/Block.svelte';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import CornerDownRightIcon from '@lucide/svelte/icons/corner-down-right';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { autogrow } from '#lib/autogrow.js';
 
 	let {

@@ -7,13 +7,14 @@
 	// cœur : jamais de HTML ni de code.
 	import type { PreviewCard } from '#lib/hubs.js';
 	import { core } from '#lib/core.js';
-	import { appTheme } from '#lib/palette.js';
+	import { appearance } from '#lib/appearance.svelte.js';
+	import { appTheme, isLight } from '#lib/palette.svelte.js';
 	import { scene } from './art.js';
 	import './fonts.css';
 	import Brick from './Brick.svelte';
 	import { ICONS } from './icons.js';
 	import { n as number } from '#lib/svg-number.js';
-	import { cardFor, color, fontStyle, lookOf, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
+	import { cardFor, color, fontStyle, lookOf, pageLook, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
 
 	let {
 		card: rawCard,
@@ -22,6 +23,7 @@
 		updated = null,
 		app = null,
 		openable = true,
+		plain = false,
 		onopen,
 		onchange
 	}: {
@@ -29,6 +31,8 @@
 		app?: string | null;
 		/** Faux pour un widget fait par Hubio : rien à ouvrir, donc ni bouton ni main. */
 		openable?: boolean;
+		/** The colours of the page, whatever the card's theme. */
+		plain?: boolean;
 		/** Une action a changé la carte : le parent la relit. */
 		onchange?: () => void;
 		card: PreviewCard | null;
@@ -156,7 +160,13 @@
 	// Les couleurs : le thème de la carte ; sans thème, une carte simple
 	// prend la teinte de son app, une vue en briques garde le fond du bloc.
 	const look = $derived(
-		card?.theme || root || !card ? lookOf(card?.theme, card?.font) : lookOf(appTheme(app ?? label), card.font ?? 'rounded')
+		plain
+			? pageLook(card?.font)
+			: card?.theme || root
+				? lookOf(card?.theme, card?.font)
+				: !card || appearance.now.blocks === 'quiet'
+					? pageLook(card?.font)
+					: lookOf(appTheme(app ?? label), card.font ?? 'rounded')
 	);
 	const back = $derived(card?.scene ? scene(card.scene, look) : '');
 	const vars = $derived(
@@ -165,7 +175,7 @@
 	const id = number();
 	// Sous Servo, un SVG garde sa première couleur : un changement de thème
 	// redessine le widget.
-	const dress = $derived([card?.theme, card?.scene, card?.font].join('/'));
+	const dress = $derived([card?.theme, card?.scene, card?.font, look.background, isLight(), look.tokens.accent].join('/'));
 	// Les actions qu'aucune brique ne nomme deviennent des boutons en bas.
 	function named(n: WidgetNode | undefined, out = new Set<string>()): Set<string> {
 		if (!n) return out;

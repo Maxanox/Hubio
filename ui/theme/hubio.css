@@ -49,16 +49,110 @@
 	src: url('fonts/inter-latin-ext-600-normal.woff2') format('woff2');
 	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
+/* The other fonts of Settings › Appearance, read only when chosen: Nunito
+   and Source Serif 4 (both OFL, fonts/LICENSE-*.txt). */
+@font-face {
+	font-family: 'Hubio Soft';
+	font-weight: 400;
+	font-display: swap;
+	src: url('fonts/nunito-latin-400-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Soft';
+	font-weight: 500;
+	font-display: swap;
+	src: url('fonts/nunito-latin-500-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Soft';
+	font-weight: 600;
+	font-display: swap;
+	src: url('fonts/nunito-latin-600-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Soft';
+	font-weight: 400;
+	font-display: swap;
+	src: url('fonts/nunito-latin-ext-400-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Hubio Soft';
+	font-weight: 500;
+	font-display: swap;
+	src: url('fonts/nunito-latin-ext-500-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Hubio Soft';
+	font-weight: 600;
+	font-display: swap;
+	src: url('fonts/nunito-latin-ext-600-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Hubio Book';
+	font-weight: 400;
+	font-display: swap;
+	src: url('fonts/source-serif-4-latin-400-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Book';
+	font-weight: 500;
+	font-display: swap;
+	src: url('fonts/source-serif-4-latin-500-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Book';
+	font-weight: 600;
+	font-display: swap;
+	src: url('fonts/source-serif-4-latin-600-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Book';
+	font-weight: 400;
+	font-display: swap;
+	src: url('fonts/source-serif-4-latin-ext-400-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Hubio Book';
+	font-weight: 500;
+	font-display: swap;
+	src: url('fonts/source-serif-4-latin-ext-500-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Hubio Book';
+	font-weight: 600;
+	font-display: swap;
+	src: url('fonts/source-serif-4-latin-ext-600-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 /* Les jetons : toute couleur, tout rayon et toute taille de texte vient d'ici.
-   Les icônes SVG reprennent les mêmes valeurs en rgb() (ui/src/lib/palette.ts) :
+   Les icônes SVG reprennent les mêmes valeurs en rgb() (ui/src/lib/palette.svelte.ts) :
    Servo ne leur applique pas le CSS de la page. */
 :root {
+	color-scheme: dark;
+	/* The accent's channels, for its transparent shades. Settings › Appearance
+	   changes any of these tokens: ui/src/lib/look.ts works them out, the
+	   shell serves them after this sheet to every app. */
+	--hb-accent-c: 142 150 255;
 	--hb-bg: rgb(13 14 18);
 	--hb-panel: rgb(17 18 23);
 	/* Fond opaque de ce qui flotte au-dessus de la page (menus, cartes au survol). */
 	--hb-menu: rgb(27 28 35);
 	--hb-surface: rgb(255 255 255 / 0.04);
+	/* A field to fill in. */
+	--hb-field: rgb(255 255 255 / 0.04);
+	--hb-field-focus: rgb(255 255 255 / 0.07);
 	--hb-surface-hover: rgb(255 255 255 / 0.07);
 	--hb-surface-strong: rgb(255 255 255 / 0.1);
 	--hb-line: rgb(255 255 255 / 0.08);
@@ -66,8 +160,8 @@
 	--hb-text: rgb(236 237 241);
 	--hb-text-2: rgb(236 237 241 / 0.64);
 	--hb-text-3: rgb(236 237 241 / 0.42);
-	--hb-accent: rgb(142 150 255);
-	--hb-accent-soft: rgb(142 150 255 / 0.16);
+	--hb-accent: rgb(var(--hb-accent-c));
+	--hb-accent-soft: rgb(var(--hb-accent-c) / 0.16);
 	--hb-warn: rgb(238 184 92);
 	--hb-warn-soft: rgb(238 184 92 / 0.14);
 	--hb-ok: rgb(112 208 150);
@@ -75,11 +169,23 @@
 	--hb-danger: rgb(240 128 128);
 	--hb-danger-soft: rgb(240 128 128 / 0.14);
 	/* Bord d'un élément teinté (Pulse) : la teinte, à demi. */
-	--hb-accent-line: rgb(142 150 255 / 0.55);
+	--hb-accent-line: rgb(var(--hb-accent-c) / 0.55);
 	--hb-warn-line: rgb(238 184 92 / 0.55);
 	--hb-ok-line: rgb(112 208 150 / 0.5);
 	--hb-danger-line: rgb(240 128 128 / 0.55);
+	/* What is written on the accent (a badge). */
+	--hb-on-accent: rgb(19 20 26);
 	--hb-on-light: rgb(19 20 26);
+	/* A button filled with the text's colour, under the pointer. */
+	--hb-text-strong: rgb(255 255 255);
+	/* A part of the page set back (a side column), what is behind a dialog,
+	   the shadow of what floats, the mark of Hubio. */
+	--hb-sunken: rgb(255 255 255 / 0.02);
+	--hb-scrim: rgb(6 7 10 / 0.62);
+	--hb-shadow: rgb(0 0 0 / 0.5);
+	--hb-mark: linear-gradient(140deg, rgb(126 134 255), rgb(170 120 240));
+	/* What is drawn behind the pages. */
+	--hb-backdrop: radial-gradient(56rem 28rem at 30% -8rem, rgb(var(--hb-accent-c) / 0.13), transparent 70%);
 
 	/* Le halo d'un champ qui a le focus. */
 	--hb-focus-ring: 0 0 0 3px var(--hb-accent-soft);
@@ -317,7 +423,7 @@ html.hb-reduce-motion .hb-breathe {
 	border-radius: var(--hb-radius-md);
 	background: var(--hb-menu);
 	border: 1px solid var(--hb-line-strong);
-	box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45);
+	box-shadow: 0 0.75rem 2rem var(--hb-shadow);
 	transform-origin: bottom left;
 }
 .hb-mention-item {
@@ -378,7 +484,7 @@ html.hb-reduce-motion .hb-breathe {
 /* Barres de défilement : fines, sans flèches, à peine visibles. */
 * {
 	scrollbar-width: thin;
-	scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+	scrollbar-color: var(--hb-line-strong) transparent;
 }
 
 /* ---- Page ------------------------------------------------------------- */
@@ -400,7 +506,7 @@ html.hb-reduce-motion .hb-breathe {
 	height: 100vh;
 	color: var(--hb-text);
 	background-color: var(--hb-bg);
-	background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
+	background-image: var(--hb-backdrop);
 }
 .hb-bar {
 	display: flex;
@@ -452,7 +558,7 @@ html.hb-reduce-motion .hb-breathe {
 	flex-direction: column;
 	gap: 1.5rem;
 	padding: 1.5rem 1rem;
-	background: rgb(255 255 255 / 0.02);
+	background: var(--hb-sunken);
 }
 .side-left > .hb-side {
 	border-right: 1px solid var(--hb-line);
@@ -563,7 +669,7 @@ html.hb-reduce-motion .hb-breathe {
 	color: var(--hb-on-light);
 }
 .hb-btn.primary:hover {
-	background: rgb(255 255 255);
+	background: var(--hb-text-strong);
 }
 .hb-btn.quiet {
 	border-color: transparent;
@@ -596,7 +702,7 @@ html.hb-reduce-motion .hb-breathe {
 	padding: 0 0.75rem;
 	border-radius: var(--hb-radius-sm);
 	border: 1px solid var(--hb-line-strong);
-	background: var(--hb-surface);
+	background: var(--hb-field);
 	color: var(--hb-text);
 	font-family: inherit;
 	font-size: var(--hb-text-sm);
@@ -622,7 +728,7 @@ select.hb-input {
 }
 .hb-input:focus {
 	border-color: var(--hb-accent);
-	background: var(--hb-surface-hover);
+	background: var(--hb-field-focus);
 	box-shadow: var(--hb-focus-ring);
 }
 .hb-input::placeholder {
@@ -718,6 +824,10 @@ select.hb-input {
 .hb-chip.danger {
 	background: var(--hb-danger-soft);
 	color: var(--hb-danger);
+}
+.hb-chip.ok {
+	background: var(--hb-ok-soft);
+	color: var(--hb-ok);
 }
 .hb-chip.accent {
 	background: var(--hb-accent-soft);
@@ -818,7 +928,7 @@ summary,
 	border-radius: var(--hb-radius-lg);
 	border: 1px solid var(--hb-line-strong);
 	background: var(--hb-menu);
-	box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.3);
+	box-shadow: 0 0.375rem 1.25rem var(--hb-shadow);
 }
 /* Replies to selected passages wait on their own row, above the text. */
 .hb-float-input.has-replies {

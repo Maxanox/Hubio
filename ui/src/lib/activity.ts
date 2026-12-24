@@ -180,11 +180,11 @@ function savedInProfile(result?: string): string | undefined {
 		return undefined;
 	}
 }
-/** What a profile_set call writes: "phone: +33…", or "phone emptied". */
+/** What a profile_set call writes: "phone +33…", or "phone emptied". */
 function profileChange(a: Record<string, unknown>): string | undefined {
 	if (typeof a.field !== 'string') return undefined;
 	const field = fieldName(a.field);
-	return typeof a.value === 'string' ? court(`${field}: ${a.value}`, 160) : `${field} emptied`;
+	return typeof a.value === 'string' ? court(`${field} ${a.value}`, 160) : `${field} emptied`;
 }
 
 /** Sur quoi porte un appel d'outil, tiré de ses arguments. */

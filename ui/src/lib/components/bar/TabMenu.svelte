@@ -18,7 +18,7 @@
 	import type { HubMember } from '#lib/hubs.js';
 	import { webAddress, searchUrl, ENGINES, type SearchEngine } from '#lib/components/modal/search.js';
 	import { newTab } from '#lib/components/hub/HubWeb.svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import LayersIcon from '@lucide/svelte/icons/layers';

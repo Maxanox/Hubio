@@ -63,6 +63,9 @@ capabilities = [
   "home:main:read",
   "home:layout:update",
   "home:brief:write",
+  # How Hubio looks (Settings › Appearance), when the user asks for it.
+  "appearance:main:read",
+  "appearance:main:update",
   # Le Web (outils web_search, web_read, par hubio-webd) : pour une
   # réponse rapide avec ses sources. Ce qui revient rend la réponse non
   # fiable (plus de délégation ni de mémoire dans ce tour, Settings ›
@@ -83,6 +86,7 @@ tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agen
          "hub_add", "hub_remove", "hub_attach_task", "hub_message",
          "os_search", "os_related", "os_open", "os_timeline",
          "home_get", "home_arrange", "home_brief",
+         "appearance_get", "appearance_set",
          "memory_save", "memory_update", "memory_forget", "memory_read",
          "profile_set", "profile_read",
          "web_search", "web_read"]

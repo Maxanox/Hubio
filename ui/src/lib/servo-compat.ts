@@ -11,12 +11,14 @@
 // (`setLucideProps`), en couleurs rgb() lues dans le thème. Ailleurs que sous
 // Servo, rien n'est fait et les icônes gardent `currentColor`.
 
+import { tick } from 'svelte';
 import { setLucideProps } from '@lucide/svelte';
 
 export function isServo(): boolean {
 	return typeof navigator !== 'undefined' && /Servo/i.test(navigator.userAgent);
 }
 
+let look = 0;
 const cache = new Map<string, string>();
 
 /** Valeur rgb() d'une variable de couleur du thème (`foreground`, `primary-foreground`…). */
@@ -44,11 +46,38 @@ export function themeColor(name: string): string {
 }
 
 /**
+ * The theme changed: the icons already drawn with a colour of the old one
+ * take the same colour of the new one. Every SVG is drawn again once, which
+ * only shows when the whole page changes anyway.
+ */
+export async function repaintIcons(): Promise<void> {
+	const before = [...cache];
+	cache.clear();
+	if (!isServo()) return;
+	const now = new Map(before.map(([name, old]) => [old, themeColor(name)]));
+	for (const svg of document.querySelectorAll('svg.lucide-icon')) {
+		const color = now.get(svg.getAttribute('stroke') ?? '');
+		if (color) svg.setAttribute('stroke', color);
+	}
+	// A colour changed inside an SVG is not drawn by itself: touching the
+	// SVG draws it again.
+	await tick();
+	look++;
+	for (const svg of document.querySelectorAll('svg')) svg.setAttribute('data-look', String(look));
+}
+
+/**
  * Sous Servo, fixe la couleur des icônes Lucide créées sous le composant
  * appelant (à appeler pendant l'initialisation d'un composant).
  */
 export function iconColors(name: string): void {
-	if (isServo()) setLucideProps({ color: themeColor(name) });
+	if (!isServo()) return;
+	// Read when an icon is drawn: the theme may have changed since.
+	setLucideProps({
+		get color() {
+			return themeColor(name);
+		}
+	});
 }
 
 /** Sous Servo, la couleur à passer à une icône précise ; sinon undefined (currentColor). */

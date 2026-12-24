@@ -38,7 +38,7 @@ textarea:focus:placeholder-shown {
 	border-radius: var(--hb-radius-md, 0.75rem) !important;
 	background: var(--hb-menu, rgb(27 28 35)) !important;
 	color: var(--hb-text, rgb(236 237 241)) !important;
-	box-shadow: 0 12px 32px rgb(0 0 0 / 0.45) !important;
+	box-shadow: 0 12px 32px var(--hb-shadow, rgb(0 0 0 / 0.45)) !important;
 	font-family: var(--hb-font, ui-sans-serif, system-ui, sans-serif) !important;
 	font-size: var(--hb-text-sm, 0.8125rem) !important;
 	line-height: 1.4 !important;

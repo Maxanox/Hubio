@@ -5,7 +5,7 @@
 	// The core checks and keeps the settings (set_web_page_settings).
 	import { onMount } from 'svelte';
 	import { core, type WebPagePrefs } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 
 	let prefs = $state<WebPagePrefs | null>(null);

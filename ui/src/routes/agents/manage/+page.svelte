@@ -16,7 +16,7 @@
 	} from '#lib';
 	import PageBar from '#lib/components/PageBar.svelte';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import CheckIcon from '@lucide/svelte/icons/check';

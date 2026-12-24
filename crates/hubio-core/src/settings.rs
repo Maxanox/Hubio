@@ -64,6 +64,12 @@ pub struct Settings {
     /// Absent : les défauts de Settings › Pulse.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pulse: Option<crate::pulse::PulsePrefs>,
+    /// Settings › Appearance. Absent: the default look.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::appearance::lenient"
+    )]
+    pub appearance: Option<crate::appearance::Kept>,
 }
 
 impl Settings {
@@ -267,6 +273,9 @@ impl Core {
         }
         if let Some(interface) = settings.interface {
             self.interface = interface;
+        }
+        if let Some(kept) = settings.appearance {
+            self.appearance = kept;
         }
         if let Some(limits) = settings.limits {
             self.limits = limits;

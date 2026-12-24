@@ -17,7 +17,7 @@
 	import { memo } from '#lib/memo.js';
 	import { session } from '#lib/session.svelte.js';
 	import AppIcon from './home/AppIcon.svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import MessagesIcon from '@lucide/svelte/icons/messages-square';
 	import BotIcon from '@lucide/svelte/icons/bot';

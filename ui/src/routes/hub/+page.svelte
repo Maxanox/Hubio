@@ -52,7 +52,7 @@
 		type HubMember,
 		type Preview
 	} from '#lib/hubs.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import { root } from '#lib/threads.js';
@@ -1196,7 +1196,7 @@
 		border-radius: var(--hb-radius-md);
 		border: 1px solid rgb(238 184 92 / 0.45);
 		background: var(--hb-panel);
-		box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.4);
+		box-shadow: 0 0.75rem 2rem var(--hb-shadow);
 		font-size: var(--hb-text-sm);
 		color: var(--hb-warn);
 		transform: translateX(-50%);

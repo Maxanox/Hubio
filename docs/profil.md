@@ -4,7 +4,7 @@ Des champs typés sur l'utilisateur (prénom, téléphone, ville…), **vides**
 tant que personne ne les remplit. Un souvenir ([memoire.md](memoire.md)) est
 une phrase pour un modèle ; un champ a un nom et un format, sur lesquels du
 code peut compter : le Home dit « Hello, Maxence », une app d'en-têtes de
-lettres lit l'adresse qu'on lui a permise. Décision 73. Code :
+lettres lit l'adresse qu'on lui a permise. Décision 74. Code :
 `crates/hubio-tools/src/profile.rs` (la liste, les formats, les outils),
 `crates/hubio-core/src/profile.rs`.
 

@@ -7,7 +7,7 @@
 	import { onMount } from 'svelte';
 	import { liveList } from '#lib/live-list.js';
 	import { n } from '#lib/svg-number.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { groupByState, withKinds } from '#lib/thread-list.js';
 	import ThreadRow from './ThreadRow.svelte';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';

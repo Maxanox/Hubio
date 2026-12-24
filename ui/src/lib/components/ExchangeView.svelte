@@ -124,12 +124,12 @@
 				· <a class="link" href={resolve('/settings') + '?section=memory'}>Memory</a>
 			</p>
 		{/each}
-		{#each profileNotes as s (s.key)}
+		{#if profileNotes.length}
 			<p class="note">
-				Saved in your profile: {s.profile}
+				Saved in your profile: {profileNotes.map((s) => s.profile).join(', ')}
 				· <a class="link" href={resolve('/settings') + '?section=profile'}>Profile</a>
 			</p>
-		{/each}
+		{/if}
 		{#if ex.compacted && !ex.working}
 			<!-- Rien n'a disparu de l'écran : seul ce que le modèle relit a été résumé. -->
 			<p class="note">{agent} summarized the earlier conversation to keep it in the model's memory.</p>

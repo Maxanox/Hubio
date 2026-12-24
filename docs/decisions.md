@@ -868,7 +868,16 @@ avant le prototype ».
     l'agent quand la carte est terne. Écarté : des couleurs libres seules
     (essai : des gradients sombres qui se ressemblent) et des images
     envoyées par l'app. Voir [widgets.md](widgets.md).
-73. **Ce qu'on sait de l'utilisateur a aussi des champs typés.** Maxence
+73. **Hubio prend les goûts de son utilisateur, et ses agents les
+    connaissent.** Demande de Maxence (24 décembre 2026) : personnaliser le
+    thème le plus possible, et décrire l'ambiance voulue pour que Hubio en
+    tienne compte quand il change le thème ou crée une app, un widget. Le
+    cœur garde des noms et des couleurs, l'interface en déduit les jetons en
+    gardant tout lisible. Écarté : du CSS libre (un agent ou une app
+    pourrait cacher une carte d'accord). Les consignes sont écrites par
+    l'utilisateur seul et données aux agents qui dessinent. Voir
+    [appearance.md](appearance.md).
+74. **Ce qu'on sait de l'utilisateur a aussi des champs typés.** Maxence
     (2026-12-24) : prénom, téléphone, adresse… dans une structure faite
     d'avance, vide au départ, que Hubio ou lui remplit, et dont l'OS et les
     apps permises se servent. C'est de la mémoire (même base, mêmes
