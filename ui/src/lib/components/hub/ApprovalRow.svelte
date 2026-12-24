@@ -2,7 +2,7 @@
 	// Un accord attendu, montré sur place : sur la ressource que la demande
 	// touche, en pointillés ambre (la seule couleur de « attend ton accord »).
 	// Autoriser une fois, dans tout le hub, voir le thread, ou refuser.
-	import { filesMayGo } from '#lib/cloud-consent.js';
+	import { neverAskForCloud } from '#lib/cloud-consent.js';
 	import { canAlways, alwaysTitle, asksForCloud, type PendingRequest, type Resolution } from '#lib';
 	import { proposal, type NameOf } from '#lib/hubs.js';
 	import { session } from '#lib/session.svelte.js';
@@ -97,8 +97,8 @@
 		{#if asksForCloud(request)}
 			<button
 				class="hb-btn"
-				title="What Hubio reads in your files may go to the cloud model, without asking. Settings › Models changes it back"
-				onclick={() => filesMayGo(request.request)}>Never ask</button
+				title="What Hubio reads in your files{request.labels?.untrusted ? ', and in what others wrote,' : ''} may go to the cloud model, without asking. What it may do doesn't change. Settings › Safety changes it back"
+				onclick={() => neverAskForCloud(request)}>Never ask</button
 			>
 		{/if}
 		<button class="hb-btn quiet" onclick={() => onopen(request.task)}>View</button>

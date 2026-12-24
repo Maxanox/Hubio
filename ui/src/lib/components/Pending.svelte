@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { filesMayGo } from '#lib/cloud-consent.js';
+	import { neverAskForCloud } from '#lib/cloud-consent.js';
 	import { proposal } from '#lib/hubs.js';
 	import { session } from '#lib/session.svelte.js';
 	import { isRight } from '#lib/rights.js';
@@ -104,8 +104,8 @@
 				{#if asksForCloud(p)}
 					<button
 						class="hb-btn"
-						title="What Hubio reads in your files may go to the cloud model, without asking. Settings › Models changes it back"
-						onclick={() => filesMayGo(p.request)}>Never ask</button
+						title="What Hubio reads in your files{p.labels?.untrusted ? ', and in what others wrote,' : ''} may go to the cloud model, without asking. What it may do doesn't change. Settings › Safety changes it back"
+						onclick={() => neverAskForCloud(p)}>Never ask</button
 					>
 				{/if}
 				<button class="hb-btn quiet" onclick={() => resolve(p.request, 'deny')}>
