@@ -11,10 +11,11 @@ use atomic_refcell::AtomicRefCell;
 use icu_properties::CodePointMapData;
 use icu_properties::props::BidiClass;
 use layout_api::LayoutNode;
+use script::layout_dom::ServoLayoutNode;
 use servo_base::text::{AssumeUnder4GB, RangeAny, Utf8CodeUnits, Utf32CodeUnits};
 use style::computed_values::direction::T as Direction;
 use style::computed_values::white_space_collapse::T as WhiteSpaceCollapse;
-use style::dom::NodeInfo;
+use style::dom::{NodeInfo, TElement, TNode};
 use style::selector_parser::PseudoElement;
 use unicode_bidi::Level;
 use unicode_categories::UnicodeCategories;
@@ -493,6 +494,7 @@ impl InlineFormattingContextBuilder {
                 character_range_in_ifc_text: new_character_range,
                 original_offset: original_size_before,
                 selection: AtomicRefCell::new(selection),
+                is_hint: is_hint(info.node),
                 needs_caret_placeholder,
                 paints_caret: info.node.text_node_paints_caret().into(),
                 offset_map: self.offset_map.clone(),
@@ -699,4 +701,16 @@ mod tests {
         assert_first_letter_eq("一））", "一））");
         assert_first_letter_eq("一） ）", "一）");
     }
+}
+
+/// Hubio: whether this is the text of a `::placeholder`.
+#[expect(unsafe_code)]
+fn is_hint(node: ServoLayoutNode<'_>) -> bool {
+    // SAFETY: it only asks what the parent is.
+    node.is_text_node() &&
+        unsafe { node.dangerous_style_node() }
+            .traversal_parent()
+            .is_some_and(|parent| {
+                parent.implemented_pseudo_element() == Some(PseudoElement::Placeholder)
+            })
 }

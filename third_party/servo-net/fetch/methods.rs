@@ -326,7 +326,8 @@ pub(crate) fn convert_request_to_csp_request(request: &Request) -> Option<csp::R
             Initiator::Prefetch => csp::Initiator::Prefetch,
             _ => csp::Initiator::None,
         },
-        nonce: request.cryptographic_nonce_metadata.clone(),
+        nonce: lost_style_nonce(request, origin)
+            .unwrap_or_else(|| request.cryptographic_nonce_metadata.clone()),
         integrity_metadata: request.integrity_metadata.clone(),
         parser_metadata: match request.parser_metadata {
             ParserMetadata::ParserInserted => csp::ParserMetadata::ParserInserted,
@@ -335,6 +336,28 @@ pub(crate) fn convert_request_to_csp_request(request: &Request) -> Option<csp::R
         },
     };
     Some(csp_request)
+}
+
+/// Hubio (see HUBIO.md): script forgets the nonce of a `<link rel=stylesheet>`,
+/// so that a site whose policy asks for one had no style at all. A sheet of the
+/// site itself is given the one that is asked for; any other stays blocked, since
+/// nothing says that the page wanted it.
+fn lost_style_nonce(request: &Request, origin: &ImmutableOrigin) -> Option<String> {
+    if request.destination != Destination::Style ||
+        !request.cryptographic_nonce_metadata.is_empty() ||
+        request.current_url().origin() != *origin
+    {
+        return None;
+    }
+    let policies = request.policy_container.policy_container()?.csp_list.as_ref()?;
+    policies
+        .0
+        .iter()
+        .flat_map(|policy| &policy.directive_set)
+        .filter(|directive| matches!(&*directive.name, "style-src" | "style-src-elem" | "default-src"))
+        .flat_map(|directive| &directive.value)
+        .find_map(|source| source.strip_prefix("'nonce-")?.strip_suffix('\''))
+        .map(str::to_owned)
 }
 
 /// <https://www.w3.org/TR/CSP/#should-block-request>

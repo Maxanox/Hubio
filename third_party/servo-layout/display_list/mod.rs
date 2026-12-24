@@ -1523,6 +1523,9 @@ impl Fragment {
         line_box_rect: &PhysicalRect<Au>,
     ) {
         let run_data = &fragment.run_data;
+        if run_data.is_hint {
+            return;
+        }
         let Some(selection) = *run_data.selection.borrow() else {
             return;
         };

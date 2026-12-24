@@ -71,6 +71,10 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   is put in the source of the drawing. Same site only, as in other browsers;
   the address is relative to the page, not to its `<base>`.
 
+- The hint of an empty field is never painted as selected (`is_hint` in
+  `flow/inline/`): a page that selects its search field on arrival showed it in
+  blue.
+
 What the first does not do: lines from right to left or vertical, the first side of
 the two-value form, boxes scrolled sideways (the ellipsis scrolls with the
 text), an image or an inline block that crosses the edge (cut as before).

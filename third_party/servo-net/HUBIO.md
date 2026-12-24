@@ -34,6 +34,11 @@ changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
   l'ancre `#hubio-sprite`, on garde le texte (`sprite`) : la mise en page y
   prend des icônes.
 
+- `fetch/methods.rs` (`lost_style_nonce`) : script oublie le `nonce` d'un
+  `<link rel=stylesheet>`, et un site dont la politique (CSP) en exige un
+  (hex.pm) s'affichait sans aucun style. Une feuille du site lui-même est
+  acceptée ; une feuille d'ailleurs (Google Fonts) reste refusée.
+
 Les tests de la crate (`tests/`) ont été retirés de la copie. À proposer en
 amont à Servo ; à retirer quand une version publiée corrige ce point.
 

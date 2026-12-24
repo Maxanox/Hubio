@@ -356,6 +356,9 @@ pub(crate) struct SharedTextRunData {
     /// selection.
     // TODO: make this more compact with a pair of `AtomicUsize`?
     pub selection: AtomicRefCell<Option<RangeAny<Utf32CodeUnits>>>,
+    /// Hubio (see HUBIO.md): the hint of an empty field, which is never selected.
+    /// Script gives it the selection of the field, as if someone had typed it.
+    pub is_hint: bool,
     /// Whether a caret should be painted when the selection is an empty range (start == end)
     pub paints_caret: AtomicBool,
     /// Whether a caret placeholder should be added for empty text runs or for empty
