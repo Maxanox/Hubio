@@ -9,6 +9,7 @@
 	// - the wheel over a segment moves to the sibling (one step per 250 ms);
 	// - Ctrl 1–9: the hub's tabs; Alt ↑: one level up.
 	// Switching hub keeps the tab if the other hub has one with the same name.
+	import { covered } from '#lib/over-app.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -431,7 +432,7 @@
 
 {#if shown}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-	<div class={['scrim', !closing && 'on']} onclick={() => breadcrumb.close()}></div>
+	<div class={['scrim', !closing && 'on', covered() && 'clear']} onclick={() => breadcrumb.close()}></div>
 	{#key shown.i + ':' + shown.from.x}
 		<GrowingMenu from={shown.from} {closing} radius={shown.radius}>
 			{#if shown.i === -1}
@@ -522,6 +523,9 @@
 		background: var(--hb-scrim);
 		opacity: 0;
 		transition: opacity var(--hb-motion-out) var(--hb-ease-out);
+	}
+	.scrim.clear {
+		background: none;
 	}
 	.scrim.on {
 		opacity: 1;

@@ -6,12 +6,11 @@
 // and receives the choice made in the breadcrumb menu. This module also
 // holds:
 // - the open menu (one at a time: a breadcrumb segment, or the logo);
-// - the app hidden while a menu is open (the menu is drawn by the home
-//   page, and an app open in the zone would cover it);
+// - what keeps the menu over the app in front (over-app.ts);
 // - when a menu last closed, so the hub page does not think its app was
 //   left because the home page came to the front.
 
-import { shell } from "./shell.js";
+import { OverApp } from "./over-app.js";
 import type { HubMember } from "./hubs.js";
 
 /** A hub tab, as the breadcrumb shows it. */
@@ -86,37 +85,24 @@ class Breadcrumb {
   /** Asks the trail to open the tab menu, field focused (Ctrl+Shift+A
    *  in a hub): bumped by `openTabMenu`, watched by Trail.svelte. */
   tabMenuAsked = $state(0);
-  /** The app the menu hid, brought back when it closes. */
-  #hiddenApp: number | null = null;
+  /** The open menu, over the app in front. */
+  over = new OverApp();
 
   /** Opens a menu (or closes it if it is the same one). */
   async open(i: number) {
     if (this.menu === i) return this.close();
     this.menu = i;
-    // An app is drawn over the home page: hidden while the menu is open.
-    try {
-      const w = await shell.windows();
-      const front = w.windows.find((x) => x.focused && !x.home);
-      if (front && this.menu !== null) {
-        this.#hiddenApp = front.id;
-        await shell.home();
-      }
-    } catch {
-      // Outside the shell: nothing to hide.
-    }
+    await this.over.begin();
   }
 
-  /** Closes the menu; with `restore`, the hidden app comes back (we did not
-   *  go anywhere else). Without it, returns the hidden app (to hand to a
-   *  modal through session.handedApp, which brings it back on close). */
-  close(restore = true): number | null {
+  /** Closes the menu; with `stay`, we are still where we were. Without it,
+   *  the app in front leaves (we go somewhere else) and is returned, to hand
+   *  to a modal through session.handedApp, which brings it back on close. */
+  close(stay = true): number | null {
     if (this.menu === null) return null;
     this.menu = null;
     this.closedAt = Date.now();
-    const id = this.#hiddenApp;
-    this.#hiddenApp = null;
-    if (id !== null && restore) shell.focus(id).catch(() => {});
-    return restore ? null : id;
+    return this.over.end(stay);
   }
 
   /** Opens the hub's tab menu, "Go to or add a tab" (Ctrl+Shift+A). */

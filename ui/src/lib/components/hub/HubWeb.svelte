@@ -22,12 +22,14 @@
 	// width. Resting the pointer on the left edge for 150 ms brings the
 	// sidebar back over the page (the shell draws the home page over that
 	// part, see `shell.overlay`); it folds 250 ms after the pointer leaves.
+	import SiteMark from './SiteMark.svelte';
+	import ZoomChip from './ZoomChip.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { core, shell, WEB_PAGE_APP, type WebGroup, type WebPagePrefs, type WebPageRecord, type WindowInfo } from '#lib';
 	import { webAddress, searchUrl, ENGINES, type SearchEngine } from '#lib/components/modal/search.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import { shortcutKey } from '#lib/shortcuts.svelte.js';
+	import { actionOf, shortcutKey } from '#lib/shortcuts.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -125,11 +127,32 @@
 	async function refresh() {
 		try {
 			const w = (await shell.windows()).windows;
+			const before = currentRow;
+			const at = before ? rows.findIndex((r) => r.key === before.key) : -1;
 			if (JSON.stringify(w) !== JSON.stringify(windows)) windows = w;
+			// Closed from the keyboard, or by itself: its neighbour comes.
+			if (before?.view && !closing.has(before.view.id) && !w.some((x) => x.id === before.view!.id)) closedElsewhere(before, at);
 		} catch {
 			// Outside the shell: no pages.
 		}
 		syncRecords();
+	}
+
+	/** The views being closed from here. */
+	const closing = new Set<number>();
+	function closedElsewhere(row: Row, at: number) {
+		if (row.record) {
+			changes++;
+			records = records.filter((x) => x.id !== row.record!.id);
+			setTimeout(loadRecords, 600);
+		}
+		if (session.modal || session.settingsModal) return;
+		const next = rows[at] ?? rows[at - 1];
+		if (next) choose(next);
+		else {
+			delete lastPage[hubId];
+			openField(false);
+		}
 	}
 
 	async function loadRecords() {
@@ -224,13 +247,15 @@
 		});
 		const poll = setInterval(refresh, 700);
 		const pollRecords = setInterval(loadRecords, 15_000);
-		const w = window as unknown as { __hubioWebSidebar?: () => void; __hubioOpenLink?: typeof openLink };
+		const w = window as unknown as { __hubioWebSidebar?: () => void; __hubioReopenPage?: () => void; __hubioOpenLink?: typeof openLink };
 		w.__hubioOpenLink = openLink;
 		w.__hubioWebSidebar = toggleFocus;
+		w.__hubioReopenPage = reopenLast;
 		return () => {
 			clearInterval(poll);
 			clearInterval(pollRecords);
 			delete w.__hubioWebSidebar;
+			delete w.__hubioReopenPage;
 			delete w.__hubioOpenLink;
 			shell.overlay(null).catch(() => {});
 			pulse.site = null;
@@ -312,14 +337,10 @@
 		const w = row.view?.web;
 		return w?.site ?? w?.pending_host ?? (row.record ? hostOf(row.record.url) : (row.view?.title ?? ''));
 	}
-	function initial(row: Row): string {
-		return (siteOf(row)[0] ?? '?').toUpperCase();
-	}
-	/** A stable tint per site (the favicon is not read yet). */
-	function tint(row: Row): string {
-		let h = 0;
-		for (const c of siteOf(row)) h = (h * 31 + c.charCodeAt(0)) % 360;
-		return `hsl(${h} 55% 46%)`;
+	/** The host whose mark the row shows. */
+	function hostOfRow(row: Row): string {
+		const w = row.view?.web;
+		return w?.host ?? w?.pending_host ?? siteOf(row);
 	}
 	function label(row: Row): string {
 		const w = row.view;
@@ -478,8 +499,10 @@
 			records = records.filter((x) => x.id !== r.id);
 			closed = [r, ...closed];
 		}
-		if (row.view) await shell.close(row.view.id).catch(() => {});
-		else if (row.record) {
+		if (row.view) {
+			closing.add(row.view.id);
+			await shell.close(row.view.id).catch(() => {});
+		} else if (row.record) {
 			await core.webPageClose(row.record.id).catch(() => {});
 			// Its sites lose their sign-ins, unless something else keeps them.
 			shell.webSweep().catch(() => {});
@@ -516,6 +539,12 @@
 		} catch (err) {
 			error = (err as Error).message;
 		}
+	}
+
+	/** The page closed last, back (Ctrl+Shift+T). */
+	function reopenLast() {
+		const last = closed.filter((r) => !r.archived).sort((a, b) => (b.closed_ms ?? 0) - (a.closed_ms ?? 0))[0];
+		if (last) reopen(last);
 	}
 
 	async function clearClosed() {
@@ -747,6 +776,9 @@
 		if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && key === 's') {
 			e.preventDefault();
 			toggleFocus();
+		} else if (actionOf(e) === 'reopen_page') {
+			e.preventDefault();
+			reopenLast();
 		} else if (e.key === 'Escape' && typing) {
 			e.preventDefault();
 			closeField();
@@ -761,17 +793,18 @@
 	>
 		{#if row.record && renaming === 'p:' + row.record.id}
 			<span class="pick">
-				<span class="fav" style:background={tint(row)}>{initial(row)}</span>
+				<span class="fav"><SiteMark host={hostOfRow(row)} /></span>
 				<input class="rename" bind:this={renameField} bind:value={renameText} aria-label="Page name" onkeydown={renameKey} onblur={commitRename} />
 			</span>
 		{:else}
 			<button
 				class="pick"
 				onclick={() => choose(row)}
+				onmouseup={(e) => e.button === 1 && close(row)}
 				ondblclick={() => row.record && startRename('p:' + row.record.id, label(row))}
 				title={row.view?.web?.url || row.view?.web?.pending_url || row.record?.url || ''}
 			>
-				<span class="fav" style:background={tint(row)}>{initial(row)}</span>
+				<span class="fav"><SiteMark host={hostOfRow(row)} /></span>
 				<span class="name">{label(row)}</span>
 			</button>
 		{/if}
@@ -823,6 +856,7 @@
 			<button class="ic" title="Reload" aria-label="Reload" disabled={!current} onclick={() => nav('reload')}>
 				<RotateCwIcon class={['size-3.5', current?.web?.loading && 'spin']} color={current ? ink.muted : ink.faint} data-n="web-reload" />
 			</button>
+			{#if current?.web}<ZoomChip view={current.id} zoom={current.web.zoom} />{/if}
 			<span class="grow"></span>
 			{#if prefs?.tidy && records.length}
 				<button
@@ -880,7 +914,7 @@
 			<div class="pages">
 				{#each closed as r, i (r.id)}
 					<button class="row page closed-row" style:animation-delay="{45 * Math.min(i, 10)}ms" title={r.url} onclick={() => reopen(r)}>
-						<span class="fav" style:background={tint({ key: r.id, record: r })}>{initial({ key: r.id, record: r })}</span>
+						<span class="fav"><SiteMark host={hostOf(r.url)} /></span>
 						<span class="text">
 							<span class="name">{closedLabel(r)}</span>
 							<span class="when">{r.archived ? 'Archived' : 'Closed'} {ago(r.closed_ms)}</span>
@@ -1152,9 +1186,6 @@
 		width: 1.125rem;
 		height: 1.125rem;
 		border-radius: 0.3125rem;
-		color: var(--hb-text-strong);
-		font-size: 0.625rem;
-		font-weight: 600;
 	}
 	.name {
 		min-width: 0;
@@ -1163,7 +1194,7 @@
 		white-space: nowrap;
 	}
 	.x {
-		display: grid;
+		display: none;
 		place-items: center;
 		flex: none;
 		width: 1.5rem;
@@ -1172,12 +1203,11 @@
 		border: 0;
 		border-radius: 0.375rem;
 		background: none;
-		opacity: 0;
 		cursor: pointer;
 	}
 	.row.page:hover .x,
 	.row.page.current .x {
-		opacity: 1;
+		display: grid;
 	}
 	.x:hover {
 		background: var(--hb-surface-hover);

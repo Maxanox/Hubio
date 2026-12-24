@@ -224,12 +224,22 @@ pub enum FileChange {
 #[serde(tag = "step", rename_all = "snake_case")]
 pub enum FileReceive {
     /// The answer gives the `id` the other steps take, and the `name` kept.
-    Start { name: String, from: String },
+    Start {
+        name: String,
+        from: String,
+    },
     /// `data`: base64.
-    Data { id: u64, data: String },
+    Data {
+        id: u64,
+        data: String,
+    },
     /// Whole: the answer gives its `path`.
-    End { id: u64 },
-    Cancel { id: u64 },
+    End {
+        id: u64,
+    },
+    Cancel {
+        id: u64,
+    },
 }
 
 impl FileChange {

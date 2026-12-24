@@ -58,13 +58,14 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
 use super::UiEngine;
-use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
 use super::asks::{Asks, Then};
+use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
 use super::probe::Probe;
 use crate::bridge::Bridge;
 use crate::session::{
     FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_not_kept, sites_to_forget,
 };
+use crate::sites::Zoom;
 
 pub struct ServoEngine;
 
@@ -164,6 +165,8 @@ struct View {
     context: Rc<OffscreenRenderingContext>,
     /// Son propre tampon (une app qui sait flotter), pas le tampon commun.
     own: bool,
+    /// A page of the Web: a visit, a page of a Web tab, a Web app.
+    web: bool,
 }
 
 /// Un rectangle de la fenêtre, en pixels physiques, origine en haut à gauche.
@@ -332,7 +335,11 @@ struct State {
     asks: Rc<Asks>,
     /// The part of the window where the home page is over everything, and
     /// how much the rest darkens.
-    popup: Cell<Option<(Area, f32)>>,
+    popup: Cell<Option<(Area, f32, f32)>>,
+    /// The bar that finds words in a page, drawn by the home page over it.
+    find_bar: Cell<Option<Area>>,
+    /// What is left of a turn of the wheel with Ctrl held, that zooms.
+    wheel: Cell<f64>,
     /// The last round of checks of the pages.
     alive: Rc<RefCell<Probe>>,
     /// Les WebViews d'apps montrées au dernier tour (premier plan,
@@ -403,6 +410,7 @@ impl State {
             &self.user_content
         };
         let view = delegate.view;
+        let web = delegate.bridge.is_web();
         let clipboard = Clipboard {
             views: self.views.clone(),
         };
@@ -422,6 +430,7 @@ impl State {
             webview,
             context,
             own: false,
+            web,
         }
     }
 
@@ -506,6 +515,128 @@ impl State {
                 format!("window.{function} && window.{function}({value})"),
                 |_| {},
             );
+        }
+    }
+
+    /// Back, forward or reload in a page.
+    fn nav(&self, id: u64, nav: VisitNav) {
+        let apps = self.apps.borrow();
+        let Some((_, view)) = apps.iter().find(|(i, _)| *i == id) else {
+            return;
+        };
+        match nav {
+            VisitNav::Back if view.webview.can_go_back() => {
+                view.webview.go_back(1);
+            }
+            VisitNav::Forward if view.webview.can_go_forward() => {
+                view.webview.go_forward(1);
+            }
+            VisitNav::Reload => view.webview.reload(),
+            _ => {}
+        }
+    }
+
+    /// The page of the Web in front, if there is one: the visit, or the page
+    /// or the Web app shown.
+    fn web_in_front(&self) -> Option<u64> {
+        let id = self.visit.get().map(|v| v.id).or(self.shown.get())?;
+        let apps = self.apps.borrow();
+        apps.iter().any(|(i, v)| *i == id && v.web).then_some(id)
+    }
+
+    /// Where a view is, in the home page's pixels.
+    fn place_on_screen(&self, id: u64) -> serde_json::Value {
+        let (a, scale) = (self.place_of(id), f64::from(self.scale.get()));
+        serde_json::json!({
+            "x": f64::from(a.x) / scale, "y": f64::from(a.y) / scale,
+            "width": f64::from(a.width) / scale, "height": f64::from(a.height) / scale,
+        })
+    }
+
+    /// Looks for words in a page, and tells the home page what it found.
+    fn find(&self, id: u64, words: &str, go: &str) {
+        let Some(views) = self.views.clone() else {
+            return;
+        };
+        let apps = self.apps.borrow();
+        let Some((_, view)) = apps.iter().find(|(i, v)| *i == id && v.web) else {
+            return;
+        };
+        let (words, step) = (serde_json::json!(words), serde_json::json!(go));
+        let script = format!("({FIND_SCRIPT})({words}, {step})");
+        let closing = go == "close";
+        let place = self.place_on_screen(id);
+        view.webview.evaluate_javascript(script, move |answer| {
+            if closing {
+                return;
+            }
+            // The page's own world: only two numbers are taken from it.
+            let found = match &answer {
+                Ok(servo::JSValue::String(s)) => serde_json::from_str(s).ok(),
+                other => {
+                    eprintln!("hubio-shell: words not looked for in a page: {other:?}");
+                    None
+                }
+            }
+            .unwrap_or(serde_json::Value::Null);
+            let number = |k: &str| found[k].as_i64().unwrap_or(-1);
+            // Not from here: the engine is still giving this answer.
+            views.command(ViewCommand::TellHome {
+                function: "__hubioFound",
+                value: serde_json::json!({
+                    "view": id, "count": number("count"), "at": number("at"), "place": place,
+                }),
+                keyboard: false,
+            });
+        });
+    }
+
+    /// The home page opens the bar that finds words over this page, with the
+    /// words selected in it, and has the keyboard.
+    fn ask_find(&self, id: u64) {
+        let Some(views) = self.views.clone() else {
+            return;
+        };
+        let apps = self.apps.borrow();
+        let Some((_, view)) = apps.iter().find(|(i, _)| *i == id) else {
+            return;
+        };
+        let place = self.place_on_screen(id);
+        view.webview.evaluate_javascript(
+            "String(window.getSelection() || '').trim().slice(0, 200)",
+            move |answer| {
+                let words = match answer {
+                    Ok(servo::JSValue::String(s)) if !s.contains('\n') => s,
+                    _ => String::new(),
+                };
+                views.command(ViewCommand::TellHome {
+                    function: "__hubioFind",
+                    value: serde_json::json!({ "view": id, "words": words, "place": place }),
+                    keyboard: true,
+                });
+            },
+        );
+    }
+
+    /// Another size for the site of this page: every page of it open takes it.
+    fn zoom(&self, id: u64, zoom: Zoom) {
+        let Some(views) = &self.views else { return };
+        let apps = self.apps.borrow();
+        let Some(url) = apps
+            .iter()
+            .find(|(i, v)| *i == id && v.web)
+            .and_then(|(_, v)| v.webview.url())
+        else {
+            return;
+        };
+        let visit = self.visit.get().is_some_and(|v| v.id == id);
+        if views.sites.step(url.as_str(), zoom, !visit).is_none() {
+            return;
+        }
+        for (_, view) in apps.iter().filter(|(_, v)| v.web) {
+            if let Some(url) = view.webview.url() {
+                size_page(&view.webview, views.sites.zoom(url.as_str()));
+            }
         }
     }
 
@@ -645,21 +776,7 @@ impl State {
                         view.webview.load(url);
                     }
                 }
-                ViewCommand::NavVisit { id, nav } => {
-                    let apps = self.apps.borrow();
-                    if let Some((_, view)) = apps.iter().find(|(i, _)| *i == id) {
-                        match nav {
-                            VisitNav::Back if view.webview.can_go_back() => {
-                                view.webview.go_back(1);
-                            }
-                            VisitNav::Forward if view.webview.can_go_forward() => {
-                                view.webview.go_forward(1);
-                            }
-                            VisitNav::Reload => view.webview.reload(),
-                            _ => {}
-                        }
-                    }
-                }
+                ViewCommand::NavVisit { id, nav } => self.nav(id, nav),
                 ViewCommand::CloseVisit { id } => {
                     // La WebView d'abord (son processus de contenu
                     // s'arrête), puis la boîte. Une page qui s'éteint peut
@@ -674,6 +791,7 @@ impl State {
                     if let Some(page) = views.take_closed_page(id) {
                         seen.extend(self.bridge.close_web_page(&page));
                     }
+                    views.sites.visit_closed();
                     self.forget(&seen);
                     let later = Arc::clone(&views);
                     std::thread::spawn(move || {
@@ -729,6 +847,22 @@ impl State {
                     }
                 }
                 ViewCommand::SweepSites => self.sweep_sites(),
+                ViewCommand::Find { view, words, go } => self.find(view, &words, &go),
+                ViewCommand::Zoom { view, zoom } => self.zoom(view, zoom),
+                ViewCommand::KeyboardBack => self.clicked.set(None),
+                ViewCommand::TellHome {
+                    function,
+                    value,
+                    keyboard,
+                } => {
+                    if keyboard {
+                        self.clicked.set(Some((Target::Home, self.shown.get())));
+                        if let Some(home) = self.home.borrow().as_ref() {
+                            home.webview.set_focused(true);
+                        }
+                    }
+                    self.tell_home(function, &value);
+                }
                 ViewCommand::ReadPage { id, read } => {
                     let apps = self.apps.borrow();
                     let Some(view) = apps.iter().find(|(v, _)| *v == id).map(|(_, v)| v) else {
@@ -927,11 +1061,13 @@ impl State {
                 }
             }
         }
-        let popup = views.popup().map(|(v, dim)| {
+        let popup = views.popup().map(|p| {
+            let v = p.at;
             let scale = self.scale.get() as f64;
             (
                 Area::from_css(scale, v.x, v.y, v.width, v.height),
-                dim as f32,
+                p.dim as f32,
+                (p.radius * scale) as f32,
             )
         });
         let had = self.popup.replace(popup);
@@ -943,8 +1079,30 @@ impl State {
                 // the engine takes its list back when it loses the focus.
                 let front = visit.map(|v| v.id).or(focused);
                 if let Some(home) = self.home.borrow().as_ref() {
-                    home.webview
-                        .set_focused(popup.is_some() || front.is_none());
+                    home.webview.set_focused(popup.is_some() || front.is_none());
+                }
+            }
+        }
+        let bar = views
+            .find_bar()
+            .map(|v| Area::from_css(self.scale.get() as f64, v.x, v.y, v.width, v.height));
+        let had = self.find_bar.replace(bar);
+        if had != bar {
+            changed = true;
+            // The bar closed: the keyboard goes back to the page it was over,
+            // unless something else of the home page has it since.
+            if bar.is_none()
+                && popup.is_none()
+                && matches!(self.clicked.get(), Some((Target::Home, _)))
+            {
+                let front = visit.map(|v| v.id).or(focused);
+                let apps = self.apps.borrow();
+                if let Some((_, view)) = apps.iter().find(|(id, v)| Some(*id) == front && v.web) {
+                    self.clicked.set(None);
+                    if let Some(home) = self.home.borrow().as_ref() {
+                        home.webview.set_focused(false);
+                    }
+                    view.webview.set_focused(true);
                 }
             }
         }
@@ -1024,6 +1182,11 @@ impl State {
             .iter()
             .map(|site| site.name())
             .collect();
+        if let Some(views) = &self.views {
+            views
+                .sites
+                .forget_icons(|host| sites_not_kept(&[host.to_owned()], &kept).is_empty());
+        }
         let forget = sites_not_kept(&stored, &kept);
         let sites: Vec<&str> = forget.iter().map(String::as_str).collect();
         if !sites.is_empty() {
@@ -1073,21 +1236,29 @@ impl State {
                 )
             })
             .chain(visit.map(|v| (v, Visit::RADIUS as f32 * scale, 0.0, Visit::DIM as f32)))
-            // What a page asks, drawn by the home page, over all of it.
-            .chain(self.popup.get().map(|(frame, dim)| {
-                let nothing = Area {
-                    width: 0,
-                    height: 0,
-                    ..frame
-                };
-                let area = FloatArea {
-                    id: 0,
-                    frame,
-                    content: nothing,
-                    scale,
-                };
-                (area, POPUP_RADIUS * scale, 0.0, dim)
-            }))
+            // What a page asks (and the bar that finds words in it), drawn by
+            // the home page, over all of it.
+            .chain(
+                self.find_bar
+                    .get()
+                    .map(|frame| (frame, 0.0, POPUP_RADIUS * scale))
+                    .into_iter()
+                    .chain(self.popup.get())
+                    .map(|(frame, dim, radius)| {
+                        let nothing = Area {
+                            width: 0,
+                            height: 0,
+                            ..frame
+                        };
+                        let area = FloatArea {
+                            id: 0,
+                            frame,
+                            content: nothing,
+                            scale,
+                        };
+                        (area, radius, 0.0, dim)
+                    }),
+            )
             .collect();
         for (f, ..) in layers.iter() {
             if let Some(v) = find(f.id) {
@@ -1266,6 +1437,9 @@ impl State {
         if self.popup.get().is_some() {
             return (Target::Home, p);
         }
+        if self.find_bar.get().is_some_and(|bar| bar.contains(p)) {
+            return (Target::Home, p);
+        }
         // Une visite est par-dessus tout : la page dans sa feuille, tout le
         // reste à l'accueil (son bandeau, et le dehors, qui la referme).
         if let Some(v) = self.visit.get() {
@@ -1381,11 +1555,24 @@ impl State {
         }
         let m = self.modifiers.get();
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
+        // Esc closes the bar that finds words first, also from the page.
+        if self.find_bar.get().is_some()
+            && self.popup.get().is_none()
+            && m.is_empty()
+            && named(WinitNamedKey::Escape)
+        {
+            self.tell_home("__hubioFind", &serde_json::Value::Null);
+            if suppressed.is_none() {
+                self.suppressed.borrow_mut().push(event.physical_key);
+            }
+            return true;
+        }
         // Échap referme la visite, où que soit le clavier.
         if self.visit.get().is_some()
             && self.popup.get().is_none()
             && m.is_empty()
-            && named(WinitNamedKey::Escape) {
+            && named(WinitNamedKey::Escape)
+        {
             if !event.repeat {
                 views.close_visit();
             }
@@ -1400,6 +1587,31 @@ impl State {
         let Some(action) = combo_of(event, m).and_then(|c| views.shortcut(&c)) else {
             return false;
         };
+        // On a page of the Web only: elsewhere, the key is the app's.
+        if action.on_a_page() && action != ShortcutAction::WebSidebar {
+            let Some(id) = self.web_in_front().filter(|_| self.popup.get().is_none()) else {
+                return false;
+            };
+            // Held down, zooming goes on.
+            match action {
+                ShortcutAction::ZoomIn => self.zoom(id, Zoom::In),
+                ShortcutAction::ZoomOut => self.zoom(id, Zoom::Out),
+                _ if event.repeat => {}
+                ShortcutAction::ZoomReset => self.zoom(id, Zoom::Reset),
+                ShortcutAction::FindInPage => self.ask_find(id),
+                ShortcutAction::ReloadPage => self.nav(id, VisitNav::Reload),
+                ShortcutAction::ReopenPage => {
+                    self.tell_home("__hubioReopenPage", &serde_json::Value::Null);
+                }
+                ShortcutAction::PageBack => self.nav(id, VisitNav::Back),
+                ShortcutAction::PageForward => self.nav(id, VisitNav::Forward),
+                _ => {}
+            }
+            if suppressed.is_none() {
+                self.suppressed.borrow_mut().push(event.physical_key);
+            }
+            return true;
+        }
         // The Web sidebar key is taken only over a Web page: the home page
         // handles it itself, and an app keeps its own Ctrl+S.
         if action == ShortcutAction::WebSidebar {
@@ -1433,9 +1645,10 @@ impl State {
                 ShortcutAction::CloseApp => views.close_focused(),
                 ShortcutAction::Float => views.toggle_float(),
                 ShortcutAction::Anywhere => self.ask("anywhere"),
-                ShortcutAction::WebSidebar => {}
                 ShortcutAction::AddTab => self.ask("add_tab"),
                 ShortcutAction::Clipboard => self.ask("clipboard"),
+                // Those of a Web page, handled above.
+                _ => {}
             }
         }
         if suppressed.is_none() {
@@ -1515,6 +1728,20 @@ impl State {
                     (ElementState::Released, Some(t)) => (t, self.point_in(t, cursor)),
                     _ => self.target_at(cursor),
                 };
+                // The side buttons of the mouse: back and forward.
+                let side = match button {
+                    MouseButton::Back => Some(VisitNav::Back),
+                    MouseButton::Forward => Some(VisitNav::Forward),
+                    _ => None,
+                };
+                if let (Some(nav), Target::App(id)) = (side, target)
+                    && self.apps.borrow().iter().any(|(i, v)| *i == id && v.web)
+                {
+                    if *state == ElementState::Pressed {
+                        self.nav(id, nav);
+                    }
+                    return;
+                }
                 let action = match state {
                     ElementState::Pressed => {
                         self.grab.set(Some(target));
@@ -1556,8 +1783,25 @@ impl State {
                     }
                     MouseScrollDelta::PixelDelta(d) => (d.x, d.y, WheelMode::DeltaPixel),
                 };
-                let delta = WheelDelta { x, y, z: 0.0, mode };
                 let (target, local) = self.target_at(self.cursor.get());
+                // Ctrl and the wheel: the page of the Web, bigger or smaller.
+                if let (true, Target::App(id), Some(front)) = (
+                    self.modifiers.get().control_key(),
+                    target,
+                    self.web_in_front(),
+                ) && id == front
+                {
+                    let notch = 76.0 * self.scale.get() as f64;
+                    let turned = self.wheel.get() + y;
+                    if turned.abs() < notch * 0.9 {
+                        self.wheel.set(turned);
+                    } else {
+                        self.wheel.set(0.0);
+                        self.zoom(id, if turned > 0.0 { Zoom::In } else { Zoom::Out });
+                    }
+                    return;
+                }
+                let delta = WheelDelta { x, y, z: 0.0, mode };
                 self.send_to(
                     target,
                     InputEvent::Wheel(WheelEvent::new(
@@ -1716,6 +1960,8 @@ fn combo_of(event: &winit::event::KeyEvent, m: ModifiersState) -> Option<Combo> 
             WinitNamedKey::Tab => Some("Tab".to_owned()),
             WinitNamedKey::Escape => Some("Escape".to_owned()),
             WinitNamedKey::Enter => Some("Enter".to_owned()),
+            WinitNamedKey::ArrowLeft => Some("Left".to_owned()),
+            WinitNamedKey::ArrowRight => Some("Right".to_owned()),
             other => {
                 let text = format!("{other:?}");
                 text.strip_prefix('F')
@@ -1836,6 +2082,23 @@ const WEB_COMPAT_SCRIPT: &str = r#"(() => {
   addEventListener('mousedown', (e) => {
     if (e.isTrusted && e.button === 0) listOf(e)?.focus();
   }, true);
+  // A link with the middle button, or Ctrl held: in a page of its own.
+  const link = (e) => e.target instanceof Element && e.target.closest('a[href]');
+  let pressed = null;
+  addEventListener('mousedown', (e) => {
+    pressed = e.button === 1 && link(e);
+  }, true);
+  addEventListener('mouseup', (e) => {
+    const a = e.isTrusted && e.button === 1 && link(e);
+    if (a && a === pressed && /^https?:$/.test(a.protocol)) window.open(a.href, '_blank');
+    pressed = null;
+  }, true);
+  addEventListener('click', (e) => {
+    const a = e.isTrusted && !e.defaultPrevented && e.ctrlKey && link(e);
+    if (!a || !/^https?:$/.test(a.protocol) || a.hasAttribute('download')) return;
+    e.preventDefault();
+    window.open(a.href, '_blank');
+  });
   // The arrows choose, as everywhere; Servo has no key for a list.
   addEventListener('keydown', (e) => {
     const s = listOf(e);
@@ -1902,6 +2165,19 @@ const DOWNLOAD_SCRIPT: &str = r#"(() => {
     const a = e.target instanceof Element && e.target.closest('a[download]');
     if (a && !e.defaultPrevented) mark(a);
   });
+  // The engine has no `a.download`: pages that set it mean the attribute.
+  for (const kind of [HTMLAnchorElement, HTMLAreaElement])
+    if (!('download' in kind.prototype))
+      Object.defineProperty(kind.prototype, 'download', {
+        get() {
+          return this.getAttribute('download') || '';
+        },
+        set(name) {
+          this.setAttribute('download', name);
+        },
+        configurable: true,
+        enumerable: true
+      });
   // A link made by a script, clicked without ever being in the page: the
   // engine doesn't follow those.
   const { click, dispatchEvent } = HTMLAnchorElement.prototype;
@@ -1919,6 +2195,39 @@ const DOWNLOAD_SCRIPT: &str = r#"(() => {
   URL.revokeObjectURL = (u) => (String(u) === last ? setTimeout(revoke, 20000, u) : revoke(u));
 })();"#;
 const NAMED_FILE: &str = "hubio-download ";
+/// Finds words in a page: a function of the words and where to go.
+const FIND_SCRIPT: &str = include_str!("find.js");
+
+/// A page at this size, in percent.
+fn size_page(page: &WebView, percent: u16) {
+    let zoom = f32::from(percent) / 100.0;
+    if (page.page_zoom() - zoom).abs() > 0.001 {
+        page.set_page_zoom(zoom);
+    }
+}
+
+/// An icon as Servo gives it, in the pixels the shell writes.
+fn pixels(icon: &servo::Image) -> Option<image::RgbaImage> {
+    use servo::PixelFormat;
+    let data = icon.data();
+    let rgba: Vec<u8> = match icon.format {
+        PixelFormat::RGBA8 => data.to_vec(),
+        PixelFormat::BGRA8 => data
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect(),
+        PixelFormat::RGB8 => data
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        PixelFormat::K8 => data.iter().flat_map(|k| [*k, *k, *k, 255]).collect(),
+        PixelFormat::KA8 => data
+            .chunks_exact(2)
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
+    };
+    image::RgbaImage::from_raw(icon.width, icon.height, rgba)
+}
 
 impl ViewDelegate {
     /// Si cette vue est la visite, note ce que sa page est devenue.
@@ -2032,10 +2341,21 @@ impl WebViewDelegate for ViewDelegate {
     /// La visite a changé de page : le bandeau de l'accueil dit chez qui
     /// l'on est d'après cette adresse (celle du cadre principal), jamais
     /// d'après ce que la page affiche.
-    fn notify_url_changed(&self, _: WebView, url: Url) {
+    fn notify_url_changed(&self, page: WebView, mut url: Url) {
+        // A name and password in the address stay between the engine and the
+        // site: never on screen, nor in the list of pages.
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        if let (true, Some(views)) = (self.bridge.is_web(), &self.views) {
+            size_page(&page, views.sites.zoom(url.as_str()));
+        }
         // La page est là : c'est maintenant, et seulement maintenant, que
         // le bandeau nomme son site.
         track!(self, |v| {
+            // Another document: its title is not there yet.
+            if v.url.split('#').next() != url.as_str().split('#').next() && v.loading {
+                v.title = None;
+            }
             v.url = url.to_string();
             v.pending = None;
         });
@@ -2044,6 +2364,20 @@ impl WebViewDelegate for ViewDelegate {
     fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
         track!(self, |v| v.title =
             title.clone().filter(|t| !t.trim().is_empty()));
+    }
+
+    fn notify_favicon_changed(&self, page: WebView) {
+        // A visit leaves nothing, its icon either.
+        let Some(views) = self.views.as_ref().filter(|_| self.page) else {
+            return;
+        };
+        let host = page
+            .url()
+            .and_then(|url| hubio_manifest::web::visit_host(url.as_str()));
+        let icon = page.favicon().and_then(|icon| pixels(&icon));
+        if let (Some(host), Some(icon)) = (host, icon) {
+            views.sites.set_icon(&host, icon);
+        }
     }
 
     fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
@@ -2456,6 +2790,9 @@ impl ApplicationHandler<WakerEvent> for App {
         }
         if let Some(views) = &views {
             take_files(Arc::clone(&bridge), Arc::clone(views));
+            if let Some(dir) = bridge.web_data() {
+                views.sites.open(dir.to_path_buf());
+            }
         }
         let size = window.inner_size();
         let scale = choose_scale(&window);
@@ -2504,6 +2841,8 @@ impl ApplicationHandler<WakerEvent> for App {
             visit: Cell::new(None),
             asks: Rc::default(),
             popup: Cell::new(None),
+            find_bar: Cell::new(None),
+            wheel: Cell::new(0.0),
             alive: Rc::default(),
             visible: RefCell::new(Vec::new()),
             painter: RefCell::new(None),

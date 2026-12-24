@@ -37,9 +37,10 @@ use serde_json::json;
 use crate::appearance::Appearance;
 use crate::machine::Machine;
 use crate::session::{
-    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views, Visit,
-    VisitNav,
+    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, Popup, SystemInfo, Viewport, Views,
+    Visit, VisitNav,
 };
+use crate::sites::Zoom;
 
 /// Décalage des identifiants des fenêtres invitées (compositeur) dans la
 /// liste du basculeur, pour ne pas les confondre avec les vues du shell.
@@ -896,12 +897,15 @@ impl Bridge {
                     ));
                 }
                 // La page Web ouverte en visite, pour le bandeau du site.
-                let visit = views
-                    .current_visit()
-                    .map(|v| v.json(&views.kept_cached(|| self.kept_web_domains())));
+                let visit = views.current_visit().map(|v| {
+                    v.json(
+                        &views.kept_cached(|| self.kept_web_domains()),
+                        views.sites.zoom(&v.url),
+                    )
+                });
                 BridgeResponse::json(
                     200,
-                    &json!({ "ok": true, "available": true, "windows": windows, "visit": visit, "downloads": views.downloads.json() }),
+                    &json!({ "ok": true, "available": true, "windows": windows, "visit": visit, "downloads": views.downloads.json(), "icons": views.sites.icons() }),
                 )
             }
             // Une page Web en visite, par-dessus le reste : `visit?url=`
@@ -1206,6 +1210,69 @@ impl Bridge {
                     _ => BridgeResponse::error(404, "no such page"),
                 }
             }
+            // `find?view=&words=&go=`: looks for words in a Web page (go: next,
+            // prev, close). The count comes back by `__hubioFound`.
+            "find" => {
+                let view = query_param(query, "view").and_then(|v| v.parse().ok());
+                let (Some(view), words) = (view, query_param(query, "words").unwrap_or_default())
+                else {
+                    return BridgeResponse::error(400, "view: a number");
+                };
+                let go = query_param(query, "go").unwrap_or_default();
+                if words.len() > 1000 || !matches!(go.as_str(), "" | "next" | "prev" | "close") {
+                    return BridgeResponse::error(400, "go: next, prev or close");
+                }
+                views.command(crate::session::ViewCommand::Find { view, words, go });
+                ok()
+            }
+            "zoom" => {
+                let zoom = match query_param(query, "do").as_deref() {
+                    Some("in") => Zoom::In,
+                    Some("out") => Zoom::Out,
+                    Some("reset") => Zoom::Reset,
+                    _ => return BridgeResponse::error(400, "do=in, out or reset"),
+                };
+                let Some(view) = query_param(query, "view").and_then(|v| v.parse().ok()) else {
+                    return BridgeResponse::error(400, "view: a number");
+                };
+                views.command(crate::session::ViewCommand::Zoom { view, zoom });
+                ok()
+            }
+            // The icon of a site shown in a Web tab.
+            "site_icon" => {
+                match query_param(query, "host").and_then(|host| views.sites.icon(&host)) {
+                    Some(body) => BridgeResponse {
+                        status: 200,
+                        content_type: "image/png",
+                        body,
+                    },
+                    None => BridgeResponse::error(404, "no icon"),
+                }
+            }
+            // `find_bar?x=&y=&w=&h=`: where the home page draws the bar that
+            // finds words, over the page; `find_bar` alone: nowhere.
+            "find_bar" => {
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                };
+                let bar = match (number("x"), number("y"), number("w"), number("h")) {
+                    (Some(x), Some(y), Some(width), Some(height))
+                        if width >= 1.0 && height >= 1.0 =>
+                    {
+                        Some(Viewport {
+                            x,
+                            y,
+                            width,
+                            height,
+                        })
+                    }
+                    _ => None,
+                };
+                views.set_find_bar(bar);
+                ok()
+            }
             // The files of the Web on their way: `download_stop?id=`, and
             // `download_forget?id=` (without `id`: all that ended).
             "download_stop" | "download_forget" => {
@@ -1218,30 +1285,37 @@ impl Bridge {
                 ok()
             }
             // `popup?x=&y=&w=&h=&dim=`: the home page draws itself there over
-            // everything (what a page asks the person); `popup` alone: no more.
+            // everything (what a page asks the person, a menu of the bar);
+            // `popup` alone: no more (`back=1`: the page behind gets the
+            // keyboard again).
             "popup" => {
                 let number = |k: &str| {
                     query_param(query, k)
                         .and_then(|v| v.parse::<f64>().ok())
                         .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
                 };
-                views.set_popup(match (number("x"), number("y"), number("w"), number("h")) {
+                let popup = match (number("x"), number("y"), number("w"), number("h")) {
                     (Some(x), Some(y), Some(width), Some(height))
                         if width >= 1.0 && height >= 1.0 =>
                     {
                         let dim = number("dim").unwrap_or(0.0).min(1.0);
-                        Some((
-                            Viewport {
+                        Some(Popup {
+                            at: Viewport {
                                 x,
                                 y,
                                 width,
                                 height,
                             },
                             dim,
-                        ))
+                            radius: number("radius").unwrap_or(12.0).min(64.0),
+                        })
                     }
                     _ => None,
-                });
+                };
+                views.set_popup(popup);
+                if popup.is_none() && query_param(query, "back").is_some() {
+                    views.command(crate::session::ViewCommand::KeyboardBack);
+                }
                 ok()
             }
             // `page_answer?ask=&value=<JSON>`: what the person chose; without
@@ -1398,8 +1472,9 @@ impl Bridge {
             None => core.lock().expect("verrou du lien").call(request),
         };
         match answer {
-            Ok(r) if r.ok => crate::pictures::decode(&r.result.unwrap_or_default())
-                .map_err(|e| e.to_string()),
+            Ok(r) if r.ok => {
+                crate::pictures::decode(&r.result.unwrap_or_default()).map_err(|e| e.to_string())
+            }
             Ok(r) => Err(r.error.unwrap_or_default()),
             Err(e) => Err(format!("core unreachable: {e}")),
         }
@@ -2655,6 +2730,32 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert_eq!(b.handle("hubio://shell/float?id=2&off=1").status, 200);
         assert_eq!(views.focused(), Some(2));
         assert!(views.floating().is_empty());
+    }
+
+    #[test]
+    fn what_covers_a_page_and_what_is_asked_of_it() {
+        use crate::session::ViewCommand;
+        let (b, _ui) = bridge();
+        let views = b.views().unwrap();
+        let get = |path: &str| b.handle(&format!("hubio://shell/{path}")).status;
+        assert_eq!(get("popup?x=1&y=2&w=30&h=40&radius=14"), 200);
+        let p = views.popup().unwrap();
+        assert_eq!((p.at.width, p.dim, p.radius), (30.0, 0.0, 14.0));
+        assert_eq!(get("popup?back=1"), 200);
+        assert!(views.popup().is_none());
+        assert_eq!(views.take_commands(), [ViewCommand::KeyboardBack]);
+
+        assert_eq!(get("find_bar?x=1&y=2&w=30&h=40"), 200);
+        assert!(views.find_bar().is_some());
+        assert_eq!(get("find_bar"), 200);
+        assert!(views.find_bar().is_none());
+        assert_eq!(get("find?view=3&words=caf%C3%A9&go=next"), 200);
+        assert_eq!(get("find?view=3&go=sideways"), 400);
+        assert_eq!(get("find?words=a"), 400);
+        assert_eq!(get("zoom?view=3&do=in"), 200);
+        assert_eq!(get("zoom?view=3&do=400"), 400);
+        assert_eq!(views.take_commands().len(), 2);
+        assert_eq!(get("site_icon?host=nowhere.example"), 404);
     }
 
     #[test]

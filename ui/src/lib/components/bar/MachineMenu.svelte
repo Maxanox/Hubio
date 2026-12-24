@@ -76,7 +76,7 @@
 	const load = $derived(machine.load);
 	const networks = $derived(machine.showNetworks && !!info?.wifi);
 	const network = $derived(
-		system.network.kind === 'wifi' ? 'Wi-Fi' : system.network.kind === 'ethernet' ? 'Wired network' : 'Offline'
+		system.network.kind === 'wifi' ? 'Wi-Fi' : system.network.kind === 'ethernet' ? 'Wired' : 'Offline'
 	);
 
 	let busiest = $state(false);

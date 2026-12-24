@@ -13,6 +13,7 @@
 //! Tout passe par `hubio://shell/…`, que seul l'accueil peut appeler (voir
 //! [`crate::bridge`]). Une app n'y a jamais accès.
 
+use crate::sites::Zoom;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -95,7 +96,7 @@ pub struct WebPage {
 impl WebPage {
     /// What the home page shows: the site is computed here from the
     /// address, never from what the page displays.
-    pub fn json(&self) -> Value {
+    pub fn json(&self, zoom: u16) -> Value {
         let host = hubio_manifest::web::visit_host(&self.url);
         let site = host.as_deref().and_then(hubio_manifest::web::site_of);
         let pending_host = self
@@ -103,7 +104,7 @@ impl WebPage {
             .as_deref()
             .and_then(hubio_manifest::web::visit_host);
         json!({
-            "url": self.url, "host": host, "site": site,
+            "url": self.url, "host": host, "site": site, "zoom": zoom,
             "pending_url": self.pending, "pending_host": pending_host,
             "title": self.title.as_deref().map(plain),
             "can_go_back": self.can_go_back, "can_go_forward": self.can_go_forward,
@@ -213,6 +214,25 @@ pub enum ViewCommand {
     OpenLink { view: u64, url: String },
     /// The windows pages opened are not needed any more.
     DropOpened,
+    /// Find these words in a page (engine/find.js), and tell the home page
+    /// how many there are. `go`: `next`, `prev`, `close`, or nothing.
+    Find {
+        view: u64,
+        words: String,
+        go: String,
+    },
+    /// Call this function of the home page with this value; `keyboard`: it
+    /// also takes the keyboard.
+    TellHome {
+        function: &'static str,
+        value: Value,
+        keyboard: bool,
+    },
+    /// The page in front gets the keyboard again, that a click in the bar
+    /// gave to the home page.
+    KeyboardBack,
+    /// Show the pages of this view's site bigger or smaller.
+    Zoom { view: u64, zoom: Zoom },
 }
 
 /// Une visite : une page Web ouverte par-dessus l'endroit où l'on est, sans
@@ -276,7 +296,7 @@ impl Visit {
     /// (domaine enregistrable) est calculé ici, pas par la page.
     /// `kept` : les domaines que l'utilisateur garde (apps Web) ; sur l'un
     /// d'eux, la visite n'est pas jetable et le bandeau le dit.
-    pub fn json(&self, kept: &[String]) -> Value {
+    pub fn json(&self, kept: &[String], zoom: u16) -> Value {
         let host = self.host();
         let site = host.as_deref().and_then(hubio_manifest::web::site_of);
         let pending_host = self
@@ -285,6 +305,7 @@ impl Visit {
             .and_then(hubio_manifest::web::visit_host);
         let is_kept = host.as_deref().is_some_and(|h| keeps(h, kept));
         json!({
+            "zoom": zoom,
             "id": self.id, "url": self.url, "host": host, "site": site,
             "pending_host": pending_host, "kept": is_kept,
             "title": self.title.as_deref().map(plain), "can_go_back": self.can_go_back,
@@ -379,13 +400,25 @@ struct ViewsState {
     /// Where the home page is drawn over everything (a menu, a dialog of a
     /// page), and how much the rest darkens. It then has every click and
     /// key.
-    popup: Option<(Viewport, f64)>,
+    popup: Option<Popup>,
+    /// Where the home page is drawn over a Web page while it searches words
+    /// in it. It has the clicks there only; the page keeps the others.
+    find_bar: Option<Viewport>,
     /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
     app_click: Option<(u64, std::time::Instant)>,
     /// What Web pages showed when last read (`page_read`), by view, until
     /// the home page takes it (`page_text`).
     page_reads: Vec<(u64, u64, Option<Value>)>,
     page_read_next: u64,
+}
+
+/// Where the home page is drawn over everything (CSS pixels), how much the
+/// rest darkens (0 to 1), and how round its corners are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Popup {
+    pub at: Viewport,
+    pub dim: f64,
+    pub radius: f64,
 }
 
 type Waker = Box<dyn Fn() + Send + Sync>;
@@ -398,6 +431,8 @@ pub struct Views {
     pub clips: crate::clips::Clips,
     /// The files the pages of the Web gave.
     pub downloads: crate::downloads::Downloads,
+    /// The size and the icon of the sites.
+    pub sites: crate::sites::Sites,
     state: Mutex<ViewsState>,
     /// Réveille le moteur quand quelque chose change.
     waker: Mutex<Option<Waker>>,
@@ -1210,12 +1245,22 @@ impl Views {
 
     /// The home page draws itself over everything, here (CSS pixels), the
     /// rest darkened by `dim` (0 to 1); or nowhere.
-    pub fn set_popup(&self, popup: Option<(Viewport, f64)>) {
+    pub fn set_popup(&self, popup: Option<Popup>) {
         self.change(|s| s.popup = popup);
     }
 
-    pub fn popup(&self) -> Option<(Viewport, f64)> {
+    pub fn popup(&self) -> Option<Popup> {
         self.read(|s| s.popup)
+    }
+
+    /// The bar that finds words in a page is here, over everything but a
+    /// popup; or nowhere.
+    pub fn set_find_bar(&self, bar: Option<Viewport>) {
+        self.change(|s| s.find_bar = bar);
+    }
+
+    pub fn find_bar(&self) -> Option<Viewport> {
+        self.read(|s| s.find_bar)
     }
 
     /// Who a view belongs to, as the person knows it: the site a Web page
@@ -1318,7 +1363,7 @@ impl Views {
                     "home": false, "focused": s.focused == Some(v.id),
                     "hub": v.hub, "open": v.open, "content": v.content,
                     "pip": v.pip, "floating": v.floating,
-                    "web": v.web.as_ref().map(WebPage::json),
+                    "web": v.web.as_ref().map(|w| w.json(self.sites.zoom(&w.url))),
                     "error": v.error,
                 })
             }))
@@ -1752,7 +1797,7 @@ mod tests {
         assert!(views.visit_frame().is_some());
 
         // Tant que la page n'est pas là, le bandeau ne nomme aucun site.
-        let json = views.current_visit().unwrap().json(&[]);
+        let json = views.current_visit().unwrap().json(&[], 100);
         assert_eq!(json["host"], Value::Null);
         assert_eq!(json["pending_host"], "www.lisboacard.org");
         // Une visite par-dessus : les raccourcis ne touchent pas l'app dessous.
@@ -1770,8 +1815,8 @@ mod tests {
         });
         views.update_visit(id + 1, |v| v.title = Some("another view".into()));
         let kept = ["lisboacard.org".to_string()];
-        assert_eq!(views.current_visit().unwrap().json(&kept)["kept"], true);
-        let json = views.current_visit().unwrap().json(&[]);
+        assert_eq!(views.current_visit().unwrap().json(&kept, 100)["kept"], true);
+        let json = views.current_visit().unwrap().json(&[], 100);
         assert_eq!(json["kept"], false);
         assert_eq!(json["host"], "shop.lisboacard.org");
 
@@ -1792,7 +1837,7 @@ mod tests {
         // Un autre lien : la même visite, la même boîte ; le bandeau garde
         // le site affiché tant que la nouvelle page n'est pas là.
         assert_eq!(views.visit("https://www.carris.pt/"), Some(id));
-        let json = views.current_visit().unwrap().json(&[]);
+        let json = views.current_visit().unwrap().json(&[], 100);
         assert_eq!(json["host"], "shop.lisboacard.org");
         assert_eq!(json["pending_host"], "www.carris.pt");
         assert!(views.visit_nav(VisitNav::Back));
@@ -1888,7 +1933,7 @@ mod tests {
         views.take_commands();
         views.visit_crashed(second);
         assert_eq!(views.visit_frame(), None);
-        assert_eq!(views.current_visit().unwrap().json(&[])["crashed"], true);
+        assert_eq!(views.current_visit().unwrap().json(&[], 100)["crashed"], true);
         assert!(!views.visit_nav(VisitNav::Back));
         assert!(views.visit_nav(VisitNav::Reload));
         assert_eq!(

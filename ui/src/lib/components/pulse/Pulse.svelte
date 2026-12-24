@@ -17,7 +17,9 @@
 	import { resolve } from '$app/paths';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { core, shell, type PulseAction, type PulseEntry, type PulsePart } from '#lib';
+	import SiteMark from '#lib/components/hub/SiteMark.svelte';
+	import { covered, OverApp } from '#lib/over-app.js';
+	import { core, type PulseAction, type PulseEntry, type PulsePart } from '#lib';
 	import { pulse, type Center } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
@@ -208,24 +210,15 @@
 	let exit: ReturnType<typeof setTimeout> | undefined;
 	let looking = $state(false);
 	let byHover = false;
-	let hiddenApp: number | null = null;
+	/** Unfolded over the app in front. */
+	const over = new OverApp();
 
 	async function open(hovered = false) {
 		cancelPeek();
 		if (pulse.open) return;
 		byHover = hovered;
 		pulse.open = true;
-		// Une app est dessinée par-dessus l'accueil : cachée le temps de la vue.
-		try {
-			const w = await shell.windows();
-			const front = w.windows.find((x) => x.focused && !x.home);
-			if (front && pulse.open) {
-				hiddenApp = front.id;
-				await shell.home();
-			}
-		} catch {
-			// Hors du shell : rien à cacher.
-		}
+		await over.begin();
 	}
 	function close(bringBack = true) {
 		cancelPeek();
@@ -233,9 +226,7 @@
 		pulse.open = false;
 		pulse.siteCard = false;
 		byHover = false;
-		const id = hiddenApp;
-		hiddenApp = null;
-		if (id !== null && bringBack) shell.focus(id).catch(() => {});
+		over.end(bringBack);
 	}
 	function cancelPeek() {
 		clearTimeout(hover);
@@ -541,7 +532,7 @@
 	{@const card = w?.card}
 	{#if w && card}
 		<div class="site-head">
-			<span class="site-fav">{(w.site[0] ?? '?').toUpperCase()}</span>
+			<SiteMark host={w.site} />
 			<span class="site">{w.site}</span>
 			<span class="subtle site-place">in {card.place}</span>
 		</div>
@@ -591,7 +582,7 @@
 {#snippet content(c: Center, transient: boolean)}
 	{#if c.view === 'rest' && pulse.site}
 		{@const w = pulse.site}
-		<span class="site-fav">{(w.site[0] ?? '?').toUpperCase()}</span>
+		<SiteMark host={w.site} />
 		<span class="site">{w.site}</span>
 		{#if w.secure}<span class="subtle"><LockIcon class="size-3" color={ink.ok} data-n="pl-{next()}" /></span>{/if}
 		<span class="subtle large">{w.loading && !w.title ? 'Loading…' : w.title}</span>
@@ -693,10 +684,11 @@
 {/snippet}
 
 <div class="slot" bind:clientWidth={place}>
-	<div class={['scrim', pulse.open && 'on']} role="presentation" onclick={() => close()}></div>
+	<div class={['scrim', pulse.open && 'on', covered() && 'clear']} role="presentation" onclick={() => close()}></div>
 	<div class="line" role="presentation" onmousemove={moves} onmouseleave={leaving} onmouseenter={() => clearTimeout(exit)}>
 	<div
 		bind:this={pill}
+		{@attach over.place}
 		class={[
 			'pulse',
 			pulse.center.view !== 'rest' && pulse.center.view !== 'calm' && 'live',
@@ -799,23 +791,14 @@
 		pointer-events: none;
 		transition: opacity var(--hb-motion-2) var(--hb-ease-out);
 	}
+	.scrim.clear {
+		background: none;
+	}
 	.scrim.on {
 		opacity: 1;
 		pointer-events: auto;
 	}
 	/* The site at rest (a hub's Web tab): its domain, never the page's words first. */
-	.site-fav {
-		display: grid;
-		place-items: center;
-		flex: none;
-		width: 1.125rem;
-		height: 1.125rem;
-		border-radius: 0.3125rem;
-		background: var(--hb-accent);
-		color: var(--hb-text-strong);
-		font-size: 0.625rem;
-		font-weight: 600;
-	}
 	/* The site's card (a Web page): the site, then what it can and cannot do. */
 	.site-head {
 		display: flex;

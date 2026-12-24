@@ -15,4 +15,5 @@ pub mod engine;
 pub mod machine;
 pub mod pictures;
 pub mod session;
+pub mod sites;
 pub mod steam;

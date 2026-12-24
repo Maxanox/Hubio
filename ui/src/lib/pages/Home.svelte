@@ -69,7 +69,7 @@
 	let launch = $state(false);
 
 	const greeting = $derived(
-		now.getHours() < 5 || now.getHours() >= 18 ? 'Good evening' : now.getHours() < 12 ? 'Good morning' : 'Hello'
+		now.getHours() < 5 ? 'Good night' : now.getHours() >= 18 ? 'Good evening' : now.getHours() < 12 ? 'Good morning' : 'Hello'
 	);
 
 	// ---- L'arrangement : quels blocs, dans quel ordre, de quelle taille ----

@@ -18,6 +18,8 @@ class Windows {
 
 	/** The files the pages of the Web gave (#lib/downloads.svelte.ts). */
 	downloads = $state.raw<Download[]>([]);
+	/** The sites whose icon the shell has, and its version (SiteMark.svelte). */
+	icons = $state.raw<Record<string, number>>({});
 
 	/** Les apps qui flottent, de la plus basse à la plus haute. */
 	floating = $derived(this.list.filter((w) => w.floating));
@@ -29,6 +31,7 @@ class Windows {
 			if (JSON.stringify(w) !== JSON.stringify(this.list)) this.list = w;
 			if (JSON.stringify(session.visit) !== JSON.stringify(this.visit)) this.visit = session.visit;
 			this.downloads = session.downloads;
+			if (JSON.stringify(this.icons) !== JSON.stringify(session.icons)) this.icons = session.icons;
 		} catch {
 			// Une app seule (pas d'accès à la session) : rien à afficher.
 		}

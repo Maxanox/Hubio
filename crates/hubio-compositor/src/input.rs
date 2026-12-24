@@ -72,7 +72,16 @@ pub fn shortcut(
         ShortcutAction::Home => Some(Action::Home),
         ShortcutAction::NextWindow => Some(Action::NextWindow),
         ShortcutAction::CloseApp => Some(Action::CloseTop),
-        ShortcutAction::Float | ShortcutAction::WebSidebar => None,
+        ShortcutAction::Float
+        | ShortcutAction::WebSidebar
+        | ShortcutAction::FindInPage
+        | ShortcutAction::ReloadPage
+        | ShortcutAction::ReopenPage
+        | ShortcutAction::PageBack
+        | ShortcutAction::PageForward
+        | ShortcutAction::ZoomIn
+        | ShortcutAction::ZoomOut
+        | ShortcutAction::ZoomReset => None,
     }
 }
 

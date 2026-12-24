@@ -383,7 +383,10 @@ mod tests {
     fn files_are_taken_with_their_name() {
         let name = |u, k, d, n| ask(u, k, d, n).unwrap().name;
         let zip = "application/zip";
-        assert_eq!(name("https://a.com/b/c%20d.zip?x=1", zip, "", None), "c d.zip");
+        assert_eq!(
+            name("https://a.com/b/c%20d.zip?x=1", zip, "", None),
+            "c d.zip"
+        );
         assert_eq!(name("https://a.com/get", zip, "", None), "get.zip");
         assert_eq!(name("https://a.com/", zip, "", None), "download.zip");
         let said = "attachment; filename=\"a; b.txt\"";
@@ -394,15 +397,25 @@ mod tests {
             name("blob:https://a.com/1-2", "text/plain", "", Some("list.txt")),
             "list.txt"
         );
-        assert_eq!(name("blob:https://a.com/1-2", "text/csv", "", Some("")), "download.csv");
+        assert_eq!(
+            name("blob:https://a.com/1-2", "text/csv", "", Some("")),
+            "download.csv"
+        );
     }
 
     #[test]
     fn a_pdf_followed_is_to_read_one_given_is_to_keep() {
         let pdf = "application/pdf";
         assert!(ask("https://a.com/x.pdf", pdf, "", None).unwrap().read);
-        assert!(!ask("https://a.com/x.pdf", pdf, "attachment", None).unwrap().read);
-        assert_eq!(ask("https://a.com:8443/x.pdf", pdf, "", None).unwrap().from, "a.com:8443");
+        assert!(
+            !ask("https://a.com/x.pdf", pdf, "attachment", None)
+                .unwrap()
+                .read
+        );
+        assert_eq!(
+            ask("https://a.com:8443/x.pdf", pdf, "", None).unwrap().from,
+            "a.com:8443"
+        );
     }
 
     #[test]

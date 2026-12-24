@@ -48,10 +48,20 @@ pub enum ShortcutAction {
     AddTab,
     /// Super+V: what was copied lately, to paste again.
     Clipboard,
+    /// Find words in the Web page in front. These last ones, like the Web
+    /// sidebar's, are taken only over a Web page ([`Self::on_a_page`]).
+    FindInPage,
+    ReloadPage,
+    ReopenPage,
+    PageBack,
+    PageForward,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 12] = [
+    pub const ALL: [ShortcutAction; 20] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -64,7 +74,32 @@ impl ShortcutAction {
         Self::WebSidebar,
         Self::AddTab,
         Self::Clipboard,
+        Self::FindInPage,
+        Self::ReloadPage,
+        Self::ReopenPage,
+        Self::PageBack,
+        Self::PageForward,
+        Self::ZoomIn,
+        Self::ZoomOut,
+        Self::ZoomReset,
     ];
+
+    /// An action on the Web page in front: anywhere else, the key goes to
+    /// the app or the page that has the keyboard.
+    pub fn on_a_page(self) -> bool {
+        matches!(
+            self,
+            Self::WebSidebar
+                | Self::FindInPage
+                | Self::ReloadPage
+                | Self::ReopenPage
+                | Self::PageBack
+                | Self::PageForward
+                | Self::ZoomIn
+                | Self::ZoomOut
+                | Self::ZoomReset
+        )
+    }
 
     pub fn id(self) -> &'static str {
         match self {
@@ -80,6 +115,14 @@ impl ShortcutAction {
             Self::WebSidebar => "web_sidebar",
             Self::AddTab => "add_tab",
             Self::Clipboard => "clipboard",
+            Self::FindInPage => "find_in_page",
+            Self::ReloadPage => "reload_page",
+            Self::ReopenPage => "reopen_page",
+            Self::PageBack => "page_back",
+            Self::PageForward => "page_forward",
+            Self::ZoomIn => "zoom_in",
+            Self::ZoomOut => "zoom_out",
+            Self::ZoomReset => "zoom_reset",
         }
     }
 
@@ -102,6 +145,14 @@ impl ShortcutAction {
             Self::WebSidebar => "Show or hide the Web sidebar",
             Self::AddTab => "Go to or add a tab (in a hub)",
             Self::Clipboard => "Paste something copied earlier",
+            Self::FindInPage => "Find in the Web page",
+            Self::ReloadPage => "Reload the Web page",
+            Self::ReopenPage => "Bring back the Web page closed last",
+            Self::PageBack => "Back to the previous Web page",
+            Self::PageForward => "Forward to the next Web page",
+            Self::ZoomIn => "Make the Web page bigger",
+            Self::ZoomOut => "Make the Web page smaller",
+            Self::ZoomReset => "Web page at its own size",
         }
     }
 
@@ -121,6 +172,15 @@ impl ShortcutAction {
             Self::WebSidebar => &["Ctrl+S", "Super+B", "Ctrl+Alt+B"],
             Self::AddTab => &["Ctrl+Shift+A", "Super+A", "Ctrl+Alt+A"],
             Self::Clipboard => &["Ctrl+Shift+V", "Super+V", "Ctrl+Alt+V"],
+            Self::FindInPage => &["Ctrl+F", "F3"],
+            Self::ReloadPage => &["Ctrl+R", "F5"],
+            Self::ReopenPage => &["Ctrl+Shift+T"],
+            Self::PageBack => &["Alt+Left"],
+            Self::PageForward => &["Alt+Right"],
+            // `+` is Shift+= on many keyboards.
+            Self::ZoomIn => &["Ctrl+Equal", "Ctrl+Shift+Equal"],
+            Self::ZoomOut => &["Ctrl+Minus"],
+            Self::ZoomReset => &["Ctrl+0"],
         }
     }
 }
@@ -144,6 +204,8 @@ pub const KEYS: &[(&str, Option<char>)] = &[
     ("Tab", None),
     ("Escape", None),
     ("Enter", None),
+    ("Left", None),
+    ("Right", None),
     ("Comma", Some(',')),
     ("Period", Some('.')),
     ("Slash", Some('/')),
@@ -270,6 +332,12 @@ impl Combo {
     /// Pourquoi cette combinaison ne peut pas être un raccourci de Hubio,
     /// s'il y a une raison.
     pub fn refused(&self) -> Option<&'static str> {
+        let function = self.key.len() > 1
+            && self.key.starts_with('F')
+            && self.key[1..].bytes().all(|b| b.is_ascii_digit());
+        if function && !self.ctrl && !self.alt && !self.logo && !self.shift {
+            return None;
+        }
         if !self.ctrl && !self.alt && !self.logo {
             // Shift seul, ou rien : c'est taper du texte.
             return Some("needs Ctrl, Alt or Super: without them, it's typing");
@@ -343,6 +411,16 @@ impl Keymap {
     /// Une combinaison illisible est ignorée (les choix sont vérifiés avant
     /// d'être enregistrés).
     pub fn from_overrides(overrides: &ShortcutOverrides) -> Self {
+        // What the user chose for one action wins over what a Web page's
+        // would take by default.
+        let chosen: Vec<Combo> = overrides
+            .values()
+            .flatten()
+            .filter_map(|c| c.parse().ok())
+            .collect();
+        let free = |a: &ShortcutAction, c: &str| {
+            !a.on_a_page() || !c.parse().is_ok_and(|c: Combo| chosen.contains(&c))
+        };
         let bindings = ShortcutAction::ALL
             .iter()
             .map(|a| {
@@ -352,7 +430,12 @@ impl Keymap {
                         .filter_map(|c| c.parse::<Combo>().ok())
                         .map(|c| c.to_string())
                         .collect(),
-                    None => a.defaults().iter().map(|s| (*s).to_owned()).collect(),
+                    None => a
+                        .defaults()
+                        .iter()
+                        .filter(|c| free(a, c))
+                        .map(|s| (*s).to_owned())
+                        .collect(),
                 };
                 (a.id().to_owned(), combos)
             })
@@ -478,6 +561,18 @@ mod tests {
             Some(ShortcutAction::Search)
         );
         assert_eq!(keymap.action_for(&"Ctrl+Space".parse().unwrap()), None);
+    }
+
+    #[test]
+    fn a_page_gives_way_to_what_the_user_chose() {
+        let mut o = ShortcutOverrides::new();
+        o.insert("search".into(), vec!["Ctrl+F".into()]);
+        let keymap = Keymap::from_overrides(&check_overrides(&o).unwrap());
+        assert_eq!(
+            keymap.action_for(&"Ctrl+F".parse().unwrap()),
+            Some(ShortcutAction::Search)
+        );
+        assert_eq!(keymap.bindings["find_in_page"], ["F3"]);
     }
 
     #[test]

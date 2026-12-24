@@ -119,7 +119,7 @@
 				const r = { x: b.left, y: b.top, width: b.width, height: b.height };
 				if (JSON.stringify(r) === last) return;
 				last = JSON.stringify(r);
-				shell.popup(r, anchored ? 0 : 0.35).catch(() => {});
+				shell.popup(r, { dim: anchored ? 0 : 0.35 }).catch(() => {});
 			});
 		};
 		const sizes = new ResizeObserver(measure);

@@ -11,6 +11,7 @@
 	// C'est aussi ici que les liens https de l'accueil (une réponse de Hubio,
 	// un thread) deviennent des visites : l'accueil lui-même ne quitte jamais
 	// hubio://.
+	import ZoomChip from '#lib/components/hub/ZoomChip.svelte';
 	import { onMount } from 'svelte';
 	import { windows } from '#lib/floating.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -240,6 +241,7 @@
 					{visit.title ?? (visit.loading ? 'Loading…' : '')}
 				{/if}
 			</span>
+			<ZoomChip view={visit.id} zoom={visit.zoom} />
 			{#if visit.url}
 				<button
 					class={['tab', choice && 'open']}

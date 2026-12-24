@@ -318,7 +318,10 @@ impl FloatPainter {
             set4("u_region", region.uniform());
             set4("u_under_rect", region.uniform());
             set4("u_frame_rect", frame_rect.uniform());
-            set4("u_content_rect", content_rect.map_or([0.0; 4], GlRect::uniform));
+            set4(
+                "u_content_rect",
+                content_rect.map_or([0.0; 4], GlRect::uniform),
+            );
             set4("u_window_frame", f.frame.uniform());
             let set1 = |name: &str, v: f32| {
                 let l = gl.get_uniform_location(p, name);

@@ -20,7 +20,15 @@ export type ShortcutAction =
 	| 'anywhere'
 	| 'web_sidebar'
 	| 'add_tab'
-	| 'clipboard';
+	| 'clipboard'
+	| 'find_in_page'
+	| 'reload_page'
+	| 'reopen_page'
+	| 'page_back'
+	| 'page_forward'
+	| 'zoom_in'
+	| 'zoom_out'
+	| 'zoom_reset';
 
 export interface ShortcutRow {
 	id: ShortcutAction;
@@ -50,7 +58,15 @@ const DEFAULTS: Record<ShortcutAction, string[]> = {
 	anywhere: ['Ctrl+Shift+Space', 'Super+G', 'Ctrl+Alt+G'],
 	web_sidebar: ['Ctrl+S', 'Super+B', 'Ctrl+Alt+B'],
 	add_tab: ['Ctrl+Shift+A', 'Super+A', 'Ctrl+Alt+A'],
-	clipboard: ['Ctrl+Shift+V', 'Super+V', 'Ctrl+Alt+V']
+	clipboard: ['Ctrl+Shift+V', 'Super+V', 'Ctrl+Alt+V'],
+	find_in_page: ['Ctrl+F', 'F3'],
+	reload_page: ['Ctrl+R', 'F5'],
+	reopen_page: ['Ctrl+Shift+T'],
+	page_back: ['Alt+Left'],
+	page_forward: ['Alt+Right'],
+	zoom_in: ['Ctrl+Equal', 'Ctrl+Shift+Equal'],
+	zoom_out: ['Ctrl+Minus'],
+	zoom_reset: ['Ctrl+0']
 };
 
 export const shortcuts = $state<{ bindings: Record<ShortcutAction, string[]> }>({
@@ -73,6 +89,8 @@ const NAMES: Record<string, string> = {
 	Tab: 'Tab',
 	Escape: 'Esc',
 	Enter: 'Enter',
+	Left: '←',
+	Right: '→',
 	Comma: ',',
 	Period: '.',
 	Slash: '/',
@@ -111,6 +129,7 @@ function keyName(e: KeyboardEvent): string | null {
 	const k = e.key;
 	if (k.length === 1 && /[a-z0-9]/i.test(k)) return k.toUpperCase();
 	if (k === ' ') return 'Space';
+	if (k === 'ArrowLeft' || k === 'ArrowRight') return k.slice(5);
 	if (k.length === 1 && BY_CHARACTER[k]) return BY_CHARACTER[k];
 	if (k === 'Tab' || k === 'Escape' || k === 'Enter') return k;
 	if (/^F([1-9]|1[0-2])$/.test(k)) return k;

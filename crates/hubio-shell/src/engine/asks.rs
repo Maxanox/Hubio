@@ -39,7 +39,10 @@ struct Waiting {
 pub enum Then {
     Nothing,
     /// Open this address from the view that asked, in front or behind.
-    Open { view: u64, url: String },
+    Open {
+        view: u64,
+        url: String,
+    },
 }
 
 /// One request, as the home page gets it, and where it points in the page
@@ -180,7 +183,11 @@ impl Asks {
                     |c| format!("#{:02x}{:02x}{:02x}", c.red, c.green, c.blue),
                 );
                 let at = rect(c.position());
-                (Asked::Color(c), json!({ "kind": "color", "value": now }), at)
+                (
+                    Asked::Color(c),
+                    json!({ "kind": "color", "value": now }),
+                    at,
+                )
             }
             _ => return None,
         };
@@ -359,7 +366,10 @@ mod tests {
     #[test]
     fn an_unknown_answer_does_nothing() {
         let asks = Asks::default();
-        assert_eq!(asks.answer(4, Some(&json!("copy")), |_| None), Then::Nothing);
+        assert_eq!(
+            asks.answer(4, Some(&json!("copy")), |_| None),
+            Then::Nothing
+        );
         assert!(asks.closed(1).is_empty());
     }
 }

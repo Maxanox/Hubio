@@ -17,6 +17,7 @@
 	import SettingsModal from '#lib/components/modal/SettingsModal.svelte';
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
+	import FindBar from '#lib/components/asks/FindBar.svelte';
 	import PageAsks from '#lib/components/asks/PageAsks.svelte';
 	import DragGhost from '#lib/components/DragGhost.svelte';
 	import { downloads } from '#lib/downloads.svelte.js';
@@ -172,6 +173,7 @@
 	<!-- Something dragged into a hub follows the pointer, above all. -->
 	<DragGhost />
 	<!-- What a page asks (a list, a menu, a message, a file), over everything. -->
+	<FindBar />
 	<PageAsks />
 </div>
 

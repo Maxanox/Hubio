@@ -57,6 +57,8 @@ export interface WebPageInfo {
 	host: string | null;
 	/** The registrable domain, e.g. lisboacard.org. */
 	site: string | null;
+	/** How big the site is shown, in percent. */
+	zoom: number;
 	/** The address asked for, until its page shows. */
 	pending_url: string | null;
 	pending_host: string | null;
@@ -102,6 +104,8 @@ export interface VisitInfo {
 	can_go_back: boolean;
 	can_go_forward: boolean;
 	loading: boolean;
+	/** How big the site is shown, in percent. */
+	zoom: number;
 	/** Le cadre que l'accueil lui a donné (bandeau compris). */
 	frame: FloatFrame | null;
 }
@@ -305,9 +309,9 @@ export const shell = {
 		return (await call('launch', undefined, query)).result.view;
 	},
 	/** Les apps ouvertes, l'accueil compris. */
-	windows: async (): Promise<{ available: boolean; windows: WindowInfo[]; visit: VisitInfo | null; downloads: Download[] }> => {
+	windows: async (): Promise<{ available: boolean; windows: WindowInfo[]; visit: VisitInfo | null; downloads: Download[]; icons: Record<string, number> }> => {
 		const body = await call('windows');
-		return { available: !!body.available, windows: body.windows ?? [], visit: body.visit ?? null, downloads: body.downloads ?? [] };
+		return { available: !!body.available, windows: body.windows ?? [], visit: body.visit ?? null, downloads: body.downloads ?? [], icons: body.icons ?? {} };
 	},
 	/** Ouvre une page Web en visite, par-dessus le reste (ou charge ce lien
 	 *  dans la visite déjà ouverte). Seulement une page https. */
@@ -357,8 +361,23 @@ export const shell = {
 	/** The home page draws itself there (CSS pixels) over everything, for what
 	 *  a page asks, and has every click and key; `null`: no more. `dim`: how
 	 *  much the rest darkens. */
-	popup: (r: { x: number; y: number; width: number; height: number } | null, dim = 0) =>
-		call('popup', undefined, r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}&dim=${dim}` : ''),
+	/** Looks for words in a page of the Web (FindBar.svelte). */
+	find: (view: number, words: string, go: '' | 'next' | 'prev' | 'close') =>
+		call('find', undefined, `?view=${view}&go=${go}&words=${encodeURIComponent(words)}`),
+	/** Where the bar that finds words is, over the page; null: nowhere. */
+	findBar: (r: { x: number; y: number; width: number; height: number } | null) =>
+		call('find_bar', undefined, r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}` : ''),
+	/** The site of this page bigger, smaller, or at its own size. */
+	zoom: (view: number, to: 'in' | 'out' | 'reset') => call('zoom', undefined, `?view=${view}&do=${to}`),
+	popup: (
+		r: { x: number; y: number; width: number; height: number } | null,
+		{ dim = 0, radius = 12, back = false }: { dim?: number; radius?: number; back?: boolean } = {}
+	) =>
+		call(
+			'popup',
+			undefined,
+			r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}&dim=${dim}&radius=${radius}` : back ? '?back=1' : ''
+		),
 	/** The answer to what a page asked; nothing: closed without choosing. */
 	pageAnswer: (ask: number, value?: unknown) =>
 		call('page_answer', undefined, `?ask=${ask}` + (value === undefined ? '' : '&value=' + encodeURIComponent(JSON.stringify(value)))),

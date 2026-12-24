@@ -8,6 +8,7 @@
 	// The parent mounts it when the menu opens and unmounts it after
 	// `closing` (180 ms), the time to shrink.
 	import { onMount, type Snippet } from 'svelte';
+	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
 
 	let {
 		from,
@@ -59,6 +60,7 @@
 <svelte:window bind:innerWidth={screen} />
 
 <div
+	{@attach breadcrumb.over.place}
 	class={['menu', grown && 'grown', closing && 'closing']}
 	role="menu"
 	tabindex="-1"
