@@ -38,6 +38,7 @@
 
 	/** Ce que l'on vient d'ouvrir, pour « reprendre » sur la page Home. */
 	const TOOLS: Record<string, string> = {
+		'/map': 'map',
 		'/agents/manage': 'agents',
 		'/components': 'components'
 	};

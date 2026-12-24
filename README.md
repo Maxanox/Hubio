@@ -89,6 +89,7 @@ This one came from a single sentence.
 | **The Web, without a browser** | A link opens over what you are doing. Each hub has its own tabs, which Hubio can name and group. [More](docs/web.md) |
 | **Home** | A living page with what waits for you and what to pick up again. Hubio arranges it, and never moves a block you pinned. [More](docs/home.md) |
 | **Pulse** | The centre of the top bar comes alive when something happens: a question, a timer, a thread that ends. [More](docs/pulse.md) |
+| **Map** | Everything Hubio knows, at a glance: an island per hub or folder, a dot per thing, its ties when you point at it. [More](docs/map.md) |
 | **Memory** | Hubio remembers what you want it to. You can read, correct or erase every line. [More](docs/memoire.md) |
 | **Your choice of model** | A local model with llama.cpp, or Gemini, Mistral, or any provider compatible with OpenAI's API. [More](docs/reglages.md) |
 | **Signed store** | Apps and agents come from a registry whose signatures ([TUF](https://theupdateframework.io/)) the core checks itself. [More](docs/store.md) |
@@ -113,7 +114,7 @@ Each promise rests on a mechanism you can go and read:
 |---|---|
 | One seamless place, not a pile of windows | **A single Servo instance** hosts every view, on a Wayland compositor of our own ([Smithay](https://github.com/Smithay/smithay)). Each view has its own content process and its own bridge to the core. [`hubio-shell`](crates/hubio-shell), [`hubio-compositor`](crates/hubio-compositor) |
 | Agents can work, not overreach | **Capabilities** such as `fs:~/Documents:read`, declared in a manifest. Identity comes from the system (the bridge or the systemd unit), never from what the caller claims. [`hubio-core`](crates/hubio-core) |
-| Hubio knows your whole computer | **A catalogue of the OS** in the core: hubs, files, docs, apps, threads and the links between them, in one searchable index. [Catalogue](docs/catalogue.md) |
+| Hubio knows your whole computer | **A catalogue of the OS** in the core: hubs, files, docs, apps, threads and the links between them, in one searchable index, that you can look at as a **map**. [Catalogue](docs/catalogue.md), [Map](docs/map.md) |
 | No model is indispensable | **`hubio-modeld`** alone holds the keys and talks to models. Change provider, and nothing else moves. [`hubio-models`](crates/hubio-models) |
 | New abilities without new trust | **WebAssembly tools** ([Wasmtime](https://wasmtime.dev/), WIT interfaces), with a fresh instance per call and no access of their own. [`hubio-wasm`](crates/hubio-wasm) |
 | An agent can compute without risk | **A disposable shell** with a `/work` folder, no network and no home folder. [Sandbox](docs/shell-isole.md) |
