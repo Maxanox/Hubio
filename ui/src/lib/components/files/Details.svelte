@@ -35,11 +35,24 @@
 	const inHubs = $derived(hubs.filter((h) => one?.hubs?.includes(h.id)));
 	const others = $derived(hubs.filter((h) => !h.archived && !one?.hubs?.includes(h.id)));
 	let choosing = $state(false);
+	/** The name of a hub to make for this file. */
+	let newHub = $state('');
 	$effect(() => {
 		void one?.path;
 		choosing = false;
+		newHub = '';
 	});
-	async function put(hub: HubSummary, add: boolean) {
+	async function make(e: SubmitEvent) {
+		e.preventDefault();
+		const name = newHub.trim();
+		if (!name) return;
+		try {
+			await put(await hubsApi.create(name), true);
+		} catch (e) {
+			files.say((e as Error).message, undefined, true);
+		}
+	}
+	async function put(hub: Pick<HubSummary, 'id' | 'name'>, add: boolean) {
 		if (!one) return;
 		choosing = false;
 		// A doc keeps its kind: the hub shows it in its Docs.
@@ -108,9 +121,13 @@
 					<button class="hub choice" onclick={() => put(h, true)}>
 						<LayersIcon class="size-3.5" color={ink.muted} data-n="to-{h.id}" /> {h.name}
 					</button>
-				{:else}
-					<p class="hb-hint">{hubs.length ? 'It is in all your hubs.' : 'No hub yet: create one from Hubs.'}</p>
 				{/each}
+				<form class="new" onsubmit={make}>
+					<input class="hb-input" bind:value={newHub} placeholder="New hub…" aria-label="Name of a new hub for this file" maxlength="60" {@attach (el: HTMLInputElement) => {
+						if (others.length === 0) el.focus();
+					}} />
+					{#if newHub.trim()}<button class="hb-btn primary">Create</button>{/if}
+				</form>
 			{:else}
 				<button class="hub choice add" onclick={() => (choosing = true)}>
 					<PlusIcon class="size-3.5" color={ink.muted} data-n="add-hub" /> Add to a hub
@@ -221,6 +238,15 @@
 	}
 	.choice:hover {
 		background: var(--hb-surface);
+	}
+	.new {
+		display: flex;
+		gap: 0.5rem;
+		margin-top: 0.375rem;
+	}
+	.new input {
+		flex: 1;
+		min-width: 0;
 	}
 	.add {
 		color: var(--hb-text-2);
