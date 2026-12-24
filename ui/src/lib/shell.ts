@@ -166,6 +166,41 @@ export interface MachineLoad {
 	disk: [number, number] | null;
 	busiest: { name: string; processor: number; memory: number }[];
 }
+export interface PageOption {
+	id: number;
+	label: string;
+	disabled: boolean;
+}
+export type PageMenuItem =
+	| 'back'
+	| 'forward'
+	| 'reload'
+	| 'copy_link'
+	| 'open_link'
+	| 'copy_image_link'
+	| 'open_image'
+	| 'cut'
+	| 'copy'
+	| 'paste'
+	| 'select_all';
+/** What a page asks the person (crates/hubio-shell/src/engine/asks.rs). */
+export type PageAsk = {
+	ask: number;
+	/** 0: the home page itself. */
+	view: number;
+	/** The site, or the app. Said by the shell, never by the page. */
+	from: string | null;
+	/** What it is about, in the pixels of the home page. */
+	at?: { x: number; y: number; width: number; height: number };
+} & (
+	| { kind: 'select'; options: (PageOption | { group: string; options: PageOption[] })[]; selected: number[]; multiple: boolean }
+	| { kind: 'menu'; items: PageMenuItem[]; link: string | null; image: string | null }
+	| { kind: 'dialog'; what: 'alert' | 'confirm' | 'prompt'; message: string; value: string | null }
+	| { kind: 'files'; multiple: boolean; endings: string[] }
+	| { kind: 'color'; value: string }
+	| { kind: 'sign_in'; host: string }
+);
+
 export type MachineSetting = 'volume' | 'brightness' | 'muted' | 'wifi' | 'network' | 'power';
 
 /** Une app Linux livrée avec le système (ex. Steam dans gamescope), que le
@@ -303,6 +338,17 @@ export const shell = {
 			undefined,
 			r ? `?x=${Math.round(r.x)}&y=${Math.round(r.y)}&w=${Math.round(r.width)}&h=${Math.round(r.height)}` : ''
 		),
+	/** The home page draws itself there (CSS pixels) over everything, for what
+	 *  a page asks, and has every click and key; `null`: no more. `dim`: how
+	 *  much the rest darkens. */
+	popup: (r: { x: number; y: number; width: number; height: number } | null, dim = 0) =>
+		call('popup', undefined, r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}&dim=${dim}` : ''),
+	/** The answer to what a page asked; nothing: closed without choosing. */
+	pageAnswer: (ask: number, value?: unknown) =>
+		call('page_answer', undefined, `?ask=${ask}` + (value === undefined ? '' : '&value=' + encodeURIComponent(JSON.stringify(value)))),
+	/** The files chosen for a page (`~/` paths): it gets copies of them. */
+	pageFiles: (ask: number, paths: string[]) =>
+		call('page_files', undefined, `?ask=${ask}&paths=${encodeURIComponent(JSON.stringify(paths))}`),
 	/** Les apps Linux du système (vide hors du compositeur Hubio). */
 	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
 	/** Lance une app Linux du système par son identifiant. */

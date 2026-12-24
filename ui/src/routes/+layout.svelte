@@ -17,6 +17,7 @@
 	import SettingsModal from '#lib/components/modal/SettingsModal.svelte';
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
+	import PageAsks from '#lib/components/asks/PageAsks.svelte';
 	import DragGhost from '#lib/components/DragGhost.svelte';
 	import { windows } from '#lib/floating.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
@@ -165,6 +166,8 @@
 	<SettingsModal />
 	<!-- Something dragged into a hub follows the pointer, above all. -->
 	<DragGhost />
+	<!-- What a page asks (a list, a menu, a message, a file), over everything. -->
+	<PageAsks />
 </div>
 
 <style>

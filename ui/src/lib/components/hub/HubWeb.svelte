@@ -224,12 +224,14 @@
 		});
 		const poll = setInterval(refresh, 700);
 		const pollRecords = setInterval(loadRecords, 15_000);
-		const w = window as unknown as { __hubioWebSidebar?: () => void };
+		const w = window as unknown as { __hubioWebSidebar?: () => void; __hubioOpenLink?: typeof openLink };
+		w.__hubioOpenLink = openLink;
 		w.__hubioWebSidebar = toggleFocus;
 		return () => {
 			clearInterval(poll);
 			clearInterval(pollRecords);
 			delete w.__hubioWebSidebar;
+			delete w.__hubioOpenLink;
 			shell.overlay(null).catch(() => {});
 			pulse.site = null;
 		};
@@ -408,6 +410,23 @@
 			editing = false;
 			text = '';
 			sidebarLeave();
+			await refresh();
+		} catch (err) {
+			error = (err as Error).message;
+		} finally {
+			opening = false;
+		}
+	}
+
+	/** A link of the page `from` that wants a page of its own (the shell
+	 *  checked that it was clicked). */
+	async function openLink({ view, url }: { view: number; url: string }) {
+		if (opening || !views.some((w) => w.id === view)) return;
+		opening = true;
+		try {
+			const r = await core.webPageSave({ hub: hubId, url }).catch(() => null);
+			if (r) replace(r);
+			lastPage[hubId] = await shell.pageOpen(url, hubId, r?.id);
 			await refresh();
 		} catch (err) {
 			error = (err as Error).message;

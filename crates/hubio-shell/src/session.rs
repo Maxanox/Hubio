@@ -198,6 +198,21 @@ pub enum ViewCommand {
     ProbeViews,
     /// Fermer les pages qui n'ont pas répondu au tour `round`.
     ReapViews { round: u64 },
+    /// Tell the home page something a page asks the person, `at` this place
+    /// of the page (engine/asks.rs).
+    PageAsk {
+        view: u64,
+        ask: Value,
+        at: Option<(f64, f64, f64, f64)>,
+    },
+    /// The page does not ask it any more.
+    PageAskGone(u64),
+    /// The person's answer; `None`: closed without choosing.
+    PageAnswer { ask: u64, value: Option<Value> },
+    /// A page opened a window: the home page opens it as a page of its own.
+    OpenLink { view: u64, url: String },
+    /// The windows pages opened are not needed any more.
+    DropOpened,
 }
 
 /// Une visite : une page Web ouverte par-dessus l'endroit où l'on est, sans
@@ -361,6 +376,10 @@ struct ViewsState {
     /// (the Web tab's sidebar, back over the page in focus mode), CSS
     /// pixels of the home page. Clicks there go to the home page.
     overlay: Option<Viewport>,
+    /// Where the home page is drawn over everything (a menu, a dialog of a
+    /// page), and how much the rest darkens. It then has every click and
+    /// key.
+    popup: Option<(Viewport, f64)>,
     /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
     app_click: Option<(u64, std::time::Instant)>,
     /// What Web pages showed when last read (`page_read`), by view, until
@@ -1069,6 +1088,7 @@ impl Views {
                 pip: None,
                 floating: None,
                 error: None,
+                version: None,
                 web: Some(WebPage {
                     pending: Some(url.to_owned()),
                     loading: true,
@@ -1183,6 +1203,75 @@ impl Views {
 
     pub fn overlay(&self) -> Option<Viewport> {
         self.read(|s| s.overlay)
+    }
+
+    /// The home page draws itself over everything, here (CSS pixels), the
+    /// rest darkened by `dim` (0 to 1); or nowhere.
+    pub fn set_popup(&self, popup: Option<(Viewport, f64)>) {
+        self.change(|s| s.popup = popup);
+    }
+
+    pub fn popup(&self) -> Option<(Viewport, f64)> {
+        self.read(|s| s.popup)
+    }
+
+    /// Who a view belongs to, as the person knows it: the site a Web page
+    /// is really on, the name of an app. `None`: the home page.
+    pub fn name_of(&self, view: u64) -> Option<String> {
+        self.read(|s| {
+            if let Some(v) = s.visit.as_ref().filter(|v| v.id == view) {
+                return v.host();
+            }
+            let v = s.open.iter().find(|v| v.id == view)?;
+            match &v.web {
+                Some(web) => hubio_manifest::web::visit_host(&web.url),
+                None => Some(v.title.clone()),
+            }
+        })
+    }
+
+    /// Something for the engine to do next.
+    pub fn command(&self, command: ViewCommand) {
+        self.change(|s| s.commands.push_back(command));
+    }
+
+    /// A page wants a window of its own (`target=_blank`, « Open in a new
+    /// tab »): a page of the same Web tab, the same sheet for a visit, a
+    /// visit for a Web app. Only an address that may be visited, and only
+    /// if the person has just clicked there (`asked`: they chose it in a
+    /// menu).
+    pub fn open_link(&self, view: u64, url: &str, asked: bool) -> bool {
+        const GESTURE: std::time::Duration = std::time::Duration::from_millis(1500);
+        if hubio_manifest::web::visit_host(url).is_none() {
+            return false;
+        }
+        let (visit, page, clicked) = {
+            let mut s = self.state.lock().expect("verrou des vues");
+            let clicked = asked
+                || s.app_click
+                    .is_some_and(|(id, at)| id == view && at.elapsed() <= GESTURE);
+            // One window for one click.
+            if clicked {
+                s.app_click = None;
+            }
+            (
+                s.visit.as_ref().is_some_and(|v| v.id == view),
+                s.open.iter().any(|v| v.id == view && v.web.is_some()),
+                clicked,
+            )
+        };
+        if !clicked {
+            return false;
+        }
+        if page {
+            self.command(ViewCommand::OpenLink {
+                view,
+                url: url.to_owned(),
+            });
+            return true;
+        }
+        // Over an app, a visit; from a visit, the same one goes there.
+        (visit || self.current_visit().is_none()) && self.visit(url).is_some()
     }
 
     /// L'accueil dit où il affiche les apps (pixels CSS de sa page).

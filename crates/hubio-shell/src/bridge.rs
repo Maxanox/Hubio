@@ -235,6 +235,23 @@ fn another(spare: Option<&Mutex<CoreLink>>) -> Option<CoreLink> {
     spare?.lock().expect("verrou du lien").another()
 }
 
+/// The folder of the files given to pages of the Web: private, one per shell.
+static UPLOADS: Mutex<Option<tempfile::TempDir>> = Mutex::new(None);
+
+pub fn uploads() -> Result<PathBuf, String> {
+    let mut dir = UPLOADS.lock().unwrap_or_else(|e| e.into_inner());
+    if dir.is_none() {
+        let made = tempfile::Builder::new().prefix("hubio-uploads-").tempdir();
+        *dir = Some(made.map_err(|e| format!("no folder to prepare the file in: {e}"))?);
+    }
+    Ok(dir.as_ref().expect("just made").path().to_owned())
+}
+
+/// The shell stops: the copies go.
+pub fn forget_uploads() {
+    UPLOADS.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
 /// The path and the version of a PDF, and its bytes.
 type OpenPdf = ((String, String), Arc<Vec<u8>>);
 
@@ -628,7 +645,7 @@ impl Bridge {
             return Some(Lane::Files);
         }
         // Programs are asked: some take their time (joining a network).
-        if rest.starts_with("shell/machine") {
+        if rest.starts_with("shell/machine") || rest.starts_with("shell/page_files") {
             return Some(Lane::Alone);
         }
         rest.starts_with("api/").then_some(Lane::Queue)
@@ -1189,6 +1206,63 @@ impl Bridge {
                     _ => BridgeResponse::error(404, "no such page"),
                 }
             }
+            // `popup?x=&y=&w=&h=&dim=`: the home page draws itself there over
+            // everything (what a page asks the person); `popup` alone: no more.
+            "popup" => {
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                };
+                views.set_popup(match (number("x"), number("y"), number("w"), number("h")) {
+                    (Some(x), Some(y), Some(width), Some(height))
+                        if width >= 1.0 && height >= 1.0 =>
+                    {
+                        let dim = number("dim").unwrap_or(0.0).min(1.0);
+                        Some((
+                            Viewport {
+                                x,
+                                y,
+                                width,
+                                height,
+                            },
+                            dim,
+                        ))
+                    }
+                    _ => None,
+                });
+                ok()
+            }
+            // `page_answer?ask=&value=<JSON>`: what the person chose; without
+            // `value`, they closed it.
+            "page_answer" => {
+                let Some(ask) = query_param(query, "ask").and_then(|a| a.parse().ok()) else {
+                    return BridgeResponse::error(400, "ask: a number");
+                };
+                let value = query_param(query, "value").and_then(|v| serde_json::from_str(&v).ok());
+                views.command(crate::session::ViewCommand::PageAnswer { ask, value });
+                ok()
+            }
+            // `page_files?ask=&paths=<JSON>`: the files chosen for a page. It
+            // gets copies: the engine never reads the user's folders.
+            "page_files" => {
+                let Some(ask) = query_param(query, "ask").and_then(|a| a.parse().ok()) else {
+                    return BridgeResponse::error(400, "ask: a number");
+                };
+                let paths: Vec<String> = query_param(query, "paths")
+                    .and_then(|v| serde_json::from_str(&v).ok())
+                    .unwrap_or_default();
+                match self.copies(&paths) {
+                    Ok(copies) => {
+                        views.command(crate::session::ViewCommand::PageAnswer {
+                            ask,
+                            value: Some(json!(copies)),
+                        });
+                        ok()
+                    }
+                    Err(e) => BridgeResponse::error(422, e),
+                }
+            }
             // `overlay?x=&y=&w=&h=`: the home page draws itself over this part
             // of the app zone (and gets its clicks); `overlay` alone: nowhere.
             "overlay" => {
@@ -1301,11 +1375,48 @@ impl Bridge {
         Ok((title, url, pip, version))
     }
 
+    /// The bytes of a file of the user (`~/…`), read by the core.
+    fn file_data(&self, path: String) -> Result<Vec<u8>, String> {
+        let Role::Home { core, spare, .. } = &self.role else {
+            return Err("reserved for the home screen".into());
+        };
+        // A link of its own: a large file doesn't hold up the other calls.
+        let request = Request::FileData { path };
+        let answer = match another(spare.as_ref()) {
+            Some(mut link) => link.call(request),
+            None => core.lock().expect("verrou du lien").call(request),
+        };
+        match answer {
+            Ok(r) if r.ok => crate::pictures::decode(&r.result.unwrap_or_default())
+                .map_err(|e| e.to_string()),
+            Ok(r) => Err(r.error.unwrap_or_default()),
+            Err(e) => Err(format!("core unreachable: {e}")),
+        }
+    }
+
+    /// Copies of the user's files for a page of the Web, under their own
+    /// names, gone with the shell ([`UPLOADS`]).
+    fn copies(&self, paths: &[String]) -> Result<Vec<PathBuf>, String> {
+        let root = uploads()?;
+        let mut out = Vec::new();
+        for path in paths {
+            let bytes = self.file_data(path.clone())?;
+            let name = path.rsplit('/').next().unwrap_or("file");
+            let dir = tempfile::tempdir_in(&root)
+                .map_err(|e| e.to_string())?
+                .keep();
+            let copy = dir.join(name);
+            std::fs::write(&copy, bytes).map_err(|e| e.to_string())?;
+            out.push(copy);
+        }
+        Ok(out)
+    }
+
     /// `hubio://file/<path>`: see [`crate::pictures`].
     fn file(&self, path: &str, query: &str) -> BridgeResponse {
-        let Role::Home { core, spare, .. } = &self.role else {
+        if !matches!(self.role, Role::Home { .. }) {
             return BridgeResponse::error(403, "reserved for the home screen");
-        };
+        }
         let path = match percent_decode(path) {
             Ok(p) => p,
             Err(e) => return BridgeResponse::error(400, e),
@@ -1323,42 +1434,29 @@ impl Bridge {
         {
             return crate::pictures::pdf(bytes.clone(), number);
         }
-        // A link of its own: a large file doesn't hold up the other calls.
-        let request = Request::FileData { path };
-        let another = another(spare.as_ref());
-        let answer = match another {
-            Some(mut link) => link.call(request),
-            None => core.lock().expect("verrou du lien").call(request),
-        };
-        let bytes = match answer {
-            Ok(r) if r.ok => crate::pictures::decode(&r.result.unwrap_or_default()),
-            Ok(r) => return BridgeResponse::error(404, r.error.unwrap_or_default()),
-            Err(e) => return BridgeResponse::error(502, format!("core unreachable: {e}")),
+        let bytes = match self.file_data(path) {
+            Ok(b) => b,
+            Err(e) => return BridgeResponse::error(404, e),
         };
         if pdf {
-            return match bytes {
-                Ok(b) => {
-                    let b = Arc::new(b);
-                    if number("thumb").is_none() {
-                        *self.open_pdf.lock().expect("open pdf") = Some((version, b.clone()));
-                    }
-                    crate::pictures::pdf(b, number)
-                }
-                Err(e) => BridgeResponse::error(422, e),
-            };
+            let bytes = Arc::new(bytes);
+            if number("thumb").is_none() {
+                *self.open_pdf.lock().expect("open pdf") = Some((version, bytes.clone()));
+            }
+            return crate::pictures::pdf(bytes, number);
         }
-        let side = number("thumb");
-        match bytes.and_then(|b| match side {
-            Some(side) => crate::pictures::thumbnail(b, content_type, side),
-            None => Ok((b, content_type)),
-        }) {
-            Ok((body, content_type)) => BridgeResponse {
+        match number("thumb") {
+            Some(side) => crate::pictures::thumbnail(bytes, content_type, side),
+            None => Ok((bytes, content_type)),
+        }
+        .map_or_else(
+            |e| BridgeResponse::error(422, e),
+            |(body, content_type)| BridgeResponse {
                 status: 200,
                 content_type,
                 body,
             },
-            Err(e) => BridgeResponse::error(422, e),
-        }
+        )
     }
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {

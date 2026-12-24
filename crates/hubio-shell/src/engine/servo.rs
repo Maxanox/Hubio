@@ -59,6 +59,7 @@ use winit::window::{Window, WindowId};
 
 use super::UiEngine;
 use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
+use super::asks::{Asks, Then};
 use super::probe::Probe;
 use crate::bridge::Bridge;
 use crate::session::{
@@ -288,6 +289,10 @@ const NO_ENGINE_STORAGE_SCRIPT: &str = r#"(() => {
 const WEB_ERROR_SCRIPT: &str = include_str!("../../../../ui/theme/web-error.js");
 const CONTROLS_STYLE: &str = include_str!("../../../../ui/theme/controls.css");
 
+/// The corners of what the home page draws over everything (`.page-ask` in
+/// PageAsks.svelte), CSS pixels.
+const POPUP_RADIUS: f32 = 12.0;
+
 /// The theme of Hubio, as the pages ask for it (`prefers-color-scheme`).
 fn theme() -> Theme {
     if crate::appearance::current().theme == "light" {
@@ -323,6 +328,11 @@ struct State {
     /// La visite montrée au dernier tour : sa vue (rangée avec celles des
     /// apps) et sa feuille.
     visit: Cell<Option<FloatArea>>,
+    /// What the pages ask the person, until they answer.
+    asks: Rc<Asks>,
+    /// The part of the window where the home page is over everything, and
+    /// how much the rest darkens.
+    popup: Cell<Option<(Area, f32)>>,
     /// The last round of checks of the pages.
     alive: Rc<RefCell<Probe>>,
     /// Les WebViews d'apps montrées au dernier tour (premier plan,
@@ -377,6 +387,7 @@ struct ViewDelegate {
     /// This view is a Web page of a hub's Web tab: the shell follows it
     /// for the sidebar.
     page: bool,
+    asks: Rc<Asks>,
 }
 
 impl State {
@@ -458,6 +469,41 @@ impl State {
         ))
     }
 
+    /// Where a view is drawn, in window pixels (0: the home page).
+    fn place_of(&self, view: u64) -> Area {
+        if view == 0 {
+            let size = self.window.inner_size();
+            return Area {
+                x: 0,
+                y: 0,
+                width: size.width,
+                height: size.height,
+            };
+        }
+        self.visit
+            .get()
+            .filter(|v| v.id == view)
+            .map(|v| v.content)
+            .or_else(|| {
+                self.floating
+                    .borrow()
+                    .iter()
+                    .find(|f| f.id == view)
+                    .map(|f| f.content)
+            })
+            .unwrap_or_else(|| self.area.get().unwrap_or_else(|| self.app_area()))
+    }
+
+    /// Calls a function the home page set, with this value.
+    fn tell_home(&self, function: &str, value: &serde_json::Value) {
+        if let Some(home) = self.home.borrow().as_ref() {
+            home.webview.evaluate_javascript(
+                format!("window.{function} && window.{function}({value})"),
+                |_| {},
+            );
+        }
+    }
+
     fn focused_app(&self) -> Option<u64> {
         let id = self.views.as_ref()?.focused()?;
         self.apps
@@ -512,6 +558,7 @@ impl State {
                         views: Some(Arc::clone(&views)),
                         visit: false,
                         page,
+                        asks: Rc::clone(&self.asks),
                     };
                     // Une app qui sait flotter a son propre tampon (elle
                     // peut être visible en même temps qu'une autre) ; les
@@ -541,6 +588,9 @@ impl State {
                 ViewCommand::Close(id) => {
                     // La WebView est détruite avec sa vue ; Servo ferme son
                     // processus de contenu.
+                    for ask in self.asks.closed(id) {
+                        views.command(ViewCommand::PageAskGone(ask));
+                    }
                     self.apps.borrow_mut().retain(|(i, _)| *i != id);
                     if self.shown.get() == Some(id) {
                         self.shown.set(None);
@@ -568,6 +618,7 @@ impl State {
                         views: Some(Arc::clone(&views)),
                         visit: true,
                         page: false,
+                        asks: Rc::clone(&self.asks),
                     };
                     // Son propre tampon : elle est dessinée en même temps
                     // que ce qu'il y a dessous.
@@ -710,6 +761,53 @@ impl State {
                         }
                     }
                 }
+                ViewCommand::PageAsk { view, mut ask, at } => {
+                    // Asked by a page nobody sees: closed, as if the person
+                    // had closed it.
+                    if view != 0 && !self.visible.borrow().contains(&view) {
+                        if let Some(id) = ask["ask"].as_u64() {
+                            self.asks.answer(id, None, |_| None);
+                        }
+                        continue;
+                    }
+                    if let Some((x, y, width, height)) = at {
+                        // In CSS pixels of the home page, like all it draws.
+                        let page = self.place_of(view);
+                        let scale = self.scale.get() as f64;
+                        ask["at"] = serde_json::json!({
+                            "x": (page.x as f64 + x) / scale,
+                            "y": (page.y as f64 + y) / scale,
+                            "width": width / scale,
+                            "height": height / scale,
+                        });
+                    }
+                    ask["from"] = serde_json::json!(views.name_of(view));
+                    self.tell_home("__hubioPageAsk", &ask);
+                }
+                ViewCommand::PageAskGone(id) => {
+                    self.tell_home("__hubioPageAsk", &serde_json::json!({ "gone": id }));
+                }
+                ViewCommand::PageAnswer { ask, value } => {
+                    let uploads = crate::bridge::uploads();
+                    let file = |path: &str| {
+                        let path = std::path::PathBuf::from(path);
+                        uploads
+                            .as_ref()
+                            .is_ok_and(|root| path.starts_with(root))
+                            .then_some(path)
+                    };
+                    match self.asks.answer(ask, value.as_ref(), file) {
+                        Then::Nothing => {}
+                        Then::Open { view, url } => {
+                            views.open_link(view, &url, true);
+                        }
+                    }
+                }
+                ViewCommand::OpenLink { view, url } => {
+                    let link = serde_json::json!({ "view": view, "url": url });
+                    self.tell_home("__hubioOpenLink", &link);
+                }
+                ViewCommand::DropOpened => self.asks.opened.borrow_mut().clear(),
                 ViewCommand::Paste => {
                     let target = views.focused().map_or(Target::Home, Target::App);
                     self.send_to(target, InputEvent::EditingAction(ClipboardAction::Paste));
@@ -819,6 +917,27 @@ impl State {
                 }
                 if let Some(v) = visit.and_then(|v| find(v.id)) {
                     v.webview.set_focused(true);
+                }
+            }
+        }
+        let popup = views.popup().map(|(v, dim)| {
+            let scale = self.scale.get() as f64;
+            (
+                Area::from_css(scale, v.x, v.y, v.width, v.height),
+                dim as f32,
+            )
+        });
+        let had = self.popup.replace(popup);
+        if had != popup {
+            changed = true;
+            if had.is_some() != popup.is_some() {
+                // The home page has the keyboard while it asks something for
+                // a page, which gets it back afterwards. The page is not told:
+                // the engine takes its list back when it loses the focus.
+                let front = visit.map(|v| v.id).or(focused);
+                if let Some(home) = self.home.borrow().as_ref() {
+                    home.webview
+                        .set_focused(popup.is_some() || front.is_none());
                 }
             }
         }
@@ -947,6 +1066,21 @@ impl State {
                 )
             })
             .chain(visit.map(|v| (v, Visit::RADIUS as f32 * scale, 0.0, Visit::DIM as f32)))
+            // What a page asks, drawn by the home page, over all of it.
+            .chain(self.popup.get().map(|(frame, dim)| {
+                let nothing = Area {
+                    width: 0,
+                    height: 0,
+                    ..frame
+                };
+                let area = FloatArea {
+                    id: 0,
+                    frame,
+                    content: nothing,
+                    scale,
+                };
+                (area, POPUP_RADIUS * scale, 0.0, dim)
+            }))
             .collect();
         for (f, ..) in layers.iter() {
             if let Some(v) = find(f.id) {
@@ -1033,12 +1167,18 @@ impl State {
             }
         }
         for (index, ((f, ..), shape)) in layers.iter().zip(&shapes).enumerate() {
-            let Some(view) = find(f.id) else {
+            let view = find(f.id);
+            if view.is_none() && f.id != 0 {
                 continue;
+            }
+            let content = || {
+                if let Some(view) = view {
+                    blit(view, f.content);
+                }
             };
             match painter.as_deref_mut() {
-                Some(p) => p.draw(&gl, target, index, shape, || blit(view, f.content)),
-                None => blit(view, f.content),
+                Some(p) => p.draw(&gl, target, index, shape, content),
+                None => content(),
             }
         }
         self.rendering_context.present();
@@ -1114,6 +1254,11 @@ impl State {
     /// La page sous le point `p` (en pixels de la fenêtre), et le point dans
     /// cette page.
     fn target_at(&self, p: DevicePoint) -> (Target, DevicePoint) {
+        // What a page asks: the home page has every click, one outside
+        // closes it.
+        if self.popup.get().is_some() {
+            return (Target::Home, p);
+        }
         // Une visite est par-dessus tout : la page dans sa feuille, tout le
         // reste à l'accueil (son bandeau, et le dehors, qui la referme).
         if let Some(v) = self.visit.get() {
@@ -1159,19 +1304,7 @@ impl State {
         match target {
             Target::Home => p,
             Target::App(id) => {
-                let area = self
-                    .visit
-                    .get()
-                    .filter(|v| v.id == id)
-                    .map(|v| v.content)
-                    .or_else(|| {
-                        self.floating
-                            .borrow()
-                            .iter()
-                            .find(|f| f.id == id)
-                            .map(|f| f.content)
-                    })
-                    .unwrap_or_else(|| self.area.get().unwrap_or_else(|| self.app_area()));
+                let area = self.place_of(id);
                 DevicePoint::new(p.x - area.x as f32, p.y - area.y as f32)
             }
         }
@@ -1242,7 +1375,10 @@ impl State {
         let m = self.modifiers.get();
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
         // Échap referme la visite, où que soit le clavier.
-        if self.visit.get().is_some() && m.is_empty() && named(WinitNamedKey::Escape) {
+        if self.visit.get().is_some()
+            && self.popup.get().is_none()
+            && m.is_empty()
+            && named(WinitNamedKey::Escape) {
             if !event.repeat {
                 views.close_visit();
             }
@@ -1452,6 +1588,7 @@ impl State {
                 // l'accueil.
                 let shown = self.shown.get();
                 let target = match (self.visit.get(), self.clicked.get()) {
+                    _ if self.popup.get().is_some() => Target::Home,
                     // Une visite a le clavier, sauf après un clic sur son
                     // bandeau (à l'accueil).
                     (Some(_), Some((Target::Home, _))) => Target::Home,
@@ -1683,6 +1820,30 @@ const WEB_COMPAT_SCRIPT: &str = r#"(() => {
   };
   addEventListener('DOMContentLoaded', canvas);
   addEventListener('load', canvas);
+  // Servo opens the list of a `<select>` on `mousedown`, then closes it when
+  // the focus that follows arrives: focused first, it stays open.
+  const listOf = (e) => {
+    const s = e.target instanceof Element && e.target.closest('select');
+    return s && !s.disabled ? s : null;
+  };
+  addEventListener('mousedown', (e) => {
+    if (e.isTrusted && e.button === 0) listOf(e)?.focus();
+  }, true);
+  // The arrows choose, as everywhere; Servo has no key for a list.
+  addEventListener('keydown', (e) => {
+    const s = listOf(e);
+    if (!s || s.multiple || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const off = (o) => o.disabled || o.hidden || o.parentElement?.disabled;
+    let i = s.selectedIndex + by;
+    while (s.options[i] && off(s.options[i])) i += by;
+    if (!s.options[i]) return;
+    s.selectedIndex = i;
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 })();"#;
 
 /// Avec `HUBIO_CONSOLE=1` seulement : Servo n'affiche d'une erreur passée à
@@ -1741,6 +1902,31 @@ macro_rules! track {
     }};
 }
 
+/// A window a page asked for: only there to learn its address.
+struct OpenedWindow {
+    view: u64,
+    views: Arc<Views>,
+}
+
+impl WebViewDelegate for OpenedWindow {
+    fn request_navigation(&self, _: WebView, request: NavigationRequest) {
+        let url = request.url.to_string();
+        if url.starts_with("about:") {
+            return request.allow();
+        }
+        request.deny();
+        self.views.open_link(self.view, &url, false);
+        self.views.command(ViewCommand::DropOpened);
+    }
+
+    /// Nothing is loaded for it.
+    fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
+        if !load.request().url.as_str().starts_with("about:") {
+            answer_load(load, crate::bridge::BridgeResponse::forbidden("not shown"));
+        }
+    }
+}
+
 impl WebViewDelegate for ViewDelegate {
     /// La console des pages (`console.log`, erreurs JS) sur la sortie
     /// d'erreur, avec `HUBIO_CONSOLE=1` : sans outils de développement dans
@@ -1795,6 +1981,57 @@ impl WebViewDelegate for ViewDelegate {
                 v.pending = None;
             }
         });
+    }
+
+    fn show_embedder_control(&self, _: WebView, control: servo::EmbedderControl) {
+        let Some(views) = &self.views else {
+            return;
+        };
+        let view = self.view.unwrap_or(0);
+        if let Some(told) = self.asks.take(view, self.bridge.is_web(), control) {
+            views.command(ViewCommand::PageAsk {
+                view: told.view,
+                ask: told.ask,
+                at: told.at,
+            });
+        }
+    }
+
+    fn hide_embedder_control(&self, _: WebView, control: servo::EmbedderControlId) {
+        if let (Some(id), Some(views)) = (self.asks.gone(control), &self.views) {
+            views.command(ViewCommand::PageAskGone(id));
+        }
+    }
+
+    /// The server asks for a name and a password (never a proxy: that is the
+    /// machine's own affair).
+    fn request_authentication(&self, _: WebView, request: servo::AuthenticationRequest) {
+        if let (Some(view), Some(views), false) = (self.view, &self.views, request.for_proxy()) {
+            let told = self.asks.sign_in(view, request);
+            views.command(ViewCommand::PageAsk {
+                view: told.view,
+                ask: told.ask,
+                at: told.at,
+            });
+        }
+    }
+
+    /// `target=_blank`, `window.open()`: Servo asks for a window, and only
+    /// then says for which address. That window is never shown: its address
+    /// opens as a page of Hubio.
+    fn request_create_new(&self, parent: WebView, request: servo::CreateNewWebViewRequest) {
+        let (Some(view), Some(views)) = (self.view, &self.views) else {
+            return;
+        };
+        let opened = request
+            .builder(parent.rendering_context())
+            .delegate(Rc::new(OpenedWindow {
+                view,
+                views: Arc::clone(views),
+            }))
+            .build();
+        opened.hide();
+        self.asks.opened.borrow_mut().push(opened);
     }
 
     fn notify_new_frame_ready(&self, _: WebView) {
@@ -2172,6 +2409,8 @@ impl ApplicationHandler<WakerEvent> for App {
             shown: Cell::new(None),
             floating: RefCell::new(Vec::new()),
             visit: Cell::new(None),
+            asks: Rc::default(),
+            popup: Cell::new(None),
             alive: Rc::default(),
             visible: RefCell::new(Vec::new()),
             painter: RefCell::new(None),
@@ -2196,6 +2435,7 @@ impl ApplicationHandler<WakerEvent> for App {
             views,
             visit: false,
             page: false,
+            asks: Rc::clone(&state.asks),
         };
         let context = Rc::new(
             state
@@ -2236,6 +2476,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 }
                 drop(state);
             }
+            crate::bridge::forget_uploads();
             event_loop.exit();
             return;
         }

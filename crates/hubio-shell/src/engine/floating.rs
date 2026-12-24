@@ -294,14 +294,15 @@ impl FloatPainter {
             saved.restore(gl);
         }
         blit();
-        let Some(content_rect) = f.content.clamp(window.0, window.1) else {
-            return;
-        };
+        // None for what the home page draws alone (a menu, a dialog).
+        let content_rect = f.content.clamp(window.0, window.1);
         unsafe {
             let saved = Saved::take(gl);
             gl.bind_framebuffer(glow::FRAMEBUFFER, target);
             gl.active_texture(glow::TEXTURE0);
-            copy(gl, self.content, content_rect);
+            if let Some(r) = content_rect {
+                copy(gl, self.content, r);
+            }
 
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
@@ -317,7 +318,7 @@ impl FloatPainter {
             set4("u_region", region.uniform());
             set4("u_under_rect", region.uniform());
             set4("u_frame_rect", frame_rect.uniform());
-            set4("u_content_rect", content_rect.uniform());
+            set4("u_content_rect", content_rect.map_or([0.0; 4], GlRect::uniform));
             set4("u_window_frame", f.frame.uniform());
             let set1 = |name: &str, v: f32| {
                 let l = gl.get_uniform_location(p, name);

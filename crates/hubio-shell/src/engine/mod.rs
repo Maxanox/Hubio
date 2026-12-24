@@ -9,6 +9,8 @@ use std::sync::Arc;
 use crate::bridge::Bridge;
 
 #[cfg(feature = "servo")]
+mod asks;
+#[cfg(feature = "servo")]
 mod deferred;
 #[cfg(feature = "servo")]
 mod floating;

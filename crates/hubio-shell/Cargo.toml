@@ -38,8 +38,10 @@ glow = { version = "0.17", optional = true }
 # The clipboard, as Servo reaches it itself (same version and features).
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"], optional = true }
 
-[dev-dependencies]
+# The copies of the files given to a page of the Web.
 tempfile.workspace = true
+
+[dev-dependencies]
 
 # Les lints du workspace interdisent `unsafe` sans exception possible. Les
 # appels OpenGL (glow) qui composent les apps flottantes en demandent : on
