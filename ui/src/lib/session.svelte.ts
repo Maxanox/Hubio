@@ -243,7 +243,7 @@ class Session {
 		}
 		const r = this.settings;
 		if (!r) return '';
-		if (r.models.prefer === 'cloud' && r.cloud?.key_set && r.cloud.model) return `${r.cloud.model} · cloud`;
+		if (r.models.prefer === 'cloud' && r.cloud?.ready && r.cloud.model) return `${r.cloud.model} · cloud`;
 		return r.models.local ? 'Local model' : '';
 	});
 

@@ -727,6 +727,33 @@ pub struct CloudUpdate {
     /// Oublier la clé enregistrée.
     #[serde(default)]
     pub forget_key: bool,
+    /// For the provider whose address the user gives
+    /// ([`CloudProvider::custom`]). Absent: keep the saved one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<CustomEndpoint>,
+}
+
+/// An OpenAI-compatible service the user gives the address of.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CustomEndpoint {
+    /// The base address, as the service documents it
+    /// (`https://api.example.com/v1`).
+    pub url: String,
+    /// Price in millionths per million tokens, for the daily spending limit.
+    /// 0: free, or not counted.
+    pub price_in: u64,
+    pub price_out: u64,
+    /// The model's context window, in tokens (0: a careful default).
+    pub context_window: u64,
+}
+
+/// A saved key, recognizable but never shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudKey {
+    pub provider: String,
+    /// Its last 4 characters.
+    pub hint: String,
 }
 
 /// Un modèle proposé pour un fournisseur.
@@ -750,6 +777,9 @@ pub struct CloudProvider {
     pub models: Vec<CloudModel>,
     /// Le modèle proposé d'office.
     pub default_model: String,
+    /// The user gives the address ([`CustomEndpoint`]); the key is optional.
+    #[serde(default)]
+    pub custom: bool,
 }
 
 /// Le fournisseur dans le nuage choisi, tel que `hubio-modeld` le voit. La
@@ -763,6 +793,16 @@ pub struct CloudStatus {
     pub key_set: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_hint: Option<String>,
+    /// Everything needed is there: calls can go to this provider.
+    #[serde(default)]
+    pub ready: bool,
+    /// Every saved key, one per provider at most.
+    #[serde(default)]
+    pub keys: Vec<CloudKey>,
+    /// The saved address of the custom provider, kept while another
+    /// provider is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<CustomEndpoint>,
     /// Les fournisseurs du catalogue.
     pub providers: Vec<CloudProvider>,
     /// Les modèles dans le nuage écrits dans `/etc/hubio/models.toml`, en

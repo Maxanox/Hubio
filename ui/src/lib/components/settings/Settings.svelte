@@ -174,7 +174,27 @@
 	const chosen = $derived(providers.find((p) => p.id === provider));
 	const modelNote = $derived(chosen?.models.find((m) => m.id === model)?.note ?? '');
 	const cloud = $derived(settings?.cloud ?? null);
-	const ready = $derived(!!cloud && cloud.provider !== '' && cloud.key_set);
+	const ready = $derived(!!cloud?.ready);
+	// The custom provider: where it is, what it costs (per million tokens)
+	// and how much its model can read.
+	let address = $state('');
+	let priceIn = $state(0);
+	let priceOut = $state(0);
+	let contextWindow = $state(0);
+	const endpoint = $derived({
+		url: address.trim(),
+		price_in: Math.max(0, Math.round((priceIn || 0) * 1_000_000)),
+		price_out: Math.max(0, Math.round((priceOut || 0) * 1_000_000)),
+		context_window: Math.max(0, Math.round(contextWindow || 0))
+	});
+	/** What a key is given for: the scheme and host of an address. */
+	const origin = (url: string) => /^[a-z]+:\/\/[^/]*/i.exec(url.trim())?.[0].toLowerCase() ?? '';
+	const savedHint = (id: string) => cloud?.keys.find((k) => k.provider === id)?.hint;
+	// A key doesn't follow the custom provider to another address.
+	const usableHint = $derived(
+		chosen?.custom && origin(address) !== origin(cloud?.endpoint?.url ?? '') ? undefined : savedHint(provider)
+	);
+	const complete = $derived(!chosen || (model.trim() !== '' && (!chosen.custom || address.trim() !== '')));
 
 	// Settings › Limits : les garde-fous de chaque réponse d'agent.
 	let limits: Limits = $state({ steps_per_reply: 30, minutes_per_reply: 15, cloud_cents_per_day: 200, threads_at_once: 8 });
@@ -278,6 +298,14 @@
 		const p = s.cloud?.providers.find((f) => f.id === s.cloud?.provider);
 		other = !!p && model !== '' && !p.models.some((m) => m.id === model);
 		apiKey = '';
+		fillEndpoint(s.cloud);
+	}
+
+	function fillEndpoint(c: Settings['cloud']) {
+		address = c?.endpoint?.url ?? '';
+		priceIn = (c?.endpoint?.price_in ?? 0) / 1_000_000;
+		priceOut = (c?.endpoint?.price_out ?? 0) / 1_000_000;
+		contextWindow = c?.endpoint?.context_window ?? 0;
 	}
 
 	// Settings › Safety change aussi « Keep private tasks on this machine » :
@@ -299,15 +327,24 @@
 	function chooseProvider(id: string) {
 		provider = id;
 		const p = providers.find((f) => f.id === id);
-		model = p ? p.default_model : '';
-		other = false;
+		// Back to the provider in use: its model, not the default one.
+		model = id !== '' && id === cloud?.provider ? cloud.model : (p?.default_model ?? '');
+		other = !!p && !p.custom && !p.models.some((m) => m.id === model);
+		fillEndpoint(cloud);
 		// Une clé collée pour un autre fournisseur ne le suit pas.
 		apiKey = '';
 	}
 
 	// Le formulaire du nuage diffère-t-il de ce qui est enregistré ?
 	const cloudChanged = $derived(
-		apiKey.trim() !== '' || provider !== (cloud?.provider ?? '') || model !== (cloud?.model ?? '')
+		apiKey.trim() !== '' ||
+			provider !== (cloud?.provider ?? '') ||
+			model.trim() !== (cloud?.model ?? '') ||
+			(!!chosen?.custom &&
+				(endpoint.url !== (cloud?.endpoint?.url ?? '') ||
+					endpoint.price_in !== (cloud?.endpoint?.price_in ?? 0) ||
+					endpoint.price_out !== (cloud?.endpoint?.price_out ?? 0) ||
+					endpoint.context_window !== (cloud?.endpoint?.context_window ?? 0)))
 	);
 	const providerName = (id: string) => providers.find((p) => p.id === id)?.name ?? id;
 
@@ -318,7 +355,8 @@
 		try {
 			const change: Parameters<typeof core.setSettings>[0] = { models: prefs };
 			if (cloudChanged && settings?.cloud) {
-				change.cloud = { provider: provider, model: model };
+				change.cloud = { provider: provider, model: model.trim() };
+				if (chosen?.custom) change.cloud.endpoint = endpoint;
 				if (apiKey.trim() !== '') change.cloud.api_key = apiKey.trim();
 			}
 			fillIn(await core.setSettings(change));
@@ -344,7 +382,7 @@
 		message = '';
 		try {
 			const r = await core.testCloud();
-			message = `${providerName(cloud?.provider ?? '')} (${r.model}) replied: the key works.`;
+			message = `${providerName(cloud?.provider ?? '')} (${r.model}) replied: it works.`;
 		} catch (e) {
 			error = String(e);
 		} finally {
@@ -352,17 +390,17 @@
 		}
 	}
 
-	async function forget() {
+	async function forget(id: string) {
 		busy = true;
 		error = '';
 		message = '';
 		try {
 			fillIn(
 				await core.setSettings({
-					cloud: { provider: cloud?.provider ?? '', model: cloud?.model ?? '', forget_key: true }
+					cloud: { provider: id, model: id === cloud?.provider ? cloud.model : '', forget_key: true }
 				})
 			);
-			message = 'Key forgotten.';
+			message = `${providerName(id)}: key forgotten.`;
 		} catch (e) {
 			error = String(e);
 		} finally {
@@ -519,11 +557,23 @@
 										>
 											<option value="">None</option>
 											{#each providers as p (p.id)}
-												<option value={p.id}>{p.name}</option>
+												<option value={p.id}>{p.name}{savedHint(p.id) ? ' · key saved' : ''}</option>
 											{/each}
 										</select>
 									</div>
-									{#if chosen}
+									{#if chosen?.custom}
+										<div class="hb-field">
+											<label class="hb-label" for="custom-model">Exact model name</label>
+											<input
+												id="custom-model"
+												class="hb-input hb-mono"
+												autocomplete="off"
+												spellcheck="false"
+												bind:value={model}
+												placeholder="deepseek-chat"
+											/>
+										</div>
+									{:else if chosen}
 										<div class="hb-field">
 											<label class="hb-label" for="model">Model</label>
 											<select
@@ -545,7 +595,46 @@
 									{/if}
 								</div>
 								{#if chosen}
-									{#if other}
+									{#if chosen.custom}
+										<div class="hb-field">
+											<label class="hb-label" for="address">Address</label>
+											<input
+												id="address"
+												class="hb-input hb-mono"
+												autocomplete="off"
+												spellcheck="false"
+												bind:value={address}
+												placeholder="https://api.example.com/v1"
+											/>
+											<p class="hb-hint">
+												The base address the service gives for OpenAI clients. HTTPS, or http:// on this
+												machine only.
+											</p>
+										</div>
+										<div class="grid gap-4 sm:grid-cols-3">
+											<div class="hb-field">
+												<label class="hb-label" for="price-in">Price in ($ per million)</label>
+												<input id="price-in" class="hb-input" type="number" min="0" step="any" bind:value={priceIn} />
+											</div>
+											<div class="hb-field">
+												<label class="hb-label" for="price-out">Price out ($ per million)</label>
+												<input id="price-out" class="hb-input" type="number" min="0" step="any" bind:value={priceOut} />
+											</div>
+											<div class="hb-field">
+												<label class="hb-label" for="window">Context (tokens)</label>
+												<input id="window" class="hb-input" type="number" min="0" step="1000" bind:value={contextWindow} />
+											</div>
+										</div>
+										<p class="hb-hint -mt-2">
+											{#if endpoint.price_in === 0 && endpoint.price_out === 0}
+												With no price, what this service costs doesn't count toward your daily limit
+												(Settings › Limits).
+											{:else}
+												The price counts toward your daily limit (Settings › Limits).
+											{/if}
+											{#if endpoint.context_window === 0}Context 0 means 32,000 tokens.{/if}
+										</p>
+									{:else if other}
 										<div class="hb-field">
 											<label class="hb-label" for="other-model">Exact model name</label>
 											<input
@@ -559,7 +648,7 @@
 										</div>
 									{:else if modelNote}<p class="hb-hint -mt-2">{modelNote}</p>{/if}
 									<div class="hb-field">
-										<label class="hb-label" for="key">API key</label>
+										<label class="hb-label" for="key">API key{chosen.custom ? ' (if the service needs one)' : ''}</label>
 										<input
 											id="key"
 											class="hb-input hb-mono"
@@ -567,20 +656,38 @@
 											autocomplete="off"
 											spellcheck="false"
 											bind:value={apiKey}
-											placeholder={cloud.key_set && cloud.provider === provider
-												? `Key saved ${cloud.key_hint ?? ''} (paste a key to replace it)`
+											placeholder={usableHint
+												? `Key saved ${usableHint} (paste a key to replace it)`
 												: 'Paste your key here'}
 										/>
 										<p class="hb-hint flex items-start gap-1.5">
 											<KeyRoundIcon class="mt-0.5 size-3.5 flex-none" color={ink.muted} />
 											<span>
-												Create it at <span class="hb-mono">{chosen.key_url}</span>. Only the model service
+												{#if chosen.key_url}Create it at <span class="hb-mono">{chosen.key_url}</span>.{/if} Only the model service
 												keeps it, on this disk, readable by it alone; neither agents nor this page can
 												read it back.
 											</span>
 										</p>
 									</div>
 									<p class="hb-hint">{chosen.note}</p>
+								{/if}
+								{#if cloud.keys.length > 0}
+									<div class="flex flex-col gap-2">
+										<h3 class="hb-label">Your keys</h3>
+										{#each cloud.keys as k (k.provider)}
+											<div class="flex items-center gap-2">
+												<KeyRoundIcon class="size-3.5 flex-none" color={ink.muted} />
+												<span class="min-w-0 flex-1 text-sm">{providerName(k.provider)} <span class="hb-hint hb-mono">{k.hint}</span></span>
+												{#if k.provider === cloud.provider}<span class="hb-chip">In use</span>{/if}
+												<button
+													class="hb-btn quiet"
+													aria-label={`Forget the ${providerName(k.provider)} key`}
+													onclick={() => forget(k.provider)}
+													disabled={busy}>Forget</button
+												>
+											</div>
+										{/each}
+									</div>
 								{/if}
 								{#if cloud.configured.length > 0}
 									<p class="hb-hint">
@@ -591,14 +698,11 @@
 						</section>
 
 						<div class="flex flex-wrap gap-2">
-							<button class="hb-btn primary" onclick={save} disabled={busy}>Save</button>
-							{#if ready || (chosen && apiKey.trim() !== '')}
-								<button class="hb-btn" onclick={test} disabled={busy}>
-									{cloudChanged ? 'Save and test' : 'Test the key'}
+							<button class="hb-btn primary" onclick={save} disabled={busy || !complete}>Save</button>
+							{#if chosen && (usableHint || apiKey.trim() !== '' || (chosen.custom && complete))}
+								<button class="hb-btn" onclick={test} disabled={busy || !complete}>
+									{cloudChanged ? 'Save and test' : 'Test'}
 								</button>
-							{/if}
-							{#if ready}
-								<button class="hb-btn quiet" onclick={forget} disabled={busy}>Forget the key</button>
 							{/if}
 						</div>
 						{#if !settings.saved}

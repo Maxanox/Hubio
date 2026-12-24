@@ -11,7 +11,7 @@
 //! ne peut pas changer.
 //!
 //! `--cloud FOURNISSEUR[:MODÈLE]` (avec `--state`) : choisit d'office le
-//! fournisseur dans le nuage, comme la page Réglages (`gemini`, `mistral`,
+//! fournisseur dans le nuage, comme la page Réglages (`gemini`, `mistral`, `anthropic`,
 //! `groq`…). La clé reste celle enregistrée dans les Réglages. Sans modèle,
 //! celui déjà choisi pour ce fournisseur, sinon son modèle par défaut.
 
@@ -113,9 +113,10 @@ fn choose_cloud(router: &Router, spec: &str) -> anyhow::Result<()> {
             model,
             api_key: None,
             forget_key: false,
+            endpoint: None,
         })
         .with_context(|| format!("--cloud {spec}"))?;
-    if status.key_set {
+    if status.ready {
         eprintln!(
             "hubio-modeld: cloud: {} ({})",
             status.provider, status.model

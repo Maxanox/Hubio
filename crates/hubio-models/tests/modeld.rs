@@ -196,7 +196,18 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
             .iter()
             .map(|p| p["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["gemini", "groq", "mistral"]);
+        assert_eq!(
+            ids,
+            [
+                "gemini",
+                "groq",
+                "mistral",
+                "anthropic",
+                "openai",
+                "openrouter",
+                "custom"
+            ]
+        );
 
         let set = core.handle(Request::SetSettings {
             models: None,
@@ -210,6 +221,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                 model: String::new(),
                 api_key: Some(ApiKey("  sk-test-abcd9876  ".into())),
                 forget_key: false,
+                endpoint: None,
             }),
         });
         assert!(set.ok, "{:?}", set.error);
@@ -237,6 +249,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                     model: "ministral-8b-latest".into(),
                     api_key: None,
                     forget_key: false,
+                    endpoint: None,
                 }),
             })
             .result
@@ -252,6 +265,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                     model: String::new(),
                     api_key: None,
                     forget_key: false,
+                    endpoint: None,
                 }),
                 interface: None,
                 limits: None,
@@ -272,6 +286,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                     model: "ministral-8b-latest".into(),
                     api_key: None,
                     forget_key: false,
+                    endpoint: None,
                 }),
                 interface: None,
                 limits: None,
@@ -297,6 +312,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                         model: String::new(),
                         api_key: None,
                         forget_key: false,
+                        endpoint: None,
                     }),
                 })
                 .ok

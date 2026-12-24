@@ -1034,7 +1034,7 @@ Taille : S ≈ 2 à 3 jours, M ≈ 1 semaine, L ≈ 2 semaines, pour une personn
 | Sujet | Pourquoi plus tard | Ce qu'on prépare dès maintenant |
 |---|---|---|
 | Harnesses tiers via ACP (goose d'abord) | Demande Landlock, relais de modèle par unité, serveur MCP | Identité par unité (étape 1) ; modeld sait déjà servir un pair identifié |
-| Client MCP (`rmcp`) ; le serveur est fait, décision 68 | Spec qui bouge ; pas nécessaire à la boucle | Le trait `Tool` suffit à envelopper un outil MCP plus tard |
+| Client MCP (`rmcp`) ; le serveur est fait, décision 69 | Spec qui bouge ; pas nécessaire à la boucle | Le trait `Tool` suffit à envelopper un outil MCP plus tard |
 | Agents en Wasm | Phase 2, après les outils | Les outils WASM sont faits : `crates/hubio-wasm`, [composants-wasm.md](composants-wasm.md) |
 | RAG, embeddings | Lot M2 de la proposition « Mémoire et RAG natifs » | Mémoire longue faite (décision 44, `docs/memoire.md`) |
 | Sous-agents et délégation | Multi-agents hors périmètre | `op-id` et journal par tâche se prêtent à des tâches filles |

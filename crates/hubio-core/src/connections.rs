@@ -1,6 +1,6 @@
 //! Connected agents: agents that run elsewhere (Claude Code, Claude Desktop,
 //! any MCP client) and drive Hubio with the same tools as Hubio's own agents
-//! (docs/connected-agents.md, decision 68).
+//! (docs/connected-agents.md, decision 69).
 //!
 //! - A **connection** is made by the user in Settings › Connected agents: a
 //!   name, an access level, and a secret token shown once (only its SHA-256
