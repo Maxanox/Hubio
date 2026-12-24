@@ -992,7 +992,7 @@ impl Core {
     }
 
     /// The name of a caller outside Hubio, to say who did it.
-    fn outside_name(&self, caller: &ComponentId) -> Option<String> {
+    pub(crate) fn outside_name(&self, caller: &ComponentId) -> Option<String> {
         self.is_connected(caller)
             .then(|| self.components.get(caller).map(|m| m.name.clone()))
             .flatten()

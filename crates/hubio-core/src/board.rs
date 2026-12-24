@@ -89,6 +89,9 @@ pub struct Brief {
     /// it: once one is done, these words are out of date.
     #[serde(default)]
     pub about: Vec<u64>,
+    /// The connected agent that wrote it; none: Hubio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// A widget Hubio made for one hub.
@@ -102,6 +105,9 @@ pub struct Card {
     /// done, or gone from the docs, so is the card.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub about: Vec<String>,
+    /// The connected agent that made it; none: Hubio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// A promise of a doc the user is done with here: done, or in the agenda.
@@ -136,6 +142,22 @@ pub struct Composition {
     /// was written: another list never takes its place.
     #[serde(default)]
     bound: Names,
+}
+
+impl Composition {
+    /// Without what Hubio made by itself: what the user asked a connected
+    /// agent for stays.
+    fn forget_hubio(&mut self) {
+        if self.brief.as_ref().is_none_or(|b| b.by.is_none()) {
+            self.brief = None;
+            self.order.clear();
+            self.left_out.clear();
+        }
+        self.cards.retain(|_, c| c.by.is_some());
+        if self.brief.is_none() && self.cards.is_empty() {
+            *self = Self::default();
+        }
+    }
 }
 
 /// A family of tokens, and the tile its figures come from.
@@ -181,9 +203,25 @@ pub struct Board {
     /// The user asked for a pass.
     #[serde(default)]
     requested: bool,
-    /// The tiles as the running pass was given them, by number.
+    /// The tiles as who composes was given them.
     #[serde(skip)]
-    given: Option<(TaskId, Vec<Tile>, Tokens)>,
+    given: Option<Given>,
+}
+
+#[derive(Debug, Clone)]
+struct Given {
+    task: TaskId,
+    /// By number.
+    tiles: Vec<Tile>,
+    tokens: Tokens,
+    /// What the hub looked like then.
+    signature: u64,
+}
+
+/// How to compose, for a connected agent: the guide of Hubio's own.
+fn guide() -> &'static str {
+    let all = include_str!("../../../components/org.hubio.overview/AGENTS.md");
+    all.find("## The brief").map_or(all, |at| &all[at..])
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1783,8 +1821,11 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
                     size: card_size(&card.card, card.size),
                 },
                 score: 0.8,
-                why: "Made by Hubio for this hub".into(),
-                data: json!({"name": card.name, "card": shown}),
+                why: format!(
+                    "Made by {} for this hub",
+                    card.by.as_deref().unwrap_or("Hubio")
+                ),
+                data: json!({"name": card.name, "card": shown, "by": card.by}),
             });
         }
     }
@@ -1914,7 +1955,7 @@ fn view(s: &Snapshot, board: &Board, now: &Standing) -> (Value, u64, bool) {
             .iter()
             .filter_map(|p| fill(p, &tokens).ok())
             .collect();
-        fresh.then(|| json!({"headline": headline, "points": points, "at_ms": b.at_ms}))
+        fresh.then(|| json!({"headline": headline, "points": points, "at_ms": b.at_ms, "by": b.by}))
     });
     let v = json!({
         "hub": s.hub.id,
@@ -2261,7 +2302,7 @@ impl Core {
             ("untell", None) => {
                 // What it wrote with what they say goes too.
                 b.tells = false;
-                b.now = Composition::default();
+                b.now.forget_hubio();
                 b.before = None;
                 b.requested = true;
             }
@@ -2271,11 +2312,13 @@ impl Core {
                     .take()
                     .ok_or_else(|| anyhow::anyhow!("nothing to undo"))?;
                 b.now = before;
+                // What the same work composes next can be undone too.
+                b.before_task = None;
             }
             ("off", None) => {
                 self.boards.off = true;
                 for b in self.boards.hubs.values_mut() {
-                    b.now = Composition::default();
+                    b.now.forget_hubio();
                     b.before = None;
                     b.signature = 0;
                 }
@@ -2503,9 +2546,31 @@ impl Core {
         Ok(Some(id))
     }
 
-    /// The hub a pass works on: only `org.hubio.overview`, on a task the
-    /// core started for it.
-    fn board_pass(&self, caller: &ComponentId, task: TaskId) -> Result<String, ToolError> {
+    /// The hub to compose: the one of the pass, for `org.hubio.overview` on a
+    /// task the core started for it; the one it names, for an agent the user
+    /// connected: they asked it, so "Let Hubio compose the overview of my
+    /// hubs", which is about Hubio's own passes, doesn't count.
+    fn board_pass(
+        &self,
+        caller: &ComponentId,
+        task: TaskId,
+        named: Option<&str>,
+    ) -> Result<String, ToolError> {
+        if self.is_connected(caller) {
+            let id = named
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    ToolError::Invalid("say which `hub`: its id, from hub_list".into())
+                })?;
+            let hub = self
+                .hub(id)
+                .map_err(|e| ToolError::Invalid(e.to_string()))?;
+            if hub.archived {
+                return Err(ToolError::Invalid("this hub is archived".into()));
+            }
+            return Ok(hub.id.to_string());
+        }
         let ours = caller.as_str() == BOARD_AGENT
             && self
                 .tasks
@@ -2532,12 +2597,17 @@ impl Core {
     /// What `overview_set` was given, as the page will show it: the colours of
     /// the hub on its widgets, since they are drawn before the core's turn.
     /// None to draw on a page the user arranged.
-    pub(crate) fn overview_dressed(&self, task: TaskId, mut args: Value) -> Value {
-        let Some((hub, _)) = self.boards.hubs.iter().find(|(_, b)| b.task == Some(task)) else {
+    pub(crate) fn overview_dressed(
+        &self,
+        caller: &ComponentId,
+        task: TaskId,
+        mut args: Value,
+    ) -> Value {
+        let Ok(hub) = self.board_pass(caller, task, args["hub"].as_str()) else {
             return args;
         };
         let own = self
-            .hub(hub)
+            .hub(&hub)
             .is_ok_and(|h| h.blocks.as_ref().is_some_and(|b| !b.is_empty()));
         let Some(cards) = args.get_mut("cards").and_then(Value::as_array_mut) else {
             return args;
@@ -2550,7 +2620,7 @@ impl Core {
             if let Ok(mut card) = serde_json::from_str::<Value>(text)
                 && card.is_object()
             {
-                dress(&mut card, hub, i);
+                dress(&mut card, &hub, i);
                 c["card"] = json!(card.to_string());
             }
         }
@@ -2562,22 +2632,39 @@ impl Core {
         &mut self,
         caller: &ComponentId,
         task: TaskId,
+        args: &Value,
     ) -> Result<ToolRun, ToolError> {
-        let hub = self.board_pass(caller, task)?;
+        let hub = self.board_pass(caller, task, args["hub"].as_str())?;
+        let outside = self.is_connected(caller);
         let now = now_ms();
-        let s = self
+        let mut s = self
             .board_snapshot(&hub, now)
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         // The files were read when the user opened the hub: what is read
         // again here is only what changed since.
         let files = read_files(&s);
         let board = self.boards.hubs.get(&hub).cloned().unwrap_or_default();
-        let tiles: Vec<Tile> = tiles_of(&s, &files)
-            .into_iter()
-            .filter(|t| !board.hidden.contains(&t.id))
-            .collect();
+        let mut tiles = tiles_of(&s, &files);
+        let signature = signature(&s, &tiles);
+        // What was written with a file that stays here stays too.
+        let mut whole = true;
+        if outside {
+            // A file that is also in a hub kept on this machine stays here.
+            let kept = self.kept_hubs();
+            let stays = |path: &str| kept.iter().any(|k| k.touches(path));
+            let of = (s.hub.members.len(), s.hub.docs.len());
+            s.hub.members.retain(|m| !stays(&m.target));
+            s.hub.docs.retain(|d| !stays(&d.path));
+            if of != (s.hub.members.len(), s.hub.docs.len()) {
+                whole = false;
+                tiles = tiles_of(&s, &read_files(&s));
+            }
+        }
+        tiles.retain(|t| !board.hidden.contains(&t.id));
         let tokens = tokens_of(&s, &tiles, &names_of(&tiles));
-        let tells = self.board_tells(&board);
+        // What goes to a connected agent is held until the user lets it
+        // leave, like the rest of what it reads ([`Core::gate`]).
+        let tells = outside || self.board_tells(&board);
         let from_outside = |path: &str| self.labels.of_path(path).untrusted;
         // What it wrote before came from the same files.
         let mut told = tells && board.now != Composition::default();
@@ -2655,6 +2742,13 @@ impl Core {
         let count = |st: &str| s.threads.iter().filter(|t| t.status == st).count();
         let own = s.hub.blocks.as_ref().is_some_and(|b| !b.is_empty());
         let words = !s.hub.untrusted_words.unwrap_or(false);
+        // Their words come from outside: Hubio only knows that they stay.
+        let kept = if outside {
+            0
+        } else {
+            self.cards_from_outside(&board, &tiles, &tokens).len()
+        };
+        let first = board.given.as_ref().is_none_or(|g| g.task != task);
         let output = json!({
             "hub": if words { json!({"name": s.hub.name, "for": s.hub.description}) } else { json!({"name": "(named outside Hubio)"}) },
             "now": LocalTime::at(now).describe(),
@@ -2662,25 +2756,75 @@ impl Core {
             "start_here": tells.then(|| start_here(&s, &tiles, &|m| from_outside(&m.target))),
             "tokens": values,
             "threads": {"waiting_for_the_user": count("waiting"), "working": count("working")},
-            "your_cards_now": board.now.cards.values().filter(|_| tells).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
+            "your_cards_now": board.now.cards.values().filter(|c| tells && whole && (outside || c.by.is_none())).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
             "arranged_by_the_user": own.then_some("the tiles are the user's: write only the brief"),
+            "widgets_that_stay": (kept > 0).then(|| format!("{kept}, made by another agent at the user's request: they are not yours to change, and you may add {} at most", hubio_tools::board::MAX_CARDS - kept)),
+            "brief_now": board.now.brief.as_ref().filter(|_| outside && whole).map(|b| json!({"headline": b.headline, "points": b.points, "by": b.by.as_deref().unwrap_or("Hubio")})),
+            "guide": (outside && first).then(guide),
             "note": if tells { "What the files say is here: use the tokens for every figure." }
                     else { "The user keeps what their files say from the model: you have the names and the tokens, not the values. Say only what stays true whatever they are." },
         });
-        if let Some(b) = self.boards.hubs.get_mut(&hub) {
-            b.given = Some((task, tiles, tokens));
-        }
+        // The user may never have opened it.
+        let b = self.boards.hubs.entry(hub).or_default();
+        b.given = Some(Given {
+            task,
+            tiles,
+            tokens,
+            signature,
+        });
         Ok(ToolRun {
             output: output.to_string(),
             labels: Labels {
-                private: told,
+                private: told || outside,
                 ..Labels::default()
             },
             undo: None,
         })
     }
 
-    /// `overview_set`: Hubio composes.
+    #[cfg(test)]
+    pub(crate) fn board_now(&self, hub: &str) -> &Composition {
+        &self.boards.hubs[hub].now
+    }
+
+    /// The widgets a connected agent made here that still say something: the
+    /// user asked it for them, so Hubio's own passes leave them.
+    fn cards_from_outside(
+        &self,
+        board: &Board,
+        tiles: &[Tile],
+        tokens: &Tokens,
+    ) -> BTreeMap<String, Card> {
+        let names = names_of(tiles);
+        let promised: Vec<&str> = tiles
+            .iter()
+            .filter(|t| t.id == "next")
+            .flat_map(|t| promises_in(&t.data))
+            .filter_map(|p| p["id"].as_str())
+            .collect();
+        board
+            .now
+            .cards
+            .iter()
+            .filter(|(id, c)| {
+                let text = c.card.to_string();
+                // The same tokens still stand for the same lists.
+                let same = board.now.bound.iter().all(|(family, tile)| {
+                    names.get(family) == Some(tile)
+                        || !(text.contains(&format!("{{{family}."))
+                            || text.contains(&format!("{{{family}}}")))
+                });
+                c.by.is_some()
+                    && same
+                    && !board.hidden.contains(&format!("card:{id}"))
+                    && c.about.iter().all(|p| promised.contains(&p.as_str()))
+                    && fill_card(&c.card, tokens).is_ok()
+            })
+            .map(|(id, c)| (id.clone(), c.clone()))
+            .collect()
+    }
+
+    /// `overview_set`: Hubio composes, or an agent the user connected.
     pub(crate) fn overview_set_tool(
         &mut self,
         caller: &ComponentId,
@@ -2688,7 +2832,8 @@ impl Core {
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
         let mut a = SetArgs::parse(args)?;
-        let hub = self.board_pass(caller, task)?;
+        let hub = self.board_pass(caller, task, a.hub.as_deref())?;
+        let by = self.outside_name(caller);
         let now = now_ms();
         let own = self
             .hub(&hub)
@@ -2697,10 +2842,33 @@ impl Core {
             .hub(&hub)
             .map(|h| format!("{} {}", h.name, h.description))
             .unwrap_or_default();
-        let board = self.boards.hubs.entry(hub.clone()).or_default();
-        let Some((_, tiles, tokens)) = board.given.as_ref().filter(|g| g.0 == task) else {
+        let Some(Given {
+            tiles,
+            tokens,
+            signature,
+            ..
+        }) = self
+            .boards
+            .hubs
+            .get(&hub)
+            .and_then(|b| b.given.clone())
+            .filter(|g| g.task == task)
+        else {
             return Err(ToolError::Invalid("call overview_get first".into()));
         };
+        let (tiles, tokens) = (&tiles, &tokens);
+        // What the user asked another agent for is not Hubio's to take away.
+        let kept = match self.boards.hubs.get(&hub) {
+            Some(b) if by.is_none() => self.cards_from_outside(b, tiles, tokens),
+            _ => BTreeMap::new(),
+        };
+        if kept.len() + a.cards.len() > hubio_tools::board::MAX_CARDS {
+            return Err(ToolError::Invalid(format!(
+                "{} widgets made at the user's request stay here: {} of yours at most",
+                kept.len(),
+                hubio_tools::board::MAX_CARDS - kept.len()
+            )));
+        }
         a.headline = live_days(&a.headline, tokens);
         for p in &mut a.points {
             *p = live_days(p, tokens);
@@ -2736,7 +2904,7 @@ impl Core {
                 order.push((tile.id.clone(), size(t.size.as_deref(), tile.block.size)));
             }
         }
-        let mut cards = BTreeMap::new();
+        let mut cards = kept;
         for (i, c) in a.cards.iter().enumerate() {
             let fault = |e: String| ToolError::Invalid(format!("card “{}”: {e}", c.name));
             let (mut raw, _) = crate::user_widgets::lenient(&json!(c.card), now);
@@ -2766,7 +2934,20 @@ impl Core {
             }
             let filled = fill_card(&raw, tokens)
                 .map_err(|t| fault(format!("unknown token {{{t}}}: {}", known())))?;
-            crate::user_widgets::parse_card(&filled).map_err(|e| fault(format!("{e:#}")))?;
+            if crate::user_widgets::parse_card(&filled).is_err() {
+                // The error quotes what is in the card: never a value of the
+                // files, which may not have been told.
+                let plain = serde_json::from_str(&hubio_tools::board::sample(&raw.to_string()))
+                    .unwrap_or_default();
+                return Err(fault(match crate::user_widgets::parse_card(&plain) {
+                    Err(e) => format!("{e:#}"),
+                    Ok(_) => {
+                        "a token stands where its value doesn't fit: words and figures go in a \
+                         `text`, a share in a `value` or `progress`"
+                            .into()
+                    }
+                }));
+            }
             let about: Vec<String> = tiles
                 .iter()
                 .filter(|t| t.id == "next")
@@ -2797,6 +2978,7 @@ impl Core {
                     size: size(c.size.as_deref(), BlockSize::Small),
                     card: raw,
                     about,
+                    by: by.clone(),
                 },
             );
         }
@@ -2832,12 +3014,30 @@ impl Core {
                     .collect(),
                 at_ms: now,
                 about: subjects(tiles, true),
+                by: by.clone(),
             }),
             order,
             left_out,
             cards,
             bound: names_of(tiles),
         };
+        let pass = self.boards.hubs.get(&hub).and_then(|b| b.task);
+        if by.is_some()
+            && let Some(pass) = pass
+            && self
+                .tasks
+                .get(&pass)
+                .is_some_and(|t| !t.state.is_terminal())
+        {
+            // Hubio was at it: what the user asked for takes its place.
+            self.emit(pass, "task_cancelled", json!({}))
+                .map_err(|e| ToolError::Failed(e.to_string()))?;
+            let _ = self.audit(
+                "hubiod",
+                json!({"type": "task_cancelled", "task": pass, "why": "a connected agent composed this overview"}),
+            );
+        }
+        let board = self.boards.hubs.entry(hub.clone()).or_default();
         if own {
             // The page is the user's: the widgets they kept stay as they are.
             next.order.clear();
@@ -2846,9 +3046,23 @@ impl Core {
         }
         let before = std::mem::replace(&mut board.now, next);
         // Undo goes back to before this pass, not to its own first try.
-        if board.before_task != Some(task) {
+        // A connected agent's work can last: what it wrote a while ago is
+        // another request, not a first try.
+        let earlier = by.is_some()
+            && (before.brief.as_ref()).is_some_and(|b| now.saturating_sub(b.at_ms) > 10 * MINUTE);
+        if board.before_task != Some(task) || earlier {
             board.before = Some(before);
             board.before_task = Some(task);
+        }
+        if by.is_some() {
+            // Composed for the hub as it is: Hubio has nothing to add until
+            // something changes, and a pass of its own under way is over.
+            board.task = None;
+            board.requested = false;
+            board.signature = signature;
+            board.seen = signature;
+            board.stale_ms = None;
+            board.last_run_ms = now;
         }
         self.save_boards()
             .map_err(|e| ToolError::Failed(e.to_string()))?;
@@ -2944,11 +3158,13 @@ fn card_id(name: &str, i: usize, cards: &BTreeMap<String, Card>) -> String {
         .chars()
         .take(40)
         .collect();
-    if slug.is_empty() || cards.contains_key(&slug) {
-        format!("{slug}-{}", i + 1)
-    } else {
-        slug
+    if !slug.is_empty() && !cards.contains_key(&slug) {
+        return slug;
     }
+    (i + 1..)
+        .map(|n| format!("{slug}-{n}"))
+        .find(|id| !cards.contains_key(id))
+        .expect("few cards")
 }
 
 /// The theme `auto`: a colour of the hub's own, not the same for its second

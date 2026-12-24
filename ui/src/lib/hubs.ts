@@ -418,6 +418,10 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 			return 'Delete a widget';
 		case 'home_arrange':
 			return 'Arrange your Home';
+		case 'home_brief':
+			return 'Write the brief of your Home';
+		case 'overview_set':
+			return `Compose the overview of ${hub}`;
 		case 'web_pages_arrange':
 			return 'Arrange your web pages';
 		case 'thread_forward':

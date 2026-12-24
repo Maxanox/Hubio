@@ -76,6 +76,8 @@ export interface NextData {
 	marks: { name: string; left: number; by_ms: number }[];
 }
 export interface CardData {
+	/** The connected agent that made it; none: Hubio. */
+	by?: string | null;
 	name: string;
 	card: PreviewCard;
 }
@@ -104,7 +106,7 @@ export interface Board {
 	names_only: boolean;
 	/** The user let it read them, for this hub. */
 	reads: boolean;
-	brief: { headline: string; points: string[]; at_ms: number } | null;
+	brief: { headline: string; points: string[]; at_ms: number; /** The connected agent that wrote it; none: Hubio. */ by?: string | null } | null;
 	glance: { text: string; tone: 'plain' | 'soon' | 'bad'; tile: string }[];
 	tiles: BoardTile[];
 	hidden: { id: string; name: string }[];

@@ -78,3 +78,10 @@ Home part de là, et montre les deux semaines qui viennent.
   anglais. Un tableau sans titres clairs est donné à lire à Hubio, tel quel.
 - Le brief est en anglais, la langue de l'OS, même pour un hub en français.
 - Essayé avec Gemini Flash-Lite seulement.
+
+## An agent you connected
+
+Claude, or another agent connected from [outside](connected-agents.md), can
+compose the overview too, when you ask it: `overview_get` and `overview_set`
+with the `hub` to compose, and the same guide as Hubio's own agent. Its widgets
+are yours to hide; Hubio's later passes leave them.

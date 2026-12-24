@@ -82,6 +82,7 @@ const READ_TOOLS: &[&str] = &[
     "hub_get",
     "component_list",
     "agenda_list",
+    "overview_get",
 ];
 const READ_CAPABILITIES: &[&str] = &[
     "os:*:read",
@@ -92,6 +93,7 @@ const READ_CAPABILITIES: &[&str] = &[
     "hub:*:read",
     "component:*:list",
     "agenda:*:read",
+    "overview:hub:read",
 ];
 
 /// What Full control adds. Left out: what belongs to Hubio's own
@@ -132,6 +134,7 @@ const CONTROL_TOOLS: &[&str] = &[
     "changes_undo",
     "agenda_add",
     "agenda_change",
+    "overview_set",
 ];
 const CONTROL_CAPABILITIES: &[&str] = &[
     "fs:~:write",
@@ -156,6 +159,7 @@ const CONTROL_CAPABILITIES: &[&str] = &[
     // Not `routine`: a request Hubio would run later by itself is not a
     // connected agent's to write.
     "agenda:item:write",
+    "overview:hub:compose",
 ];
 
 /// Hubio's own things, each off until the user turns it on for a connection:
@@ -364,6 +368,12 @@ pub(crate) fn asks_for_hidden(arguments: &Value) -> bool {
 /// written for Hubio would be wrong: the memory is not the agent's own.
 fn described(tool: &str) -> Option<&'static str> {
     Some(match tool {
+        "overview_get" => {
+            "Shows what the overview of a hub, its first page, can be made of: the hub, the tiles (numbered), the tokens that stand for its live figures, its threads, the brief and the widgets it has now, and the guide to compose it well. Call it before overview_set."
+        }
+        "overview_set" => {
+            "Composes the overview of a hub: its brief, the tiles in order, and up to 3 widgets of your own. Replaces the brief, the order and the widgets there. The answer says how your widgets look once drawn. Hubio keeps your widgets when the hub changes, and writes the brief again. The user can undo it or hide a tile."
+        }
         "memory_save" => {
             "Adds a short memory (one fact or preference) to what Hubio remembers about the user. Only when the user asks for it. Hubio may use it only once the user confirms it: the result says so."
         }
@@ -417,6 +427,13 @@ pub(crate) struct KeptHub {
 }
 
 impl KeptHub {
+    /// Is this path one of its files, or in one of its folders?
+    pub(crate) fn touches(&self, path: &str) -> bool {
+        self.paths
+            .iter()
+            .any(|p| path == p || path.strip_prefix(p).is_some_and(|r| r.starts_with('/')))
+    }
+
     pub(crate) fn is(&self, id: &str) -> bool {
         self.id == id
     }
@@ -740,6 +757,18 @@ impl Core {
                     "type": "integer",
                     "description": "The number work_start returned."
                 });
+                if hubio_tools::board::TOOLS.contains(&name.as_str()) {
+                    properties["hub"] = json!({
+                        "type": "string",
+                        "description": "The hub's id, from hub_list."
+                    });
+                    match object.get_mut("required").and_then(Value::as_array_mut) {
+                        Some(required) => required.push(json!("hub")),
+                        None => {
+                            object.insert("required".into(), json!(["hub"]));
+                        }
+                    }
+                }
             }
             tools.push(json!({
                 "name": info.name,
@@ -1199,15 +1228,10 @@ impl Core {
         if kept.is_empty() {
             return None;
         }
-        let touches = |hub: &KeptHub, path: &str| {
-            hub.paths
-                .iter()
-                .any(|p| path == p || path.strip_prefix(p).is_some_and(|r| r.starts_with('/')))
-        };
         for hub in &kept {
             if required
                 .iter()
-                .any(|c| c.kind() == "fs" && touches(hub, c.scope()))
+                .any(|c| c.kind() == "fs" && hub.touches(c.scope()))
             {
                 return Some(hub.name.clone());
             }
@@ -1229,7 +1253,10 @@ impl Core {
             let hub = arguments["hub"].as_str()?.trim();
             return kept.iter().find(|h| h.is(hub)).map(|h| h.name.clone());
         }
-        if name.starts_with("hub_") || name.starts_with("os_") {
+        if ["hub_", "os_", "overview_"]
+            .iter()
+            .any(|p| name.starts_with(p))
+        {
             let named: Vec<String> = arguments
                 .as_object()
                 .into_iter()
@@ -2276,6 +2303,130 @@ mod tests {
         assert!(content(&shown).contains("agents"), "{shown}");
         let kept = serde_json::to_string(&core.hubs.hubs.values().next().unwrap()).unwrap();
         assert!(kept.contains(r#""kind":"agents""#), "{kept}");
+    }
+
+    #[test]
+    fn it_composes_the_overview_of_a_hub() {
+        let f = fixture();
+        std::fs::write(
+            f.home.join("Documents/Docs/List.md"),
+            "- [x] Pack the books\n- [ ] Book the van\n- [ ] Call Ann\n",
+        )
+        .unwrap();
+        let mut core = open(&f);
+        let hub = user(&mut core, "create_hub", json!({"name": "Move"}))["id"].clone();
+        let id = hub.as_str().unwrap().to_owned();
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": hub, "member": {"kind": "doc", "target": "~/Documents/Docs/List.md"}}),
+        );
+        let reader = connect(&mut core, "read");
+        let names = |v: Value| -> Vec<String> {
+            (v["tools"].as_array().unwrap().iter())
+                .map(|t| t["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let seen = names(mcp(&mut core, "connector_tools", json!({"token": reader})));
+        assert!(seen.contains(&"overview_get".into()));
+        assert!(!seen.contains(&"overview_set".into()));
+        user(
+            &mut core,
+            "update_connection",
+            json!({"id": "connected.claude", "access": "full"}),
+        );
+        let token = reader;
+        let tools = mcp(&mut core, "connector_tools", json!({"token": token}));
+        let set = (tools["tools"].as_array().unwrap().iter())
+            .find(|t| t["name"] == "overview_set")
+            .unwrap();
+        let required = set["input_schema"]["required"].as_array().unwrap();
+        assert!(required.contains(&json!("hub")) && required.contains(&json!("headline")));
+        let work = start(&mut core, &token);
+        // No hub named, no composition.
+        let r = tool(&mut core, &token, "overview_get", json!({}));
+        assert!(content(&r).contains("hub_list"), "{r}");
+        // What the files say asks before it leaves, like any other reading.
+        let r = tool(&mut core, &token, "overview_get", json!({"hub": hub}));
+        assert_eq!(r["status"], "pending", "{r}");
+        answer(&mut core, work, "once");
+        let call = json!({"token": token, "call": r["call"]});
+        let r = mcp(&mut core, "connector_resume", call);
+        let got: Value = serde_json::from_str(content(&r)).unwrap();
+        assert!(got["guide"].as_str().unwrap().starts_with("## The brief"));
+        assert!(got["tokens"].to_string().contains("steps.left"), "{got}");
+        let card = json!({"title": "Pace", "view": {"type": "stack", "children": [
+            {"type": "text", "text": "To be ready", "size": 15},
+            {"type": "text", "text": "Two ladders to borrow", "size": 40},
+            {"type": "icon", "name": "ph:van", "size": 96}]}});
+        let set = json!({"hub": hub, "headline": "{steps.left} steps left: the van first.",
+                         "cards": [{"name": "Van", "card": card.to_string()}]});
+        let r = tool(&mut core, &token, "overview_set", set.clone());
+        assert_eq!(r["is_error"], false, "{r}");
+        let now = serde_json::to_value(core.board_now(&id)).unwrap();
+        assert_eq!(now["brief"]["by"], "Claude");
+        assert_eq!(now["cards"]["van"]["by"], "Claude");
+        // A refusal never quotes what a token stands for.
+        let mut odd = set.clone();
+        odd["cards"][0]["card"] = json!(card.to_string().replace("ph:van", "{steps.next}"));
+        let r = tool(&mut core, &token, "overview_set", odd);
+        assert_eq!(r["is_error"], true);
+        assert!(!content(&r).contains("Book the van"), "{r}");
+        // Hubio, later: its words, and the widget the user asked for stays.
+        user(
+            &mut core,
+            "hub_board_act",
+            json!({"id": hub, "action": "tell"}),
+        );
+        let pass = core
+            .tasks
+            .values()
+            .find(|t| t.purpose.as_deref() == Some("overview"))
+            .unwrap()
+            .id;
+        let hubio: ComponentId = crate::board::BOARD_AGENT.parse().unwrap();
+        let got = core.overview_get_tool(&hubio, pass, &json!({})).unwrap();
+        assert!(
+            got.output.contains("made by another agent"),
+            "{}",
+            got.output
+        );
+        assert!(!got.output.contains("To be ready") && !got.output.contains("## The brief"));
+        // It can't take the place of the one that is there.
+        let mine = json!({"headline": "Book the van.", "cards": [
+            {"name": "a", "card": "{}"}, {"name": "b", "card": "{}"}, {"name": "c", "card": "{}"}]});
+        assert!(core.overview_set_tool(&hubio, pass, &mine).is_err());
+        core.overview_set_tool(&hubio, pass, &json!({"headline": "Book the van."}))
+            .unwrap();
+        let now = serde_json::to_value(core.board_now(&id)).unwrap();
+        assert!(now["brief"]["by"].is_null());
+        assert_eq!(now["cards"]["van"]["by"], "Claude");
+        // Turning Hubio's own passes off leaves it too.
+        user(
+            &mut core,
+            "hub_board_act",
+            json!({"id": hub, "action": "off"}),
+        );
+        let now = serde_json::to_value(core.board_now(&id)).unwrap();
+        assert!(now["brief"].is_null() && now["cards"]["van"]["by"] == "Claude");
+        // A file that a hub kept on this machine holds too is not told.
+        let kept = user(&mut core, "create_hub", json!({"name": "Private"}))["id"].clone();
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": kept, "member": {"kind": "doc", "target": "~/Documents/Docs/List.md"}}),
+        );
+        keep_local(&mut core, kept.as_str().unwrap());
+        let r = tool(&mut core, &token, "overview_get", json!({"hub": hub}));
+        assert_eq!(r["is_error"], false, "{r}");
+        let got: Value = serde_json::from_str(content(&r)).unwrap();
+        assert_eq!((&got["tokens"], &got["tiles"]), (&json!({}), &json!([])));
+        // Nor what was written with it.
+        assert_eq!(got["your_cards_now"], json!([]));
+        // A hub kept on this machine is out of its reach.
+        keep_local(&mut core, &id);
+        let r = tool(&mut core, &token, "overview_set", set);
+        assert_eq!(r["is_error"], true, "{r}");
     }
 
     #[test]

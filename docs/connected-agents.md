@@ -38,8 +38,8 @@ be running for either to work.
 
 | Access | What it gets |
 |---|---|
-| **Read only** | Search, open and read: files, docs, tables, hubs, your agenda and calendars, what you asked Hubio and its threads, and the Web pages you have open. It can't go on the Web, and changes nothing. |
-| **Full control** | Also write, move, trash, undo, make and arrange hubs, apps, widgets and agents, add to and change your agenda, run commands in the isolated shell, and go on the Web. |
+| **Read only** | Search, open and read: files, docs, tables, hubs, your agenda and calendars, what the overview of a hub shows, what you asked Hubio and its threads, and the Web pages you have open. It can't go on the Web, and changes nothing. |
+| **Full control** | Also write, move, trash, undo, make and arrange hubs, compose their overview, make apps, widgets and agents, add to and change your agenda, run commands in the isolated shell, and go on the Web. |
 
 Three things have their own setting, per agent, **off** unless you
 turn them on:
@@ -61,9 +61,15 @@ like what it notes itself; we don't recommend it. Whatever the setting, a work t
 untrusted content here can't change your profile, and Hubio doesn't recall
 what it saves.
 
-Hubio's own agents don't read a brief
-written from outside. The overview of a hub needs no such setting: Full
-control fills it like the rest of the hub.
+With **Full control** it composes the overview of a hub like Hubio does: the
+brief, the tiles in order, and up to three widgets of its own, checked by the
+same rules and drawn before they are shown ([overview.md](overview.md)). The
+page says who wrote the brief, and Undo brings back the one before. When the
+hub changes, Hubio writes the brief again and keeps those widgets as long as
+what they are made of is there. This works with "Let Hubio compose the
+overview of my hubs" turned off: that is about what Hubio does by itself.
+
+Hubio's own agents don't read a brief or a widget written from outside.
 
 On top of that, everything that governs an agent governs it: the profile and
 the cells of Settings › Safety, and exceptions for this agent only. With the
@@ -94,7 +100,7 @@ cloud model, read as they are when there is no local model:
   result is withheld, and the agent is told so.
 
 The names of your hubs, threads and open pages count as private, and so do
-your agenda, what you asked Hubio, your Home, its memories and your profile. What the isolated shell prints counts as all the work
+your agenda, the overview of a hub, what you asked Hubio, your Home, its memories and your profile. What the isolated shell prints counts as all the work
 has read.
 
 Hubio cannot see what the agent read elsewhere, nor what it does with what it

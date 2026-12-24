@@ -73,6 +73,16 @@ question sans réponse, un widget répétait la tuile d'à côté. Une relecture
 indépendante a trouvé onze autres défauts, dont « payé en retard » compté comme
 en retard. En détail : [overview.md](../overview.md).
 
+### Claude, connecté, compose aussi
+
+![Le hub d'un bébé, composé en français par un agent connecté par MCP](claude-hub.webp)
+
+Un agent que tu connectes (Settings › Connected agents, « Full control ») compose
+la page d'un hub comme Hubio : la phrase, l'ordre des tuiles, jusqu'à trois
+widgets. La page dit qui l'a écrite et tout s'annule. Hubio réécrit la phrase
+quand le hub change, et garde les widgets que tu as demandés. Essayé en vrai : je
+me suis connecté à la démo par MCP et j'ai composé cette page.
+
 ### Un Home qui part de tes hubs
 
 ![Le Home, avec le brief, les deux semaines qui viennent et les hubs](home-now.webp)

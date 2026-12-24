@@ -256,7 +256,7 @@
 	});
 </script>
 
-<article class={['tile', kind, size]} style="--hub: {rgb}; --tone: {tone}{dress}" title={card ? `${card.name}, by Hubio. ${tile.why}` : tile.why}>
+<article class={['tile', kind, size]} style="--hub: {rgb}; --tone: {tone}{dress}" title={card ? `${card.name}. ${tile.why}` : tile.why}>
 	{#if kind === 'next'}
 		{#key look}
 			{#if high || !lines}

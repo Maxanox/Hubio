@@ -1720,6 +1720,8 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
         Some("widget_save") => vec![t("Save a widget?")],
         Some("widget_delete") => vec![t("Delete a widget?")],
         Some("home_arrange") => vec![t("Arrange your Home?")],
+        Some("home_brief") => vec![t("Write the brief of your Home?")],
+        Some("overview_set") => vec![t("Compose the overview of a hub?")],
         Some("web_pages_arrange") => vec![t("Arrange your web pages?")],
         Some("agent_update") => vec![t("Change an agent?")],
         Some("agent_delete") => vec![t("Delete an agent?")],

@@ -26,10 +26,14 @@ pub const MAX_POINTS: usize = 3;
 /// Widgets Hubio keeps in one hub, at most.
 pub const MAX_CARDS: usize = 3;
 
-/// `overview_get` has no argument.
+/// `overview_get`: its hub is the one of the pass.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct NoArgs {}
+pub struct GetArgs {
+    /// The hub's id, from hub_list: only for an agent connected from outside. On a pass of Hubio's, leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
+}
 
 /// A tile, and how large.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -70,6 +74,9 @@ pub struct SetArgs {
     /// ALL the widgets of your own in this hub, replacing the ones before; they come first. Usually none: only when it says something no tile says.
     #[serde(default)]
     pub cards: Vec<CardArgs>,
+    /// The hub's id, from hub_list: only for an agent connected from outside. On a pass of Hubio's, leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
 }
 
 impl SetArgs {
@@ -162,7 +169,7 @@ board_tool!(
     GET_TOOL,
     "read",
     ToolEffect::Read,
-    NoArgs,
+    GetArgs,
     parse,
     "Shows the hub this task works for: its name and what it is for, the time, the tiles that can be shown (numbered, the system's order), the tokens that stand for its live figures, its threads, its next dates, and the brief it has now."
 );
@@ -249,7 +256,7 @@ pub struct Seen {
 
 /// The card with something of an ordinary length in place of each token: only
 /// the core knows what they stand for.
-fn sample(card: &str) -> String {
+pub fn sample(card: &str) -> String {
     let mut out = String::with_capacity(card.len());
     let mut rest = card;
     while let Some(at) = rest.find('{') {

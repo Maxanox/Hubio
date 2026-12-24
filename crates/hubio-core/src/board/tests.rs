@@ -143,6 +143,7 @@ fn hubio_composes_and_new_things_still_show() {
     board.now.cards.insert(
         "c1".into(),
         Card {
+            by: None,
             name: "Packed".into(),
             size: BlockSize::Small,
             card: json!({"title": "Packed", "value": "{steps.done} of {steps.all}", "progress": "{steps.share}"}),
@@ -417,6 +418,7 @@ fn a_promise_passes_and_is_put_away() {
     board.now.cards.insert(
         "c1".into(),
         Card {
+            by: None,
             name: "Nour".into(),
             size: BlockSize::Small,
             card,

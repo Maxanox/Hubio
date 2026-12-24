@@ -1763,7 +1763,10 @@ impl Core {
             self.emit(task, "tool_started", json!({"op": op}))?;
         }
         let arguments = if name == hubio_tools::board::SET_TOOL {
-            self.overview_dressed(task, arguments)
+            match self.tasks.get(&task).and_then(|t| t.agent.clone()) {
+                Some(caller) => self.overview_dressed(&caller, task, arguments),
+                None => arguments,
+            }
         } else {
             arguments
         };
@@ -1913,6 +1916,15 @@ impl Core {
                 let mut seen: hubio_tools::board::Seen =
                     serde_json::from_str(&run.output).unwrap_or_default();
                 picture = seen.picture.take();
+                // A connected agent only gets the text.
+                if self
+                    .tasks
+                    .get(&ticket.task)
+                    .is_some_and(|t| self.is_connected_work(t))
+                {
+                    picture = None;
+                    seen.pictured = None;
+                }
                 let ran = self.run_core_tool(ticket);
                 if ran.is_err() {
                     picture = None;
@@ -2273,7 +2285,9 @@ impl Core {
                 self.run_profile_tool(&caller, ticket.task, name, &ticket.arguments)
             }
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
-            hubio_tools::board::GET_TOOL => self.overview_get_tool(&caller, ticket.task),
+            hubio_tools::board::GET_TOOL => {
+                self.overview_get_tool(&caller, ticket.task, &ticket.arguments)
+            }
             hubio_tools::board::SET_TOOL => {
                 self.overview_set_tool(&caller, ticket.task, &ticket.arguments)
             }
