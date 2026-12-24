@@ -580,6 +580,38 @@ export interface Memories {
   unavailable?: string | null;
 }
 
+/** What Hubio gets of a profile field: its value at the start of each
+ *  request, its value when a request needs it, or nothing. */
+export type ProfileAccess = "always" | "when_needed" | "never";
+
+/** A typed field of the user's profile (Settings › Profile, `profile.rs`). */
+export interface ProfileField {
+  id: string;
+  label: string;
+  format: "text" | "email" | "phone" | "date" | "country" | "language";
+  help: string;
+  /** null: empty. */
+  value: string | null;
+  /** Who filled it: you, or Hubio (`chat`; `wake`: woken by a thread). */
+  origin: "user" | "chat" | "wake" | null;
+  private: boolean;
+  updated_ms: number | null;
+  /** An earlier value is still kept, so that Hubio's change can be undone. */
+  former: boolean;
+  access: ProfileAccess;
+  /** The names of the apps that can read it. */
+  apps: string[];
+}
+
+export interface Profile {
+  fields: ProfileField[];
+  /** ISO 3166 codes, for the country field. */
+  countries: string[];
+  memory_enabled: boolean;
+  recall: MemorySettings["recall"];
+  unavailable?: string | null;
+}
+
 export interface Settings {
   models: ModelPreferences;
   interface: InterfacePreferences;
@@ -1026,6 +1058,8 @@ export interface HomeLayout {
   /** Les widgets des apps que le Home peut montrer (bloc `widget:<app>`). */
   widgets?: HomeWidget[];
   schedule?: { last_run_ms: number };
+  /** What to call the user (Settings › Profile); null while unknown. */
+  user_name?: string | null;
 }
 /** Le widget d'une app, pour le Home. */
 export interface HomeWidget {
@@ -1099,6 +1133,14 @@ export const core = {
   clearMemories: () => call<Memories>("clear_memories"),
   setMemorySettings: (settings: Partial<MemorySettings>) =>
     call<Memories>("set_memory_settings", settings),
+  /** Settings › Profile: the typed fields about the user. */
+  getProfile: () => call<Profile>("get_profile"),
+  /** Fill a field; an empty value empties it, for good. */
+  setProfileField: (field: string, value: string) =>
+    call<Profile>("set_profile_field", { field, value }),
+  setProfileAccess: (field: string, access: ProfileAccess) =>
+    call<Profile>("set_profile_access", { field, access }),
+  clearProfile: () => call<Profile>("clear_profile"),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

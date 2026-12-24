@@ -65,6 +65,9 @@
 		ex.steps.filter((s) => s.tool === 'memory_save' && s.status === 'done' && s.detail && s.memory !== 'known')
 	);
 
+	/** The profile fields filled during this reply (from the tool's event). */
+	const profileNotes = $derived(ex.steps.filter((s) => s.profile));
+
 	/** A message Hubio sent from another hub: its words, not the user's. */
 	const message = $derived(ex.task.message);
 	/** Woken by the answer to a message sent to another hub, not by a thread. */
@@ -121,6 +124,12 @@
 				· <a class="link" href={resolve('/settings') + '?section=memory'}>Memory</a>
 			</p>
 		{/each}
+		{#if profileNotes.length}
+			<p class="note">
+				Saved in your profile: {profileNotes.map((s) => s.profile).join(', ')}
+				· <a class="link" href={resolve('/settings') + '?section=profile'}>Profile</a>
+			</p>
+		{/if}
 		{#if ex.compacted && !ex.working}
 			<!-- Rien n'a disparu de l'écran : seul ce que le modèle relit a été résumé. -->
 			<p class="note">{agent} summarized the earlier conversation to keep it in the model's memory.</p>

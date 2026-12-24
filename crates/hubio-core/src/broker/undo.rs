@@ -163,6 +163,9 @@ impl Core {
             | UndoEntry::MemoryUnforget { .. } => {
                 Core::describe_memory_change(entry).unwrap_or_default()
             }
+            UndoEntry::ProfileRestore { .. } => {
+                Core::describe_profile_change(entry).unwrap_or_default()
+            }
         }
     }
 
@@ -179,6 +182,7 @@ impl Core {
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
             | UndoEntry::MemoryUnforget { .. } => self.memory_undo_blocked(entry),
+            UndoEntry::ProfileRestore { .. } => self.profile_undo_blocked(entry, by_agent),
             UndoEntry::Remove { path } if by_agent => {
                 let ctx = self.broker.ctx.as_ref()?;
                 hubio_tools::changed_since(ctx, entry, change.ts_ms).then(|| {
@@ -384,6 +388,7 @@ impl Core {
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
             | UndoEntry::MemoryUnforget { .. } => self.memory_undo(entry),
+            UndoEntry::ProfileRestore { .. } => self.profile_undo(entry),
             UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } | UndoEntry::Revert { .. } => {
                 anyhow::bail!("a change to files is undone by hubio-tools")
             }

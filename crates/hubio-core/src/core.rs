@@ -2305,6 +2305,14 @@ impl Core {
             Request::ConfirmMemory { id } => Response::ok(self.confirm_memory(&id)?),
             Request::DeleteMemory { id } => Response::ok(self.delete_memory(&id)?),
             Request::ClearMemories => Response::ok(self.clear_memories()?),
+            Request::GetProfile => Response::ok(self.get_profile()?),
+            Request::SetProfileField { field, value } => {
+                Response::ok(self.set_profile_field(&field, value.as_deref())?)
+            }
+            Request::SetProfileAccess { field, access } => {
+                Response::ok(self.set_profile_access(&field, &access)?)
+            }
+            Request::ClearProfile => Response::ok(self.clear_profile()?),
             Request::SetMemorySettings {
                 enabled,
                 write,

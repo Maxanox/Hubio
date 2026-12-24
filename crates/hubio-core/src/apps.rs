@@ -91,6 +91,10 @@ pub fn describe_capability(c: &Capability) -> String {
         ("pulse", "show") => {
             "show what it is doing live in Pulse, the centre of the top bar (a timer, music, a download)".into()
         }
+        ("profile", "read") => match hubio_tools::profile::Field::from_id(c.scope()) {
+            Some(f) => format!("read “{}” in your profile", f.label()),
+            None => "read your whole profile (name, email, phone, address…)".into(),
+        },
         ("web", "browse") => format!(
             "open the pages of {} and its subdomains; these pages load images, scripts, videos and frames from any https site",
             c.scope()
@@ -472,6 +476,7 @@ impl Core {
                 "storage:kv:readwrite": "the app's own key-value store (hubio.storage: get, set, delete, list; JSON values, 64 KiB each, 10 MiB in all)",
                 "storage:db:readwrite": "the app's own SQLite database (hubio.db: query, exec, batch; one statement per call, batch = one transaction; no ATTACH/BEGIN; FTS5 allowed; 200 MiB)",
                 "pulse:bar:show": "show what the app is doing now in Pulse, the centre of the top bar (added for you when app_create gets a `pulse`)",
+                "profile:<field>:read": format!("read one field of the user's profile (hubio.profile.get() gives the fields the app may read, null when empty); ask only for the ones the app uses. Fields: {}", hubio_tools::profile::Field::ALL.iter().map(|f| f.id()).collect::<Vec<_>>().join(", ")),
                 "index:app:write": "make the app's own items findable from the OS search (hubio.index: put(key, {title, text}), remove(key), clear(); write-only, 5000 items; put them again when the app starts)",
             },
             "apps": apps,
@@ -691,6 +696,10 @@ impl Core {
                 ("storage", "readwrite") if matches!(c.scope(), "kv" | "db") => {}
                 ("index", "write") if c.scope() == "app" => {}
                 ("pulse", "show") if c.scope() == "bar" => {}
+                ("profile", "read") => anyhow::ensure!(
+                    hubio_tools::profile::Field::from_id(c.scope()).is_some(),
+                    "{c}: name one field per right (see app_catalog)"
+                ),
                 ("fs", "read" | "list" | "write" | "move" | "delete") => {
                     hubio_tools::HomePath::parse(c.scope())
                         .map_err(|e| anyhow::anyhow!("{c} : {e}"))?;
@@ -714,7 +723,7 @@ impl Core {
                     );
                 }
                 _ => anyhow::bail!(
-                    "{c}: an app can't ask for this right (allowed: fs:~/…:list|read|write|move|delete, tool:<component id>/<tool>:invoke, system:status:read, task:*:read, storage:kv:readwrite, storage:db:readwrite, index:app:write, pulse:bar:show)"
+                    "{c}: an app can't ask for this right (allowed: fs:~/…:list|read|write|move|delete, tool:<component id>/<tool>:invoke, system:status:read, task:*:read, storage:kv:readwrite, storage:db:readwrite, index:app:write, pulse:bar:show, profile:<field>:read)"
                 ),
             }
         }
