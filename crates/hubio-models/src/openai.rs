@@ -196,11 +196,11 @@ impl OpenAiCompatible {
         // (OpenRouter) with a success status.
         let failed = value.get("error").is_some_and(|e| !e.is_null());
         if !(200..300).contains(&status) || failed {
-            let code = value["error"]["code"]
-                .as_u64()
-                .and_then(|c| u16::try_from(c).ok())
-                .filter(|_| (200..300).contains(&status))
-                .unwrap_or(status);
+            let code = if (200..300).contains(&status) {
+                http::code_said(&value["error"])
+            } else {
+                status
+            };
             return Err(http::refusal(
                 &self.provider,
                 &self.info[0].id,
@@ -428,6 +428,9 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
         .enumerate()
     {
         let arguments = match &call["function"]["arguments"] {
+            // A tool that takes nothing: some leave this empty.
+            Value::Null => "{}".into(),
+            Value::String(s) if s.trim().is_empty() => "{}".into(),
             Value::String(s) => s.clone(),
             other => other.to_string(),
         };
@@ -535,6 +538,11 @@ impl ModelProvider for OpenAiCompatible {
                 Some(value) => value,
                 None => serde_json::from_slice(&bytes).unwrap_or(Value::Null),
             };
+            // A server of one's own may not know how to stream: ask again
+            // for the reply in one piece.
+            if matches!(status, 400 | 422) && value.to_string().to_lowercase().contains("stream") {
+                return self.chat(request).await;
+            }
             self.reply(request, status, &value, &bytes)
         })
     }
@@ -803,6 +811,32 @@ mod tests {
         assert!(
             matches!(&reply.message.parts[0], Part::ToolCall { name, .. } if name == "fs_move")
         );
+    }
+
+    #[test]
+    fn a_tool_that_takes_nothing_may_say_nothing() {
+        for arguments in [json!(""), Value::Null] {
+            let body = json!({"choices": [{"finish_reason": "tool_calls", "message": {
+                "tool_calls": [{"id": "x", "function": {"name": "f", "arguments": arguments}}]
+            }}]});
+            let reply = from_openai(&body, &info()).unwrap();
+            assert!(
+                matches!(&reply.message.parts[0], Part::ToolCall { arguments, .. } if arguments == "{}")
+            );
+        }
+    }
+
+    #[test]
+    fn an_error_said_in_words_keeps_its_meaning() {
+        for (error, code) in [
+            (json!({"code": 503}), 503),
+            (json!({"code": "rate_limit_exceeded"}), 429),
+            (json!({"code": "insufficient_quota"}), 429),
+            (json!({"code": "server_error"}), 502),
+            (json!({"code": null, "type": "invalid_request_error"}), 400),
+        ] {
+            assert_eq!(crate::http::code_said(&error), code, "{error}");
+        }
     }
 
     #[test]

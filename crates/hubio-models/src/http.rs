@@ -286,6 +286,30 @@ pub(crate) fn refusal(
     }
 }
 
+/// The status an error would have had, for one said inside a reply that
+/// began well (its code is then a number, or a word).
+pub(crate) fn code_said(error: &Value) -> u16 {
+    if let Some(code) = error["code"].as_u64().and_then(|c| u16::try_from(c).ok()) {
+        return code;
+    }
+    let said = |key: &str| error[key].as_str().unwrap_or_default();
+    let said = format!("{} {}", said("code"), said("type")).to_lowercase();
+    let any = |words: &[&str]| words.iter().any(|w| said.contains(w));
+    if any(&["rate_limit", "quota", "too_many"]) {
+        429
+    } else if any(&[
+        "context_length",
+        "context_size",
+        "invalid",
+        "policy",
+        "filter",
+    ]) {
+        400
+    } else {
+        502
+    }
+}
+
 /// Le refus d'une demande trop longue pour la fenêtre du modèle :
 /// llama-server (`exceed_context_size_error`), OpenAI
 /// (`context_length_exceeded`), Mistral (« … maximum context length »),

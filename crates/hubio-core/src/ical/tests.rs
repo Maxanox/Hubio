@@ -200,3 +200,48 @@ fn a_hostile_file_costs_little() {
         let _ = times(bad);
     }
 }
+
+/// Millions of times, lists without end and unfinished tags: read within a
+/// moment, and never more than the agenda shows.
+#[test]
+fn a_file_made_to_be_long_is_cut() {
+    let every_day: String = (0..2_000)
+        .map(|i| {
+            format!(
+                "BEGIN:VEVENT\nUID:{i}\nSUMMARY:{}\nDTSTART:19800101T000000Z\n\
+                 DTEND:20990101T000000Z\nRRULE:FREQ=DAILY\nEND:VEVENT\n",
+                "x".repeat(150)
+            )
+        })
+        .collect();
+    let days = vec!["MO,-1TU"; 100_000].join(",");
+    let months = vec!["1,2"; 100_000].join(",");
+    let lists = format!(
+        "BEGIN:VEVENT\nUID:l\nDTSTART:19010101T000000Z\nRRULE:FREQ=YEARLY;BYDAY={days};BYMONTH={months}\nEND:VEVENT\n"
+    );
+    let tags = format!(
+        "BEGIN:VEVENT\nUID:t\nDTSTART:20260601T080000Z\nDESCRIPTION:>{}\nEND:VEVENT\n",
+        "<a ".repeat(2_000_000)
+    );
+    let began = std::time::Instant::now();
+    let (from, to) = (at("20260101"), at("20270101"));
+    assert_eq!(file(&every_day).times(from, to).len(), MAX_TIMES);
+    // The Mondays of two months, and their last Tuesdays.
+    assert_eq!(file(&lists).times(from, to).len(), 10);
+    assert_eq!(file(&tags).times(from, to).len(), 1);
+    assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
+}
+
+/// Two events that bear no name are two events.
+#[test]
+fn events_without_a_name_are_all_there() {
+    let c = file(
+        "BEGIN:VEVENT\nSUMMARY:A\nDTSTART:20260601T080000Z\nEND:VEVENT\n\
+         BEGIN:VEVENT\nSUMMARY:B\nDTSTART:20260601T080000Z\nEND:VEVENT",
+    );
+    assert_eq!(
+        c.times(at("20260601T000000Z"), at("20260602T000000Z"))
+            .len(),
+        2
+    );
+}

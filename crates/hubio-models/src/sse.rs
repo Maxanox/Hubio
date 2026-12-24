@@ -12,6 +12,8 @@ pub struct Lines {
     pending: Vec<u8>,
     /// At least one `data:` line: this is a stream.
     streamed: bool,
+    /// The `[DONE]` that ends a stream was read.
+    done: bool,
 }
 
 impl Lines {
@@ -39,6 +41,7 @@ impl Lines {
         let line = String::from_utf8_lossy(line);
         let data = line.trim().strip_prefix("data:")?;
         self.streamed = true;
+        self.done |= data.trim() == "[DONE]";
         // `[DONE]`, or a line that is not JSON: nothing to read.
         serde_json::from_str(data.trim()).ok()
     }
@@ -190,7 +193,8 @@ impl StreamedReply {
             return Some(json!({"error": error}));
         }
         // Cut before the end (the connection closed cleanly mid-reply).
-        if self.finish_reason.is_none() && self.usage.is_null() {
+        // The usage says nothing: some send it with every piece.
+        if self.finish_reason.is_none() && !self.lines.done {
             return Some(json!({"error": {
                 "message": "the reply stopped before its end", "code": 502
             }}));
@@ -301,7 +305,7 @@ mod tests {
         assert_eq!(plain.push(b"{\"choices\": []}"), "");
         assert!(plain.finish().is_none());
         let mut cut = StreamedReply::default();
-        cut.push(b"data: {\"choices\": [{\"delta\": {\"content\": \"Hel\"}}]}\n");
+        cut.push(b"data: {\"choices\": [{\"delta\": {\"content\": \"Hel\"}}], \"usage\": {\"prompt_tokens\": 1}}\n");
         assert_eq!(cut.finish().unwrap()["error"]["code"], 502);
     }
 }

@@ -931,14 +931,13 @@ impl Core {
                 undo: None,
             });
         }
-        let labels = self.agenda_labels(task)?;
+        let connected = self.is_connected(caller);
+        let mut labels = self.agenda_labels(task)?;
+        // Nobody here knows what an agent of elsewhere has read.
+        labels.untrusted |= connected;
         let writer = Writer {
             actor: caller.as_str(),
-            by: if self.is_connected(caller) {
-                "agent"
-            } else {
-                "hubio"
-            },
+            by: if connected { "agent" } else { "hubio" },
             labels,
         };
         let when = |text: &str| read_when(text).map_err(ToolError::Invalid);
@@ -1059,12 +1058,16 @@ impl Core {
             };
             (a.id, undo)
         };
+        // The item comes back whole, with words the caller may not have
+        // written: they bring their labels.
+        let mut labels = self.agenda.item(&id).map_or(labels, |i| i.labels);
+        labels.private |= connected;
         let item = self.agenda.item(&id).map(|i| self.agenda_fact(i));
         Ok(ToolRun {
             output: json!({"ok": true, "id": id, "item": item,
                            "note": "The user sees it in their agenda and can undo it."})
             .to_string(),
-            labels: Labels::default(),
+            labels,
             undo: Some(undo),
         })
     }

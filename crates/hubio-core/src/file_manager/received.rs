@@ -6,12 +6,15 @@
 use super::*;
 use hubio_protocol::protocol::FileReceive;
 use std::io::Write as _;
+use std::time::{Duration, Instant};
 
 const DOWNLOADS: &str = "~/Downloads";
 const PART: &str = ".hubio-receiving-";
 /// Several at once, not hundreds: a page could ask for them.
 const MAX_AT_ONCE: usize = 12;
 const MAX_NAME: usize = 180;
+/// Nothing came for this long: whoever was sending is gone.
+const IDLE: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Default)]
 pub(crate) struct Received {
@@ -27,6 +30,8 @@ struct Incoming {
     from: String,
     part: PathBuf,
     file: cap_std::fs::File,
+    /// When the last piece came.
+    last: Instant,
 }
 
 /// A name a site chose, made safe: one visible segment, without the marks
@@ -60,23 +65,28 @@ pub(crate) fn clean_name(name: &str) -> String {
 }
 
 impl Core {
-    pub(crate) fn file_receive(&mut self, receive: FileReceive) -> anyhow::Result<Value> {
-        match receive {
-            FileReceive::Start { name, from } => self.receive_start(&name, from),
+    pub(crate) fn file_receive(
+        &mut self,
+        receive: FileReceive,
+    ) -> anyhow::Result<crate::core::Step> {
+        let answer = match receive {
+            FileReceive::Start { name, from } => self.receive_start(&name, from)?,
             FileReceive::Data { id, data } => {
                 let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
                 let incoming = self.incoming(id)?;
                 incoming.file.write_all(&bytes)?;
-                Ok(json!({}))
+                incoming.last = Instant::now();
+                json!({})
             }
-            FileReceive::End { id } => self.receive_end(id),
+            FileReceive::End { id } => return self.receive_end(id),
             FileReceive::Cancel { id } => {
                 if let Some(i) = self.file_manager.received.open.remove(&id) {
                     self.user_home()?.remove_file(&i.part)?;
                 }
-                Ok(json!({}))
+                json!({})
             }
-        }
+        };
+        Ok(crate::core::Step::Reply(Response::ok(answer)))
     }
 
     fn incoming(&mut self, id: u64) -> anyhow::Result<&mut Incoming> {
@@ -98,6 +108,13 @@ impl Core {
                 }
             }
         }
+        received.open.retain(|_, i| {
+            let there = i.last.elapsed() < IDLE;
+            if !there {
+                let _ = home.remove_file(&i.part);
+            }
+            there
+        });
         anyhow::ensure!(
             received.open.len() < MAX_AT_ONCE,
             "{MAX_AT_ONCE} files are already on their way"
@@ -114,28 +131,43 @@ impl Core {
                 from,
                 part,
                 file,
+                last: Instant::now(),
             },
         );
         Ok(json!({"id": id, "name": name}))
     }
 
-    fn receive_end(&mut self, id: u64) -> anyhow::Result<Value> {
-        let home = self.user_home()?;
+    fn receive_end(&mut self, id: u64) -> anyhow::Result<crate::core::Step> {
         let Incoming {
             name,
             from,
             part,
             file,
+            ..
         } = self
             .file_manager
             .received
             .open
             .remove(&id)
             .ok_or_else(|| anyhow::anyhow!("no such download"))?;
-        file.sync_all()?;
-        drop(file);
-        let path = free_name(&home, &parse(DOWNLOADS)?, &name)?;
-        home.rename(&part, &home, path.relative())?;
+        // A large file takes a while to reach the disk: nobody waits for it.
+        Ok(crate::core::Step::Work(crate::core::Work::new(move || {
+            let whole = file.sync_all();
+            drop(file);
+            Box::new(move |core| {
+                whole
+                    .map_err(anyhow::Error::from)
+                    .and_then(|()| core.received(&name, &from, &part))
+                    .map_or_else(Response::err, Response::ok)
+            })
+        })))
+    }
+
+    /// The file is whole: it takes its name.
+    fn received(&mut self, name: &str, from: &str, part: &Path) -> anyhow::Result<Value> {
+        let home = self.user_home()?;
+        let path = free_name(&home, &parse(DOWNLOADS)?, name)?;
+        home.rename(part, &home, path.relative())?;
         let path = path.tilde();
         self.audit(
             "user",

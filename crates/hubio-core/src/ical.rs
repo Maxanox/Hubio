@@ -22,8 +22,12 @@ const MAX_SERIES: usize = 20_000;
 const MAX_TIMES: usize = 4_000;
 /// Periods (days, weeks, months, years) looked at for one series.
 const MAX_PERIODS: u32 = 20_000;
-/// … and for a whole calendar.
-const MAX_WORK: u32 = 1_000_000;
+/// Days looked at, and times found, for a whole calendar.
+const MAX_WORK: u32 = 5_000_000;
+/// Times held while a window is gathered, before the nearest are kept.
+const MAX_HELD: usize = 50_000;
+/// Bytes read of one written field: a note is cut far shorter.
+const MAX_FIELD: usize = 64 * 1024;
 const MAX_TITLE: usize = 160;
 const MAX_PLACE: usize = 200;
 const MAX_NOTE: usize = 2_000;
@@ -371,7 +375,38 @@ impl Rule {
             }
         }
         rule.every = every?;
+        // No list is longer than what it can name, whatever the file writes.
+        let near = |n: i32, max: i32| n != 0 && n.abs() <= max;
+        if !rule.days.iter().all(|(rank, _)| rank.abs() <= 53)
+            || !rule.month_days.iter().all(|n| near(*n, 31))
+            || !rule.months.iter().all(|m| (1..=12).contains(m))
+            || !rule.positions.iter().all(|n| near(*n, 366))
+        {
+            return None;
+        }
+        rule.days
+            .sort_unstable_by_key(|(rank, day)| (*rank, day.num_days_from_monday()));
+        rule.days.dedup();
+        rule.month_days.sort_unstable();
+        rule.month_days.dedup();
+        rule.months.sort_unstable();
+        rule.months.dedup();
+        rule.positions.sort_unstable();
+        rule.positions.dedup();
         Some(rule)
+    }
+
+    /// The days one period makes the core look at.
+    fn cost(&self) -> u32 {
+        match self.every {
+            Every::Day if self.month_days.is_empty() && self.days.is_empty() => 1,
+            Every::Day | Every::Month => 31,
+            Every::Week => 7,
+            Every::Year if self.months.is_empty() && self.month_days.is_empty() => {
+                if self.days.is_empty() { 31 } else { 366 }
+            }
+            Every::Year => 366,
+        }
     }
 
     /// The days of a month that match, in order.
@@ -533,11 +568,14 @@ fn words(text: &str) -> String {
     let text = if text.contains('<') && text.contains('>') {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
-        while let Some(open) = rest.find('<') {
+        // Past the last `>` nothing is a tag: no search goes there twice.
+        let mut left = text.matches('>').count();
+        while let Some(open) = rest.find('<').filter(|_| left > 0) {
+            left -= rest[..open].matches('>').count();
             out.push_str(&rest[..open]);
             let tag = &rest[open + 1..];
             let named = tag.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!');
-            match tag.find('>').filter(|_| named) {
+            match named.then(|| tag.find('>')).flatten() {
                 Some(close) => {
                     let name = tag[..close].to_ascii_lowercase();
                     let name = name.split(' ').next().unwrap_or("");
@@ -548,6 +586,7 @@ fn words(text: &str) -> String {
                         "li" => out.push_str("\n• "),
                         _ => {}
                     }
+                    left -= 1;
                     rest = &tag[close + 1..];
                 }
                 None => {
@@ -573,6 +612,15 @@ fn words(text: &str) -> String {
         }
     }
     lines.join("\n").trim().to_owned()
+}
+
+/// The start of a field, as far as anything in it is of use.
+fn field(text: &str) -> &str {
+    let mut end = text.len().min(MAX_FIELD);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -678,7 +726,7 @@ impl Calendar {
                 }
                 "X-WR-CALNAME" | "NAME" if open.len() == 1 && calendar.name.is_none() => {
                     calendar.name =
-                        Some(one_line(&unescape(&line.value), 60)).filter(|n| !n.is_empty());
+                        Some(one_line(&unescape(field(&line.value)), 60)).filter(|n| !n.is_empty());
                 }
                 _ if open.len() == 2 && open[1] == "VEVENT" => event.push(line),
                 _ => {}
@@ -698,26 +746,65 @@ impl Calendar {
         }
         let none = HashSet::new();
         let mut work = MAX_WORK;
-        let mut times = Vec::new();
+        let mut found = Vec::new();
         for s in self.series.iter().filter(|s| !s.cancelled) {
             let gone = if s.instead_of.is_some() {
                 &none
             } else {
                 replaced.get(s.uid.as_str()).unwrap_or(&none)
             };
-            s.unfold(from as i64, to as i64, gone, &mut work, &mut times);
+            s.unfold(from as i64, to as i64, gone, &mut work, &mut found);
+            if found.len() > MAX_HELD {
+                nearest(&mut found);
+            }
         }
-        times.sort_by(|a, b| (a.at_ms, &a.key).cmp(&(b.at_ms, &b.key)));
-        times.dedup_by(|a, b| a.key == b.key);
-        times.truncate(MAX_TIMES);
-        times
+        nearest(&mut found);
+        found.iter().map(Found::time).collect()
+    }
+}
+
+/// One time of a series: written in full only once it is kept.
+struct Found<'a> {
+    series: &'a Series,
+    at: i64,
+    end: i64,
+    /// The time it is known by, even once moved.
+    named: i64,
+    all_day: bool,
+}
+
+/// Keeps the first times, each once.
+fn nearest(found: &mut Vec<Found>) {
+    found.sort_by_key(|f| (f.at, f.series.uid.as_str(), f.named));
+    found.dedup_by_key(|f| (f.series.uid.as_str(), f.named));
+    found.truncate(MAX_TIMES);
+}
+
+impl Found<'_> {
+    fn time(&self) -> Time {
+        let s = self.series;
+        let hash = Sha256::digest(format!("{}\n{}", s.uid, self.named));
+        Time {
+            key: hex::encode(&hash[..8]),
+            title: s.title.clone(),
+            place: s.place.clone(),
+            note: s.note.clone(),
+            join: s.join.clone(),
+            at_ms: self.at as u64,
+            end_ms: self.end as u64,
+            all_day: self.all_day,
+        }
     }
 }
 
 impl Series {
     fn read(lines: &[Line]) -> Option<Self> {
         let get = |name: &str| lines.iter().find(|l| l.name == name);
-        let text = |name: &str| get(name).map(|l| unescape(&l.value)).unwrap_or_default();
+        let text = |name: &str| {
+            get(name)
+                .map(|l| unescape(field(&l.value)))
+                .unwrap_or_default()
+        };
         let start = get("DTSTART")?.moment()?;
         let day = matches!(start, Moment::Day(_));
         let length = if let Some(end) = get("DTEND").and_then(Line::moment) {
@@ -754,7 +841,10 @@ impl Series {
             .or_else(|| call_in(&text("URL")));
         let place = one_line(&place, MAX_PLACE);
         Some(Self {
-            uid: text("UID"),
+            // Some files name no event: its title does, then.
+            uid: Some(text("UID"))
+                .filter(|uid| !uid.is_empty())
+                .unwrap_or_else(|| title.clone()),
             title: if title.is_empty() {
                 "(No title)".into()
             } else {
@@ -802,13 +892,13 @@ impl Series {
     }
 
     /// Adds the times of this series that touch `[from, to)`.
-    fn unfold(
-        &self,
+    fn unfold<'a>(
+        &'a self,
         from: i64,
         to: i64,
         gone: &HashSet<i64>,
         work: &mut u32,
-        times: &mut Vec<Time>,
+        found: &mut Vec<Found<'a>>,
     ) {
         let days_off: HashSet<NaiveDate> = self
             .except
@@ -828,21 +918,17 @@ impl Series {
                 && !off.contains(&at)
                 && !days_off.contains(&m.naive().date())
             {
-                // A moved time keeps the key of the time it replaces.
-                let named = self.instead_of.map_or(at, Moment::ms);
-                let hash = Sha256::digest(format!("{}\n{named}", self.uid));
-                times.push(Time {
-                    key: hex::encode(&hash[..8]),
-                    title: self.title.clone(),
-                    place: self.place.clone(),
-                    note: self.note.clone(),
-                    join: self.join.clone(),
-                    at_ms: at as u64,
-                    end_ms: end as u64,
+                found.push(Found {
+                    series: self,
+                    at,
+                    end,
+                    // A moved time keeps the key of the time it replaces.
+                    named: self.instead_of.map_or(at, Moment::ms),
                     all_day: matches!(m, Moment::Day(_)),
                 });
             }
         };
+        *work = work.saturating_sub(self.more.len() as u32);
         for m in &self.more {
             add(*m);
         }
@@ -860,7 +946,11 @@ impl Series {
         let length = self.end_of(self.start) - self.start.ms();
         let seen = self
             .start
-            .naive_of(from.saturating_sub(length).saturating_sub(DAY_MS as i64))
+            .naive_of(
+                (from.saturating_sub(length))
+                    .saturating_sub(DAY_MS as i64)
+                    .max(0),
+            )
             .date();
         let mut n = rule.skipped(first.date(), seen);
         let mut left = rule.count.unwrap_or(u32::MAX);
@@ -868,7 +958,7 @@ impl Series {
             if *work == 0 {
                 return;
             }
-            *work -= 1;
+            *work = work.saturating_sub(rule.cost());
             let Some(days) = rule.period(first.date(), n) else {
                 return;
             };

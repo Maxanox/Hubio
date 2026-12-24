@@ -118,7 +118,11 @@ impl OpenAiResponses {
                             let said = event["message"]
                                 .as_str()
                                 .or_else(|| event["error"]["message"].as_str());
-                            whole = Some(json!({"status": "failed", "error": {"message": said}}));
+                            let code = event["code"]
+                                .as_str()
+                                .or_else(|| event["error"]["code"].as_str());
+                            whole = Some(json!({"status": "failed",
+                                "error": {"message": said, "code": code}}));
                         }
                         _ => {}
                     }
@@ -212,14 +216,14 @@ fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply
         ..ModelError::before_send(detail)
     };
     if body["status"] == "failed" {
-        return Err(failed(format!(
-            "{} ({}) failed: {}",
-            info.provider,
-            info.id,
-            body["error"]["message"]
-                .as_str()
-                .unwrap_or("no reason given")
-        )));
+        let code = http::code_said(&body["error"]);
+        return Err(http::refusal(
+            &info.provider,
+            &info.id,
+            code,
+            body,
+            b"no reason given",
+        ));
     }
     let usage = &body["usage"];
     let count = |v: &Value| v.as_u64().unwrap_or(0);
