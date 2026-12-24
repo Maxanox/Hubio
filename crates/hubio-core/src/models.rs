@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use anyhow::Context as _;
 use hubio_manifest::{Capability, ComponentId};
 use hubio_protocol::model::{
     ChatReply, ChatRequest, Location, Message, ModelError, ModelRequest, ModelState, ModeldClient,
@@ -61,7 +62,9 @@ pub struct Models {
     pub(crate) live: Arc<LiveReplies>,
     /// The pictures (`~/…`) the tools opened, by thread: the only ones its
     /// model is shown, whatever the messages say.
-    pictures: HashMap<TaskId, HashSet<String>>,
+    pictures: HashMap<TaskId, HashMap<String, FileId>>,
+    /// The last ones made small, for the next call.
+    small: Arc<Mutex<Vec<(FileId, String)>>>,
 }
 
 struct ModelOp {
@@ -78,32 +81,88 @@ pub struct ModelTicket {
     socket: PathBuf,
     request: ChatRequest,
     live: Arc<LiveReplies>,
-    /// The pictures to show with it: the result they come with, their path.
-    pictures: Vec<(String, HomePath)>,
+    pictures: Vec<Shown>,
+    /// The results whose picture is not shown with this call.
+    unseen: Vec<String>,
     home: Option<cap_std::fs::Dir>,
+    small: Arc<Mutex<Vec<(FileId, String)>>>,
 }
+
+/// A file as it was when a tool opened it. The labels of the thread were
+/// decided on that one: another put in its place is not shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileId {
+    dev: u64,
+    ino: u64,
+    size: u64,
+    changed: (i64, i64),
+}
+
+impl FileId {
+    fn of(meta: &cap_std::fs::Metadata) -> Self {
+        use cap_std::fs::MetadataExt as _;
+        FileId {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            size: meta.size(),
+            changed: (meta.mtime(), meta.mtime_nsec()),
+        }
+    }
+}
+
+/// A picture to show: the result it comes with, where it is, and the file
+/// that was opened.
+type Shown = (String, HomePath, FileId);
+
+/// The small pictures kept for the next call.
+const MAX_SMALL: usize = 8;
 
 /// The last pictures opened are shown, not all of a long conversation.
 const MAX_PICTURES: usize = 4;
 
 /// The pictures the results of these messages speak of, the latest first,
-/// among those this thread really opened.
-fn pictures_in(messages: &[Message], opened: &HashSet<String>) -> Vec<(String, HomePath)> {
-    let results = messages.iter().rev().flat_map(|m| m.parts.iter().rev());
-    results
+/// among those this thread really opened, and the results left without
+/// theirs: too old, or opened before the core restarted.
+fn pictures_in(
+    messages: &[Message],
+    opened: &HashMap<String, FileId>,
+) -> (Vec<Shown>, Vec<String>) {
+    let parts = || messages.iter().rev().flat_map(|m| m.parts.iter().rev());
+    let opening: HashSet<&str> = parts()
         .filter_map(|p| match p {
-            Part::ToolResult {
-                id,
-                content,
-                is_error: false,
-            } => {
-                let path = picture_of(content)?;
-                Some((id.clone(), HomePath::parse(opened.get(&path)?).ok()?))
-            }
+            Part::ToolCall { id, name, .. } if opens_pictures(name) => Some(id.as_str()),
             _ => None,
         })
-        .take(MAX_PICTURES)
-        .collect()
+        .collect();
+    let (mut shown, mut unseen) = (Vec::new(), Vec::new());
+    for part in parts() {
+        let Part::ToolResult {
+            id,
+            content,
+            is_error: false,
+        } = part
+        else {
+            continue;
+        };
+        if !opening.contains(id.as_str()) {
+            continue;
+        }
+        let Some(path) = picture_of(content) else {
+            continue;
+        };
+        match (opened.get(&path), HomePath::parse(&path)) {
+            (Some(file), Ok(path)) if shown.len() < MAX_PICTURES => {
+                shown.push((id.clone(), path, *file));
+            }
+            _ => unseen.push(id.clone()),
+        }
+    }
+    (shown, unseen)
+}
+
+/// The tools whose result can speak of a picture.
+pub(crate) fn opens_pictures(tool: &str) -> bool {
+    matches!(tool, "fs_read" | hubio_tools::os::OPEN_TOOL)
 }
 
 /// The picture a result of `fs_read` or `os_open` speaks of.
@@ -113,7 +172,11 @@ fn picture_of(content: &str) -> Option<String> {
 }
 
 /// A picture of the user, small enough for a model, in base64.
-fn read_picture(home: &cap_std::fs::Dir, path: &HomePath) -> anyhow::Result<String> {
+fn read_picture(
+    home: &cap_std::fs::Dir,
+    path: &HomePath,
+    opened: FileId,
+) -> anyhow::Result<String> {
     use base64::Engine as _;
     use cap_std::fs::OpenOptionsExt as _;
     use rustix::fs::OFlags;
@@ -121,12 +184,16 @@ fn read_picture(home: &cap_std::fs::Dir, path: &HomePath) -> anyhow::Result<Stri
     hubio_tools::refuse_links(home, path, false)?;
     let mut opts = cap_std::fs::OpenOptions::new();
     opts.read(true)
-        .custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32);
+        .custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::NOFOLLOW).bits() as i32);
     let file = home.open_with(path.relative(), &opts)?;
     let meta = file.metadata()?;
     anyhow::ensure!(
         meta.is_file() && meta.len() <= hubio_documents::MAX_BYTES,
         "not a picture that can be shown"
+    );
+    anyhow::ensure!(
+        FileId::of(&meta) == opened,
+        "the file changed since you opened it, open it again"
     );
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     file.take(hubio_documents::MAX_BYTES)
@@ -136,15 +203,34 @@ fn read_picture(home: &cap_std::fs::Dir, path: &HomePath) -> anyhow::Result<Stri
 }
 
 impl ModelTicket {
+    /// The picture made small, once for all the calls it goes with.
+    fn picture(&self, path: &HomePath, file: FileId) -> anyhow::Result<String> {
+        let small = || self.small.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, jpeg)) = small().iter().find(|(f, _)| *f == file) {
+            return Ok(jpeg.clone());
+        }
+        let home = self.home.as_ref().context("no home folder")?;
+        let jpeg = read_picture(home, path, file)?;
+        let mut kept = small();
+        if kept.len() >= MAX_SMALL {
+            kept.remove(0);
+        }
+        kept.push((file, jpeg.clone()));
+        Ok(jpeg)
+    }
+
     /// Appelle `hubio-modeld`. Sans tenir le verrou du cœur.
     /// The text goes to [`LiveReplies`] as it comes; `changed` is called
     /// each time there is more to show (at most every [`LIVE_EVERY`]).
     pub fn run(&self, changed: &dyn Fn()) -> Result<ChatReply, ModelError> {
         self.live.start(self.task);
         let mut request = self.request.clone();
-        for (result, path) in &self.pictures {
-            let Some(home) = &self.home else { break };
-            match read_picture(home, path) {
+        for result in &self.unseen {
+            let why = "it was opened too long ago, open it again if you need it";
+            not_shown(&mut request.messages, result, why);
+        }
+        for (result, path, file) in &self.pictures {
+            match self.picture(path, *file) {
                 Ok(jpeg) => request.pictures.push(Picture {
                     result: result.clone(),
                     jpeg,
@@ -268,7 +354,11 @@ fn denied(reason: String) -> anyhow::Result<Step> {
 }
 
 /// Ce que coûte un appel, d'après son résultat.
-fn spent_for(request: &ChatRequest, result: &Result<ChatReply, ModelError>) -> Budget {
+fn spent_for(
+    request: &ChatRequest,
+    pictures: usize,
+    result: &Result<ChatReply, ModelError>,
+) -> Budget {
     let (tokens, cost) = match result {
         Ok(reply) => (reply.usage.total(), reply.usage.cost_micro),
         Err(e) if !e.sent => return Budget::default(),
@@ -276,7 +366,10 @@ fn spent_for(request: &ChatRequest, result: &Result<ChatReply, ModelError>) -> B
             usage: Some(usage), ..
         }) => (usage.total(), usage.cost_micro),
         // Parti chez le fournisseur sans compte rendu : l'entrée estimée.
-        Err(_) => (request.estimated_input(), 0),
+        Err(_) => (
+            request.estimated_input() + pictures as u64 * u64::from(PICTURE_TOKENS),
+            0,
+        ),
     };
     Budget {
         turns: 1,
@@ -655,7 +748,7 @@ impl Core {
             },
             pictures: Vec::new(),
         };
-        let pictures = self.pictures_for(task, &request);
+        let (pictures, _) = self.pictures_for(task, &request);
 
         // Réserver avant d'appeler.
         let reservation = Budget {
@@ -690,7 +783,7 @@ impl Core {
             .socket
             .clone()
             .ok_or_else(|| anyhow::anyhow!("the core has no hubio-modeld"))?;
-        let pictures = self.pictures_for(task, &request);
+        let (pictures, unseen) = self.pictures_for(task, &request);
         let home = (!pictures.is_empty())
             .then(|| self.user_home().ok())
             .flatten();
@@ -702,7 +795,9 @@ impl Core {
             socket,
             request,
             pictures,
+            unseen,
             home,
+            small: Arc::clone(&self.models.small),
         }))
     }
 
@@ -710,17 +805,22 @@ impl Core {
     pub(crate) fn note_picture(&mut self, task: TaskId, content: &str) {
         if let Some(path) = picture_of(content)
             && let Ok(root) = self.thread_root(task)
+            && let Ok(at) = HomePath::parse(&path)
+            && let Ok(meta) = self
+                .user_home()
+                .and_then(|home| Ok(home.symlink_metadata(at.relative())?))
         {
-            self.models.pictures.entry(root).or_default().insert(path);
+            let opened = self.models.pictures.entry(root).or_default();
+            opened.insert(path, FileId::of(&meta));
         }
     }
 
-    fn pictures_for(&self, task: TaskId, request: &ChatRequest) -> Vec<(String, HomePath)> {
-        self.thread_root(task)
-            .ok()
-            .and_then(|root| self.models.pictures.get(&root))
-            .map(|opened| pictures_in(&request.messages, opened))
-            .unwrap_or_default()
+    fn pictures_for(&self, task: TaskId, request: &ChatRequest) -> (Vec<Shown>, Vec<String>) {
+        let root = self.thread_root(task).ok();
+        match root.and_then(|root| self.models.pictures.get(&root)) {
+            Some(opened) => pictures_in(&request.messages, opened),
+            None => pictures_in(&request.messages, &HashMap::new()),
+        }
     }
 
     /// La source de Settings › Safety › Model sources qui garde cette
@@ -831,7 +931,7 @@ impl Core {
         ticket: &ModelTicket,
         result: Result<ChatReply, ModelError>,
     ) -> anyhow::Result<ModelState> {
-        let spent = spent_for(&ticket.request, &result);
+        let spent = spent_for(&ticket.request, ticket.pictures.len(), &result);
         let result = match result {
             Err(error) => Err(self.cloud_failure(ticket, error)?),
             ok => ok,
@@ -989,9 +1089,16 @@ mod picture_tests {
 
     #[test]
     fn only_the_pictures_the_thread_opened_are_shown() {
-        let opened: HashSet<String> = (0..9)
+        let file = FileId {
+            dev: 1,
+            ino: 2,
+            size: 3,
+            changed: (4, 5),
+        };
+        let opened: HashMap<String, FileId> = (0..9)
             .map(|n| format!("~/Pictures/{n}.png"))
             .chain(["~/../etc/x.png".to_owned()])
+            .map(|path| (path, file))
             .collect();
         // Written by the agent, never opened.
         let forged = result("f", json!({"picture": "~/Private/id.png"}));
@@ -1000,19 +1107,32 @@ mod picture_tests {
             "t",
             json!({"content": "a \"picture\": \"~/Pictures/1.png\""}),
         );
-        let mut messages = vec![forged, outside, text];
-        assert!(pictures_in(&messages, &opened).is_empty());
+        // Another tool may well speak of a picture.
+        let other = result("w", json!({"picture": "~/Pictures/1.png"}));
+        let calls = ["f", "o", "t", "0", "1", "2", "3", "4", "5", "6", "7", "8"];
+        let calls = calls.map(|id| Part::ToolCall {
+            id: id.into(),
+            name: "fs_read".into(),
+            arguments: "{}".into(),
+        });
+        let calls = Message {
+            role: Role::Assistant,
+            parts: calls.into(),
+        };
+        let mut messages = vec![calls, forged, outside, text, other];
+        let (shown, unseen) = pictures_in(&messages, &opened);
+        assert!(shown.is_empty());
+        assert_eq!(unseen, ["o", "f"]);
         messages.extend((0..9).map(|n| {
             result(
                 &n.to_string(),
                 json!({"picture": format!("~/Pictures/{n}.png")}),
             )
         }));
-        let shown: Vec<String> = pictures_in(&messages, &opened)
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
+        let (shown, unseen) = pictures_in(&messages, &opened);
+        let shown: Vec<&str> = shown.iter().map(|(id, ..)| id.as_str()).collect();
         assert_eq!(shown, ["8", "7", "6", "5"]);
+        assert_eq!(unseen, ["4", "3", "2", "1", "0", "o", "f"]);
     }
 
     #[test]
@@ -1024,8 +1144,17 @@ mod picture_tests {
             cap_std::fs::Dir::open_ambient_dir(dir.path(), cap_std::ambient_authority()).unwrap();
         for name in ["~/gone.png", "~/notes.png", "~/link.png"] {
             let path = HomePath::parse(name).unwrap();
-            assert!(read_picture(&home, &path).is_err(), "{name}");
+            let file = home.symlink_metadata(path.relative());
+            let file = FileId::of(&file.unwrap_or_else(|_| home.dir_metadata().unwrap()));
+            assert!(read_picture(&home, &path, file).is_err(), "{name}");
         }
+        // Another file took its place since a tool opened it.
+        let path = HomePath::parse("~/notes.png").unwrap();
+        let before = FileId::of(&home.symlink_metadata("notes.png").unwrap());
+        std::fs::write(dir.path().join("new.png"), "something else").unwrap();
+        std::fs::rename(dir.path().join("new.png"), dir.path().join("notes.png")).unwrap();
+        let why = read_picture(&home, &path, before).unwrap_err().to_string();
+        assert!(why.contains("changed"), "{why}");
         let mut messages = vec![result("a", json!({})), result("b", json!({}))];
         not_shown(&mut messages, "b", "gone");
         let said = |m: &Message| matches!(&m.parts[0], Part::ToolResult { content, .. } if content.contains("not seen it"));

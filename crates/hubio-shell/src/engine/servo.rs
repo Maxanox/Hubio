@@ -529,6 +529,10 @@ impl State {
 
     /// A picture of the screen is taken at the next frame.
     fn capture(&self) {
+        // Asked again while the user chooses: not a picture of the choice.
+        if let Some(id) = self.views.as_ref().and_then(|v| v.captures.held()) {
+            return self.show_capture(id);
+        }
         self.capturing.set(true);
         self.window.request_redraw();
     }
@@ -542,7 +546,11 @@ impl State {
         else {
             return eprintln!("hubio-shell: the screen could not be captured");
         };
-        let id = views.captures.keep(picture);
+        self.show_capture(views.captures.keep(picture));
+    }
+
+    fn show_capture(&self, id: u64) {
+        let Some(views) = &self.views else { return };
         views.command(ViewCommand::TellHome {
             function: "__hubioCapture",
             value: serde_json::json!({ "id": id }),

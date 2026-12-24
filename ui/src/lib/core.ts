@@ -857,6 +857,8 @@ export interface AgendaDraft {
   prompt?: string;
   /** A routine that may use the cloud model with private files, without asking each time. */
   cloud?: boolean;
+  /** Counted down in Pulse, and gone once it has rung. */
+  timer?: boolean;
 }
 export interface AgendaItem extends AgendaDraft {
   id: string;

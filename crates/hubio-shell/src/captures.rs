@@ -45,6 +45,11 @@ impl Captures {
         s.last
     }
 
+    /// The one held: the user is choosing in it.
+    pub fn held(&self) -> Option<u64> {
+        self.lock().picture.as_ref().map(|(id, _)| *id)
+    }
+
     pub fn forget(&self, id: u64) {
         let mut s = self.lock();
         if s.picture.as_ref().is_some_and(|(i, _)| *i == id) {

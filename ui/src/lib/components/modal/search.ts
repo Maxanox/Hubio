@@ -10,13 +10,14 @@ import type { Here } from '#lib/here.js';
 import type { Clip } from '#lib/shell.js';
 import { instantAnswer } from '#lib/instant.js';
 import { readWhen } from '#lib/when.js';
+import { lasting, readTimer, type TimerAsked } from '#lib/timer.js';
 import { comingUp, draftOf, repeatText, whenText } from '#lib/agenda.js';
 import type { AgendaDraft, AgendaItem } from '#lib/core.js';
 import { findCommands, isNamed, type Command, type CommandState } from './commands.js';
 import { stripTags } from '#lib/objects.js';
 import { threadTitle } from '#lib/thread-list.js';
 
-export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'emoji' | 'agenda' | 'planned' | 'note';
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'emoji' | 'agenda' | 'planned' | 'note' | 'timer';
 
 export interface Result {
 	/** Offered, but Enter goes to Hubio unless the user picks it. */
@@ -40,6 +41,8 @@ export interface Result {
 	copy?: string;
 	/** What Enter puts in the agenda. */
 	agenda?: AgendaDraft;
+	/** The timer Enter starts. */
+	timer?: TimerAsked;
 	/** What Enter adds to the quick notes. */
 	note?: string;
 	/** A colour to show beside it. */
@@ -289,10 +292,22 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	const asked = findCommands(d.query, d.state);
 	if (isNamed(d.query, asked[0])) add('Hubio', asked.map(commandResult));
 
+	// "Timer 10 min": counted down in the bar.
+	const timer = readTimer(d.query);
+	if (timer)
+		add('Timer', [{
+			key: 'timer',
+			kind: 'timer',
+			title: timer.title || 'Timer',
+			sub: lasting(timer.ms),
+			what: 'Start',
+			timer
+		}]);
+
 	// "Remind me to call mum at 5": kept at once, no model needed.
 	const now = new Date();
 	const reading = readWhen(d.query, now);
-	const plan: Result | null = reading.title && (reading.at || reading.asked)
+	const plan: Result | null = !timer && reading.title && (reading.at || reading.asked)
 		? {
 				key: 'agenda',
 				kind: 'agenda',

@@ -41,14 +41,14 @@
 	});
 
 	async function receive({ id: taken }: { id: number }) {
-		if (id !== null) shell.captureDrop(id).catch(() => {});
-		OverApp.closeAsks?.();
+		// Asked twice: the shell says again which one it holds.
+		if (id === taken) return;
 		part = from = null;
 		failure = '';
 		busy = false;
 		id = taken;
 		await tick();
-		OverApp.ask({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }, 0, 0);
+		OverApp.frozen(true);
 		box?.focus();
 	}
 
@@ -56,12 +56,13 @@
 		if (id === null) return;
 		shell.captureDrop(id).catch(() => {});
 		id = null;
-		OverApp.ask(null);
+		OverApp.frozen(false);
 	}
 
 	async function keep(then: 'copy' | 'save' | 'ask') {
 		if (id === null || busy) return;
 		busy = true;
+		const taken = id;
 		const r = chosen ?? { x: 0, y: 0, width, height };
 		try {
 			const path = await shell.captureKeep(
@@ -69,10 +70,13 @@
 				{ x: r.x / width, y: r.y / height, width: r.width / width, height: r.height / height },
 				then === 'copy' ? undefined : shotName(new Date())
 			);
-			close();
-			if (then === 'ask' && path) ask(path);
+			// Closed meanwhile: what was saved is still said.
+			const still = id === taken;
+			if (still) close();
+			if (then === 'ask' && path && still) ask(path);
 			else say(path);
 		} catch (e) {
+			if (id !== taken) return;
 			failure = (e as Error).message;
 			busy = false;
 		}
@@ -142,9 +146,11 @@
 	onMount(() => {
 		const w = window as unknown as { __hubioCapture?: typeof receive };
 		w.__hubioCapture = receive;
+		OverApp.closeCapture = close;
 		window.addEventListener('keydown', key, true);
 		return () => {
 			delete w.__hubioCapture;
+			OverApp.closeCapture = null;
 			window.removeEventListener('keydown', key, true);
 			close();
 		};

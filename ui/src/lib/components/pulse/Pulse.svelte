@@ -195,6 +195,14 @@
 		const t = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(t);
 	});
+	// It rings when it ends, not at the next look.
+	$effect(() => {
+		const ends = (pulse.view?.live ?? []).map((e) => (e.kind === 'timer' && e.ends_at) || Infinity);
+		const end = Math.min(...ends);
+		if (end === Infinity) return;
+		const t = setTimeout(() => pulse.read(), Math.max(0, end - Date.now()) + 50);
+		return () => clearTimeout(t);
+	});
 	function remaining(end: number): string {
 		const s = Math.max(0, Math.round((end - now) / 1000));
 		const h = Math.floor(s / 3600);

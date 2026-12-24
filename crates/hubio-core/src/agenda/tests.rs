@@ -147,6 +147,34 @@ fn a_reminder_stays_until_it_is_answered() {
 }
 
 #[test]
+fn a_timer_counts_down_then_rings_and_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let now = now_ms();
+    let draft = |at_ms: u64| json!({"item": {"kind": "todo", "title": "Pasta", "at_ms": at_ms, "timer": true}});
+    let live = |core: &mut Core| core.pulse_view(None, None)["live"].clone();
+    let running = user(&mut core, "agenda_save", draft(now + 8 * MINUTE));
+    let shown = live(&mut core);
+    assert_eq!(shown[0]["kind"], "timer");
+    assert_eq!(shown[0]["ends_at"], now + 8 * MINUTE);
+    let mark = |core: &mut Core, item: &Value, mark: Value| {
+        let mut args = mark;
+        args["id"] = item["id"].clone();
+        user(core, "agenda_mark", args)
+    };
+    mark(&mut core, &running, json!({"mark": "delete"}));
+    let rung = user(&mut core, "agenda_save", draft(now - 1000));
+    assert_eq!(live(&mut core)[0]["kind"], "reminder");
+    // A little more: it counts down again.
+    mark(&mut core, &rung, json!({"mark": "snooze", "minutes": 5}));
+    let again = live(&mut core);
+    assert_eq!(again.as_array().unwrap().len(), 1);
+    assert!(again[0]["ends_at"].as_u64().unwrap() > now + 4 * MINUTE);
+    mark(&mut core, &rung, json!({"mark": "done"}));
+    assert!(core.agenda.items.is_empty());
+}
+
+#[test]
 fn a_series_done_goes_to_its_next_time_and_back() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());

@@ -175,6 +175,10 @@ pub struct AgendaDraft {
     /// model without asking each time. Only the user says so.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cloud: bool,
+    /// A timer: something to do at a time, that Pulse counts down to, and
+    /// that leaves no trace once it has rung.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timer: bool,
 }
 
 /// The calendars the user has elsewhere, shown in the agenda (module

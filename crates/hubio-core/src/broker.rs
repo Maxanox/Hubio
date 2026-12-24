@@ -1435,7 +1435,7 @@ impl Core {
         {
             t.web_links.extend(web_links_of(&content));
         }
-        if !is_error && matches!(ticket.tool.name(), "fs_read" | hubio_tools::os::OPEN_TOOL) {
+        if !is_error && crate::models::opens_pictures(ticket.tool.name()) {
             self.note_picture(ticket.task, &content);
         }
         let (content, truncated) = hubio_tools::truncate(content);

@@ -13,7 +13,8 @@ class AgendaStore {
 	/** The calendars kept elsewhere, and what takes place in them. */
 	calendars: CalendarInfo[] = $state([]);
 	events: AgendaItem[] = $state.raw([]);
-	all: AgendaItem[] = $derived([...this.items, ...this.events]);
+	/** All but the timers: they live in Pulse only. */
+	all: AgendaItem[] = $derived([...this.items.filter((i) => !i.timer), ...this.events]);
 	loaded = $state(false);
 	/** One to open on its page (found in the search). */
 	shown: string | null = $state(null);
@@ -98,6 +99,11 @@ class AgendaStore {
 	/** Adds an item and says so in the bar, with Undo. */
 	async add(draft: AgendaDraft): Promise<AgendaItem> {
 		const item = await this.save(draft);
+		// Its countdown says it.
+		if (draft.timer) {
+			await pulse.read();
+			return item;
+		}
 		const at = item.at_ms === undefined ? '' : whenText(new Date(item.at_ms), !!item.all_day, null, session.now);
 		this.#say(
 			'agenda:added',

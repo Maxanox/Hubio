@@ -1859,10 +1859,10 @@ impl Tool for SheetView {
                     _ => "s",
                 });
                 // Le nombre lui-même (pour la somme d'une sélection).
-                if let Ok(CellValue::Number(n)) = model.get_cell_value_by_index(i, r, c) {
-                    if number_json(n).to_string() != shown {
-                        v["n"] = json!(n);
-                    }
+                if let Ok(CellValue::Number(n)) = model.get_cell_value_by_index(i, r, c)
+                    && number_json(n) != shown
+                {
+                    v["n"] = json!(n);
                 }
                 v["v"] = json!(shown);
             }

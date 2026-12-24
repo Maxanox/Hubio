@@ -34,17 +34,31 @@ export class OverApp {
 	/** Closes what a page asks: something else opens. Set by PageAsks. */
 	static closeAsks: (() => void) | null = null;
 
+	/** Closes the frozen screen (Capture.svelte): something else opens. */
+	static closeCapture: (() => void) | null = null;
+	/** The frozen screen is over everything, or no longer is. */
+	static frozen(on: boolean) {
+		if (!on) return OverApp.#answered();
+		OverApp.closeAsks?.();
+		OverApp.#asking = true;
+		const all = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+		shell.popup(all, { dim: 0, radius: 0 }).catch(() => {});
+	}
+
 	/** Where the question of a page is; null: answered, the page has the
 	 *  keyboard again, or what was open under the question. */
 	static ask(at: Rect | null, dim = 0, radius = 12) {
-		if (at) {
-			OverApp.#asking = true;
-			shell.popup(at, { dim, radius }).catch(() => {});
-		} else if (OverApp.#asking) {
-			OverApp.#asking = false;
-			if (OverApp.#shown) OverApp.#shown.#watch();
-			else shell.popup(null, { back: true }).catch(() => {});
-		}
+		if (!at) return OverApp.#answered();
+		OverApp.closeCapture?.();
+		OverApp.#asking = true;
+		shell.popup(at, { dim, radius }).catch(() => {});
+	}
+
+	static #answered() {
+		if (!OverApp.#asking) return;
+		OverApp.#asking = false;
+		if (OverApp.#shown) OverApp.#shown.#watch();
+		else shell.popup(null, { back: true }).catch(() => {});
 	}
 
 	/** After a button of the bar: the app in front goes on with the keyboard,
@@ -72,6 +86,7 @@ export class OverApp {
 	/** It opens. Returns what is behind, or null outside the shell. */
 	async begin() {
 		OverApp.closeAsks?.();
+		OverApp.closeCapture?.();
 		this.#open = true;
 		this.#since = performance.now();
 		this.#behind(windows);

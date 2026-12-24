@@ -52,6 +52,7 @@
 	import FileIcon from '@lucide/svelte/icons/file';
 	import ClipboardIcon from '@lucide/svelte/icons/clipboard';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
+	import TimerIcon from '@lucide/svelte/icons/timer';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { keepNote } from '#lib/quick-note.js';
@@ -488,6 +489,8 @@
 				return send(query);
 			case 'answer':
 				return void copyText(r.copy ?? r.title).then((ok) => ok && ((copied = r.key), setTimeout(() => (copied = ''), 1600)));
+			case 'timer':
+				return void agenda.add({ kind: 'todo', title: r.title, at_ms: Date.now() + r.timer!.ms, timer: true }).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
 			case 'agenda':
 				return void agenda.add(r.agenda!).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
 			case 'planned':
@@ -966,6 +969,8 @@
 									<EqualIcon class="size-4" color={ink.accent} data-n={n()} />
 								{:else if r.kind === 'agenda'}
 									<BellIcon class="size-4" color={ink.accent} data-n={n()} />
+								{:else if r.kind === 'timer'}
+									<TimerIcon class="size-4" color={ink.accent} data-n={n()} />
 								{:else if r.kind === 'planned'}
 									<CalendarIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.kind === 'note'}

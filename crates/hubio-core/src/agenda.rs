@@ -108,6 +108,9 @@ pub struct Item {
     pub last_run_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_task: Option<TaskId>,
+    /// A timer, counted down in Pulse; gone once it is stopped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timer: bool,
     /// `user`, `hubio`, or `agent` for a connected agent.
     pub by: String,
     pub created_ms: u64,
@@ -269,6 +272,12 @@ impl Item {
             _ => said + REMINDER_STAYS_MS,
         };
         now >= said && now < until
+    }
+
+    /// When it rings, for a timer that is running.
+    pub(crate) fn counts_down(&self, now: u64) -> Option<u64> {
+        let end = self.snoozed_ms.or(self.at_ms)?;
+        (self.timer && self.done_ms.is_none() && now < end).then_some(end)
     }
 
     /// An event is over at its end, or an hour after its start.
@@ -486,6 +495,11 @@ impl Core {
                     (Some(b), _) => b.cloud && b.prompt == prompt && b.hub == draft.hub,
                     (None, _) => false,
                 },
+            timer: draft.timer
+                && kind == Kind::Todo
+                && draft.at_ms.is_some()
+                && !draft.all_day
+                && draft.repeat.is_none(),
             paused: before.as_ref().is_some_and(|b| b.paused),
             done_ms: before.as_ref().and_then(|b| b.done_ms),
             snoozed_ms: before
@@ -624,7 +638,7 @@ impl Core {
             }
             AgendaMark::Delete => {}
         }
-        if mark == AgendaMark::Delete {
+        if mark == AgendaMark::Delete || (before.timer && mark == AgendaMark::Done) {
             self.agenda.items.remove(at);
         } else {
             self.agenda.items[at] = item;
@@ -962,6 +976,7 @@ impl Core {
                 repeat: a.repeat,
                 prompt: a.prompt,
                 cloud: false,
+                timer: false,
             };
             let (item, _) = self.agenda_write(&writer, None, draft).map_err(invalid)?;
             let undo = UndoEntry::AgendaRemove {
@@ -1030,6 +1045,7 @@ impl Core {
                     repeat,
                     prompt: a.prompt.clone().or_else(|| before.prompt.clone()),
                     cloud: false,
+                    timer: before.timer,
                 };
                 version = self
                     .agenda_write(&writer, Some(&a.id), draft)

@@ -1227,6 +1227,8 @@ impl Core {
             let mut parts = vec![d(&item.title, 60)];
             if event && !item.all_day {
                 parts.push(t(format!(" · {}", crate::agenda::hour(item.at_ms))));
+            } else if item.timer {
+                parts.push(t(" · time’s up"));
             }
             let open = Action::Go {
                 href: "#/agenda".into(),
@@ -1241,18 +1243,49 @@ impl Core {
                 // Fresher than the requests, which have no hour: it comes first.
                 "since_ms": item.at_ms,
                 "source": {"kind": "system", "id": "agenda"},
-                "icon": if event { "calendar" } else { "bell" },
+                "icon": if event { "calendar" } else if item.timer { "timer" } else { "bell" },
                 "tone": "accent",
                 "parts": parts,
                 "open": open,
                 "actions": if event {
                     vec![mark(AgendaMark::Dismiss, None, "OK")]
+                } else if item.timer {
+                    vec![
+                        mark(AgendaMark::Done, None, "Stop"),
+                        mark(AgendaMark::Snooze, Some(5), "5 min more"),
+                    ]
                 } else {
                     vec![
                         mark(AgendaMark::Done, None, "Done"),
                         mark(AgendaMark::Snooze, Some(10), "In 10 min"),
                     ]
                 },
+            }));
+        }
+        // The timers running: the first to ring first.
+        let mut timers: Vec<(u64, &crate::agenda::Item)> = (self.agenda.items.iter())
+            .filter_map(|i| Some((i.counts_down(now)?, i)))
+            .collect();
+        timers.sort_by_key(|(end, _)| *end);
+        for (end, item) in timers.into_iter().take(5) {
+            live.push(json!({
+                "key": format!("agenda:{}", item.id),
+                "class": PulseClass::Activity,
+                "rank": prefs.rank(PulseClass::Activity),
+                "takes_bar": takes(PulseClass::Activity),
+                "kind": "timer",
+                "source": {"kind": "system", "id": "agenda"},
+                "icon": "timer",
+                "tone": "accent",
+                "parts": [d(&item.title, 60)],
+                "ends_at": end,
+                "since_ms": item.created_ms,
+                "actions": [Action::Agenda {
+                    item: item.id.clone(),
+                    mark: AgendaMark::Delete,
+                    minutes: None,
+                    label: "Stop",
+                }],
             }));
         }
         // … and the events of the user's calendars.
