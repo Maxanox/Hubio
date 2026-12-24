@@ -1502,9 +1502,7 @@ impl Core {
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
         // Pas quand il répond à un agent connecté : l'utilisateur ouvre sa
         // mémoire et son profil à cet agent lui-même, ou pas. Une routine écrite par lui : pareil.
-        let (memory, recalled, profile, from_profile) = if self.agent_behind(task).is_some()
-            || self.routine_of(task).is_some_and(|i| i.by == "agent")
-        {
+        let (memory, recalled, profile, from_profile) = if self.agent_behind(task).is_some() {
             (
                 Vec::new(),
                 Labels::default(),

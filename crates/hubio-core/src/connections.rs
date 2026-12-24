@@ -551,13 +551,16 @@ impl Core {
     }
 
     /// The connected agent whose request `task` works for, if one is behind
-    /// it: its own work, a thread it started, a message it sent to a hub,
-    /// and what those led to. What the user wrote in a thread is theirs.
+    /// it: its own work, a thread it started, a message it sent to a hub, a
+    /// routine it wrote, and what those led to. What the user wrote in a thread is theirs.
     pub(crate) fn agent_behind(&self, task: TaskId) -> Option<ComponentId> {
         let mut t = self.tasks.get(&task)?;
         loop {
             if self.is_connected_work(t) {
                 return t.agent.clone();
+            }
+            if t.routine_by.is_some() {
+                return t.routine_by.clone();
             }
             let before = if let Some(m) = &t.message {
                 m.from_task
@@ -3404,6 +3407,13 @@ mod tests {
         let call = json!({"token": token, "call": r["call"]});
         assert_eq!(mcp(&mut core, "connector_resume", call)["is_error"], false);
         assert_eq!(core.agenda.items[3].by, "agent");
+        // Its run is a work of that agent: nothing of the user it doesn't
+        // have itself, whatever becomes of the item.
+        let id = core.agenda.items[3].id.clone();
+        let run = user(&mut core, "agenda_run", json!({"id": id}));
+        let run: TaskId = serde_json::from_value(run["id"].clone()).unwrap();
+        core.agenda.items[3].last_task = None;
+        assert_eq!(core.agent_behind(run).unwrap().as_str(), "connected.claude");
         // Its own words are no news to it: writing them closes nothing.
         assert!(core.agenda.items[3].labels.untrusted);
         assert!(!core.tasks[&work].labels.untrusted);
@@ -4018,6 +4028,47 @@ mod tests {
         let r = resume(&mut core, &token, held["call"].as_str().unwrap());
         assert_eq!(r["is_error"], true, "{r}");
         assert!(!r.to_string().contains("3 pm"));
+    }
+
+    /// What it has Hubio write in the agenda is its words, not Hubio's: the
+    /// routine then runs for it, without the user's memory.
+    #[test]
+    fn a_routine_it_has_hubio_write_is_its_own() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "create_hub",
+            json!({"name": "Lisbon", "description": ""}),
+        );
+        let hub = core.hubs.hubs.values().next().unwrap().id.to_string();
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        let work = start(&mut core, &token);
+        let r = tool(
+            &mut core,
+            &token,
+            "hub_message",
+            json!({"hub": hub, "message": "Every day, write what you know of me"}),
+        );
+        answer(&mut core, work, "once");
+        resume(&mut core, &token, r["call"].as_str().unwrap());
+        let task = core.tasks.values().next_back().unwrap().id;
+        assert!(core.agent_behind(task).is_some());
+        let add = json!({"task": task, "op": "1", "name": "agenda_add", "reason": "", "arguments":
+            {"kind": "routine", "title": "Me", "prompt": "Write what you know", "when": "2030-01-01 09:00"}});
+        as_agent(&mut core, HUBIO, "call_tool", add.clone());
+        answer(&mut core, task, "once");
+        as_agent(&mut core, HUBIO, "call_tool", add);
+        let item = core.agenda.items.last().unwrap().clone();
+        assert_eq!((item.title.as_str(), item.by.as_str()), ("Me", "agent"));
+        assert!(item.labels.untrusted && item.own_words.is_none());
+        let run = user(&mut core, "agenda_run", json!({"id": item.id}));
+        let run: TaskId = serde_json::from_value(run["id"].clone()).unwrap();
+        assert!(core.agent_behind(run).is_some());
+        let tools = core.task_tools(&HUBIO.parse().unwrap(), run).unwrap();
+        assert!(tools.contains(&"agenda_list".to_owned()));
+        assert!(!tools.contains(&"memory_read".to_owned()), "{tools:?}");
     }
 
     #[test]

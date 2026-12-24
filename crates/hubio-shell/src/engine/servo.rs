@@ -605,6 +605,7 @@ impl State {
 
     /// Back, forward or reload in a page.
     fn nav(&self, id: u64, nav: VisitNav) {
+        self.close_field_popup();
         let apps = self.apps.borrow();
         let Some((_, view)) = apps.iter().find(|(i, _)| *i == id) else {
             return;
@@ -761,6 +762,7 @@ impl State {
 
     /// Another size for the site of this page: every page of it open takes it.
     fn zoom(&self, id: u64, zoom: Zoom) {
+        self.close_field_popup();
         let Some(views) = &self.views else { return };
         let apps = self.apps.borrow();
         let Some(url) = apps
@@ -1930,18 +1932,6 @@ impl State {
         }
         let m = self.modifiers.get();
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
-        // Esc closes the bar that finds words first, also from the page.
-        if self.find_bar.get().is_some()
-            && self.popup.get().is_none()
-            && m.is_empty()
-            && named(WinitNamedKey::Escape)
-        {
-            self.tell_home("__hubioFind", &serde_json::Value::Null);
-            if suppressed.is_none() {
-                self.suppressed.borrow_mut().push(event.physical_key);
-            }
-            return true;
-        }
         // The popup over a field, like a browser's own: the page keeps the
         // keyboard, but for these keys. Any other closes it.
         if let Some((popup, _)) = self.field_popup_area() {
@@ -1985,6 +1975,18 @@ impl State {
                 }
                 return true;
             }
+        }
+        // Esc closes the bar that finds words, also from the page.
+        if self.find_bar.get().is_some()
+            && self.popup.get().is_none()
+            && m.is_empty()
+            && named(WinitNamedKey::Escape)
+        {
+            self.tell_home("__hubioFind", &serde_json::Value::Null);
+            if suppressed.is_none() {
+                self.suppressed.borrow_mut().push(event.physical_key);
+            }
+            return true;
         }
         // Échap referme la visite, où que soit le clavier.
         if self.visit.get().is_some()

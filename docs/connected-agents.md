@@ -88,6 +88,8 @@ agent itself never gets. The exceptions you made for that agent hold for them
 as well. So the settings above can't be got around by asking Hubio. What it
 asked is later treated like the rest of its words: not trusted. Remove the agent, and what it had started
 stops, except a thread you went on with yourself.
+A routine it writes, or has Hubio write, runs for it: without your memory, your
+profile, your Home or the timeline.
 
 On top of that, everything that governs an agent governs it: the profile and
 the cells of Settings › Safety, and exceptions for this agent only. With the

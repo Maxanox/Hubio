@@ -347,6 +347,9 @@ pub struct Task {
     /// A routine of the agenda sent this request: its title.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub routine: Option<String>,
+    /// The connected agent that wrote this routine's request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routine_by: Option<ComponentId>,
     /// A message Hubio sent from its conversation in another hub
     /// (`hub_message`, see [`crate::hub_messages`]): the user approved it but
     /// did not type it.
@@ -1311,6 +1314,7 @@ impl Core {
                 let routine = body
                     .get("routine")
                     .and_then(|r| self.journal.render(r).as_str().map(str::to_owned));
+                let routine_by = body["routine_by"].as_str().and_then(|a| a.parse().ok());
                 self.tasks.insert(
                     id,
                     Task {
@@ -1363,6 +1367,7 @@ impl Core {
                         via: serde_json::from_value(body["via"].clone()).unwrap_or(None),
                         purpose: serde_json::from_value(body["purpose"].clone()).unwrap_or(None),
                         routine,
+                        routine_by,
                         message: serde_json::from_value(body["message"].clone()).unwrap_or(None),
                     },
                 );

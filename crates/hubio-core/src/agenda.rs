@@ -117,6 +117,9 @@ pub struct Item {
     pub updated_ms: u64,
     #[serde(default, skip_serializing_if = "no_labels")]
     pub labels: Labels,
+    /// The connected agent that a routine's request comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<String>,
     /// The connected agent whose words are all there is of untrusted here:
     /// reading them again teaches it nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -471,6 +474,8 @@ struct Writer<'a> {
     labels: Labels,
     /// Its words are untrusted only for coming from a connected agent.
     own_words: bool,
+    /// The connected agent it writes for, itself included.
+    asked_by: Option<String>,
 }
 
 const USER: Writer<'static> = Writer {
@@ -481,6 +486,7 @@ const USER: Writer<'static> = Writer {
         untrusted: false,
     },
     own_words: false,
+    asked_by: None,
 };
 
 // ------------------------------------------------------------------ Core
@@ -599,6 +605,11 @@ impl Core {
             labels: before
                 .as_ref()
                 .map_or(writer.labels, |b| b.labels.union(writer.labels)),
+            asked_by: before
+                .as_ref()
+                .filter(|b| b.prompt == prompt || writer.by == "hubio")
+                .map_or_else(|| writer.asked_by.clone(), |b| b.asked_by.clone())
+                .filter(|_| kind == Kind::Routine),
             own_words: match &before {
                 Some(b) if b.labels.untrusted => b.own_words.clone().filter(|own| {
                     !writer.labels.untrusted || (writer.own_words && own == writer.actor)
@@ -913,7 +924,7 @@ impl Core {
             id,
             "task_created",
             json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits,
-                   "agent": agent, "hub": hub, "routine": blob_ref(&title), "labels": item.labels}),
+                   "agent": agent, "hub": hub, "routine": blob_ref(&title), "routine_by": item.asked_by, "labels": item.labels}),
         )?;
         self.audit(
             "hubiod",
@@ -1084,13 +1095,16 @@ impl Core {
             back = back.union(i.labels_for(caller.as_str()));
         }
         // Nobody here knows what an agent of elsewhere has read.
+        // Nor what it has Hubio write for it.
+        let behind = self.agent_behind(task);
         let own_words = connected && !labels.untrusted;
-        labels.untrusted |= connected;
+        labels.untrusted |= behind.is_some();
         let writer = Writer {
             actor: caller.as_str(),
-            by: if connected { "agent" } else { "hubio" },
+            by: if behind.is_some() { "agent" } else { "hubio" },
             labels,
             own_words,
+            asked_by: behind.map(|id| id.as_str().to_owned()),
         };
         let when = |text: &str| read_when(text).map_err(ToolError::Invalid);
         if let Some(refusal) = self.agenda_past(name, args) {
