@@ -346,6 +346,8 @@ impl Core {
             }
             exchanges.push(json!({"request": p.description, "reply": reply}));
         }
+        let (lists, from_lists) = self.recalled_lists(task)?;
+        labels = labels.union(from_lists);
         let current = self.task(task)?.labels;
         if current.union(labels) != current {
             self.emit(
@@ -355,7 +357,7 @@ impl Core {
             )?;
         }
         Ok(
-            json!({"hub": hub, "exchanges": exchanges, "thread": root, "written_by": written_by,
+            json!({"hub": hub, "exchanges": exchanges, "thread": root, "written_by": written_by, "lists": lists,
                  "now": crate::home::LocalTime::at(crate::core::now_ms()).describe()}),
         )
     }

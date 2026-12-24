@@ -35,18 +35,41 @@ pub enum Status {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(inline)]
 pub struct Item {
     /// The task, in a few words, in the user's language.
     pub title: String,
+    #[schemars(schema_with = "status_schema")]
     pub status: Status,
 }
 
-/// Les arguments de `todo_write` : la liste entière, qui remplace la précédente.
+/// The three states as a plain `enum`: some models (Gemini) don't see the
+/// ones derived as `$ref` and `oneOf`, and make up their own (“todo”).
+fn status_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "string",
+        "enum": ["pending", "in_progress", "done"],
+        "description": "pending: not started. in_progress: under way, only one task of a list at a time. done: finished."
+    })
+}
+
+/// Les arguments de `todo_write` : la liste entière, qui remplace la
+/// précédente. Une conversation peut en avoir plusieurs (`new`), et une
+/// réponse peut reprendre celle d'une réponse d'avant (`list`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Todo {
     /// All the tasks, in order, each with its state.
     pub items: Vec<Item>,
+    /// What the list is about, in a few words, in the user's language. Kept from the last call when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The id of the list to update, as this tool returned it or as your instructions give it. Left out: the list you last wrote in this reply, or a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
+    /// true starts another list and leaves the others as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<bool>,
 }
 
 /// The words models use for a state, brought back to ours before the check:
@@ -91,6 +114,18 @@ impl Todo {
                 )));
             }
         }
+        if let Some(title) = &todo.title
+            && title.trim().chars().count() > MAX_TITLE
+        {
+            return Err(ToolError::Invalid(format!(
+                "a title is {MAX_TITLE} characters at most"
+            )));
+        }
+        if todo.new == Some(true) && todo.list.is_some() {
+            return Err(ToolError::Invalid(
+                "give either list (to update that list) or new (to start another), not both".into(),
+            ));
+        }
         let running = todo
             .items
             .iter()
@@ -98,10 +133,19 @@ impl Todo {
             .count();
         if running > 1 {
             return Err(ToolError::Invalid(
-                "only one task is in progress at a time".into(),
+                "only one task of a list is in progress at a time".into(),
             ));
         }
         Ok(todo)
+    }
+
+    /// The list's title, if one is given.
+    pub fn title(&self) -> Option<String> {
+        self.title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
     }
 
     /// La liste telle que le cœur la garde.
@@ -127,7 +171,7 @@ impl Tool for TodoWrite {
         TODO_TOOL
     }
     fn description(&self) -> &'static str {
-        "Publishes your task list so the user sees where you are. Use it for work of three steps or more: give the whole list at the start, then call the tool again at each change of state (only one task in progress at a time). Not needed for a simple answer."
+        "Publishes your task list so the user sees where you are. Use it for work of three steps or more: give the whole list at the start, then call the tool again at each change of state (only one task of a list in progress at a time). You can keep several lists: when the user asks for something else while a list is unfinished, start another with new: true instead of overwriting it. To go on with an unfinished list, even one from an earlier reply, pass its id as list, with all its tasks. An empty items drops a list the user no longer wants. Not needed for a simple answer."
     }
     fn input_schema(&self) -> Value {
         schema_of::<Todo>()
@@ -187,6 +231,17 @@ mod tests {
         assert_eq!(items[1].status, TodoStatus::InProgress);
     }
 
+    /// Every model reads the three states in the schema itself.
+    #[test]
+    fn the_states_are_in_the_schema() {
+        let schema = schema_of::<Todo>();
+        assert_eq!(
+            schema["properties"]["items"]["items"]["properties"]["status"]["enum"],
+            json!(["pending", "in_progress", "done"]),
+            "{schema}"
+        );
+    }
+
     #[test]
     fn invalid_lists_are_refused() {
         let two_active = json!({"items": [
@@ -201,5 +256,7 @@ mod tests {
             .map(|i| json!({"title": format!("t{i}"), "status": "pending"}))
             .collect();
         assert!(Todo::parse(&json!({"items": too_many})).is_err());
+        let both = json!({"items": [], "list": "3", "new": true});
+        assert!(Todo::parse(&both).is_err());
     }
 }

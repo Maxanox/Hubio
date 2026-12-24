@@ -71,8 +71,10 @@ export interface Task {
   grants?: string[];
   /** Étiquettes de ce que la tâche a touché (privé, non fiable). */
   labels: Labels;
-  /** La liste de tâches publiée par l'agent (outil todo_write). */
+  /** La liste de tâches publiée par l'agent (outil todo_write) : la dernière écrite. */
   todo?: import('./agent-events.js').TodoItem[];
+  /** Every list this reply wrote to, as it left them, the last written at the end. */
+  todo_lists?: import('./agent-events.js').TodoList[];
   /** Les questions posées à l'utilisateur (outil ask_user) et leurs réponses. */
   questions?: import('./agent-events.js').Question[];
   /** Une tâche de réveil : créée par le cœur parce que des threads de l'orchestrateur ont changé d'état. */

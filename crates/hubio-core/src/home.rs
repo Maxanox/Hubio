@@ -1323,12 +1323,30 @@ impl Core {
             Some((given, approvals)) if *given == task => approvals.clone(),
             _ => self.waiting_requests(),
         };
+        // A thread that went well is in the card beside: on its own passes,
+        // Hubio doesn't repeat it here.
+        let over = |p: &hubio_tools::home::BriefPoint| {
+            scheduled
+                && p.thread.is_some_and(|t| {
+                    self.tasks
+                        .get(&t)
+                        .map(|x| self.current_turn(t).unwrap_or(x))
+                        .is_some_and(|x| self.thread_status(x) == "done")
+                })
+        };
+        let late = self.hubs_late();
         self.home.brief = Some(Brief {
             headline: a.headline.trim().to_owned(),
-            subline: a.subline.trim().to_owned(),
+            // Not while something is late.
+            subline: if late && a.subline.to_lowercase().contains("on track") {
+                String::new()
+            } else {
+                a.subline.trim().to_owned()
+            },
             points: a
                 .points
                 .iter()
+                .filter(|p| !over(p))
                 .map(|p| BriefPoint {
                     text: p.text.trim().to_owned(),
                     thread: p.thread.map(|t| self.thread_root(t).unwrap_or(t)),

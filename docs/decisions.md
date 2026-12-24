@@ -852,13 +852,21 @@ avant le prototype ».
     est récent. Préférée à un graphe de liens, où la place ne veut rien dire
     et change sans cesse ; les liens ne se montrent que pour ce qu'on
     regarde. Voir [map.md](map.md).
-71. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+71. **Plusieurs listes de tâches par conversation, à reprendre plus tard.**
+    Maxence (2026-12-24) : une demande nouvelle ne doit pas écraser la liste
+    en cours, et une liste laissée de côté doit pouvoir repartir. Chaque
+    réponse garde ses listes comme elle les a laissées, la plus récente fait
+    foi : pas d'objet partagé entre tâches, donc rien de plus à tenir au
+    rejeu ni pour les étiquettes. L'agent reprend une liste par son
+    identifiant, plutôt que par son titre, qu'un modèle reformule. Complète
+    la décision 25. Voir [evenements-agents.md](evenements-agents.md).
+72. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
     `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
     chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
     si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
     ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
     Voir [files.md](files.md).
-72. **Le profil de développement optimise les dépendances.** Même branche. La
+73. **Le profil de développement optimise les dépendances.** Même branche. La
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.

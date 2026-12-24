@@ -7,13 +7,15 @@
 	// qui visait un autre sujet est renvoyé à Hubio, qui le confie au bon
 	// thread : le chat dit où il est allé. Ce que l'agent a fait en détail
 	// (l'audit de ses tours) se déplie sous l'en-tête.
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { core, isConnected, type AuditEntry, type Change, type PendingRequest, type Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { running, turns } from '#lib/threads.js';
 	import { threadTitle } from '#lib/thread-list.js';
 	import AppIcon from './AppIcon.svelte';
 	import ExchangeView from '#lib/components/ExchangeView.svelte';
+	import FeedStatus from '#lib/components/FeedStatus.svelte';
+	import { currentWork, showList } from '#lib/todo-lists.js';
 	import RequestText from '#lib/components/RequestText.svelte';
 	import SelectionReply from '#lib/components/SelectionReply.svelte';
 	import ReplyChips from '#lib/components/ReplyChips.svelte';
@@ -243,6 +245,36 @@
 	}
 
 	let defile: HTMLElement | undefined = $state();
+	/** Scrolled up past this many pixels: where the agent is shows above the field. */
+	const THRESHOLD = 160;
+	let far = $state(false);
+	function measure() {
+		if (defile) far = defile.scrollHeight - defile.scrollTop - defile.clientHeight > THRESHOLD;
+	}
+	function toLatest() {
+		defile?.scrollTo({ top: defile.scrollHeight });
+		far = false;
+	}
+	/** What changes the height of the chat: follow it when already at the
+	 *  bottom, stay where the user is reading otherwise. */
+	const growth = $derived(
+		exchanges
+			.map((e) => `${e.reply.length}:${e.steps.length}:${e.task.state}:${Math.max(0, ...e.lists.map((l) => l.list.updated))}`)
+			.join()
+	);
+	let grown = '';
+	let settled = false;
+	$effect(() => {
+		// A thread starts where it opens, at the top: its replies arriving
+		// just after (the first growth) are not something new to follow.
+		const same = grown.startsWith(`${root.id}|`);
+		grown = `${root.id}|${growth}`;
+		const follow = same && settled && !untrack(() => far);
+		settled = same;
+		const t = setTimeout(() => (follow ? toLatest() : measure()), 0);
+		return () => clearTimeout(t);
+	});
+	const work = $derived(live ? currentWork(exchanges.find((e) => e.task.id === last.id)?.lists ?? []) : undefined);
 	/** Descend en bas du fil (après un message : son fil se charge à part). */
 	function atBottom() {
 		for (const ms of [50, 400, 1200]) setTimeout(() => defile?.scrollTo({ top: defile.scrollHeight }), ms);
@@ -260,7 +292,7 @@
 			</button>
 		</div>
 	{/if}
-	<div class={['defile', embedded && 'hb-chat-feed']} bind:this={defile}>
+	<div class={['defile', embedded && 'hb-chat-feed']} data-feed bind:this={defile} onscroll={measure}>
 		<header class="header">
 			<AppIcon id={root.agent ?? ''} kind="agent" size="sm" />
 			<div class="min-w-0 flex-1">
@@ -394,6 +426,13 @@
 			<SelectionReply bind:this={selection} feed={defile} onreply={addReply} />
 		{/key}
 	</div>
+	{#if far}
+		<div class="floating">
+			<div>
+				<FeedStatus {work} working={last.state === 'running'} agent={agentLabel} ondown={toLatest} onlist={(id) => showList(defile, id)} />
+			</div>
+		</div>
+	{/if}
 
 	{#if outside}
 		<p class="outside">{agentLabel} works from its own app: write to it there. You approve, stop and undo here.</p>
@@ -490,6 +529,22 @@
 	/* Le fil défile : aucun bloc ne doit se tasser pour tenir dans la hauteur. */
 	.defile > :global(*) {
 		flex: none;
+	}
+	/* Over the bottom of the chat, just above the field, taking no height. */
+	.floating {
+		position: relative;
+		flex: none;
+		height: 0;
+		z-index: 1;
+	}
+	.floating > div {
+		position: absolute;
+		left: 0.75rem;
+		right: 0.75rem;
+		bottom: 0.625rem;
+		display: flex;
+		justify-content: center;
+		pointer-events: none;
 	}
 	/* Le champ reste en bas du panneau, sous le fil qui défile. */
 	.write {

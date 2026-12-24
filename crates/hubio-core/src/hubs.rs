@@ -1495,6 +1495,9 @@ impl Core {
         let agreed = agreed
             .filter(|_| !recalled.private && crate::core::now_ms() < until_ms)
             .map(|files| crate::models::CloudAgreed { files, until_ms });
+        // The task lists left unfinished here, so it can pick one up again.
+        let (lists, from_lists) = self.recalled_lists(task)?;
+        labels = labels.union(from_lists);
         let current = self.task(task)?.labels;
         // A wake already private may recall more than was agreed: say so.
         let beyond = labels.private
@@ -1509,7 +1512,7 @@ impl Core {
             )?;
         }
         Ok(
-            json!({"hub": hub, "exchanges": exchanges, "memory": memory, "now": crate::home::LocalTime::at(crate::core::now_ms()).describe()}),
+            json!({"hub": hub, "exchanges": exchanges, "memory": memory, "lists": lists, "now": crate::home::LocalTime::at(crate::core::now_ms()).describe()}),
         )
     }
 

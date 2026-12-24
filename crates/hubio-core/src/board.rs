@@ -1340,6 +1340,11 @@ impl Core {
         g["first"]["text"].as_str().map(str::to_owned).or(call)
     }
 
+    /// Something is late in a hub, as the Home was told last.
+    pub(crate) fn hubs_late(&self) -> bool {
+        self.boards.glances.values().any(|g| g["first"]["late"] == true)
+    }
+
     /// The user lets Hubio read at least one hub: said once for all, its
     /// passes don't ask again.
     pub(crate) fn hubs_told(&self) -> bool {

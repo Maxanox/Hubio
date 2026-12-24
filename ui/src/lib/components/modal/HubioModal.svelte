@@ -26,6 +26,8 @@
 	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 	import ExchangeView from '../ExchangeView.svelte';
+	import FeedStatus from '../FeedStatus.svelte';
+	import { currentWork, showList } from '#lib/todo-lists.js';
 	import HubioMark from '../home/HubioMark.svelte';
 	import AppIcon from '../home/AppIcon.svelte';
 	import HubIcon from '../hub/HubIcon.svelte';
@@ -737,8 +739,13 @@
 	}
 	const last = $derived.by(() => {
 		const e = session.exchanges.at(-1);
-		return e ? `${e.reply.length}:${e.working}:${e.activity ?? ''}` : '';
+		const lists = Math.max(0, ...(e?.lists.map((l) => l.list.updated) ?? []));
+		return e ? `${e.reply.length}:${e.working}:${e.activity ?? ''}:${lists}` : '';
 	});
+	/** The reply Hubio is on, and where it is in its task list. */
+	const current = $derived(session.exchanges.findLast((e) => e.task.state === 'running' && !e.queued) ?? running);
+	const working = $derived(current?.task.state === 'running');
+	const work = $derived(current && currentWork(current.lists));
 	let seen = -1;
 	let previousMode = '';
 	let previousConv = '';
@@ -915,7 +922,7 @@
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="body">
-					<div class={['feed hb-chat-feed', (appChips.length > 0 || (!session.omniscient && (session.here?.chips.length ?? 0) > 0)) && 'with-chips']} bind:this={feed} onscroll={measure} onloadcapture={() => !far && atBottom()}>
+					<div class={['feed hb-chat-feed', (appChips.length > 0 || (!session.omniscient && (session.here?.chips.length ?? 0) > 0)) && 'with-chips']} data-feed bind:this={feed} onscroll={measure} onloadcapture={() => !far && atBottom()}>
 						{#if unknown}<p class="empty">Unknown command: /{unknown}. Type “/” to see the ones that exist.</p>{/if}
 						{#if session.exchanges.length === 0 && session.needsModel}
 							<ModelSetup />
@@ -944,7 +951,10 @@
 							<SelectionReply bind:this={selection} {feed} onreply={addReply} />
 						{/key}
 					</div>
-					<ContextChips chips={[...appChips, ...(session.omniscient ? [] : (session.here?.chips ?? []))]} {far} ondown={atBottom} />
+					<ContextChips chips={[...appChips, ...(session.omniscient ? [] : (session.here?.chips ?? []))]} status={far ? feedStatus : undefined} />
+					{#snippet feedStatus()}
+						<FeedStatus {work} {working} ondown={atBottom} onlist={(id) => showList(feed, id)} />
+					{/snippet}
 				</div>
 				<form
 					class={['hb-float-input hb-chat-field', input && 'focus', replies.length > 0 && 'has-replies']}
@@ -1055,7 +1065,7 @@
 				</div>
 				{#if mode === 'search' && appChips.length > 0}
 					<div class="looking">
-						<ContextChips chips={appChips} far={false} ondown={() => {}} />
+						<ContextChips chips={appChips} />
 					</div>
 				{/if}
 				<form class={['hb-float-input', input && 'focus']} onsubmit={(e) => e.preventDefault()}>

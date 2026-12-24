@@ -295,9 +295,18 @@ pub struct Task {
     /// Le plan approuvé en vigueur, s'il y en a un.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<ApprovedPlan>,
-    /// La liste de tâches publiée par l'agent (`todo_write`).
+    /// La liste de tâches publiée par l'agent (`todo_write`) : celle qu'il a
+    /// écrite en dernier.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub todo: Vec<hubio_protocol::model::TodoItem>,
+    /// Every list this reply wrote to, as it left them (see
+    /// [`crate::todo_lists`]), the last written at the end.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub todo_lists: Vec<hubio_protocol::model::TodoList>,
+    /// The list each `todo_write` call wrote to: a call replayed after a
+    /// restart finds its list again instead of starting another.
+    #[serde(skip)]
+    pub(crate) todo_ops: std::collections::BTreeMap<String, String>,
     /// Les questions posées à l'utilisateur (`ask_user`) et leurs réponses.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<hubio_protocol::model::Question>,
@@ -1328,6 +1337,8 @@ impl Core {
                         made_hubs: Vec::new(),
                         tools: None,
                         todo: Vec::new(),
+                        todo_lists: Vec::new(),
+                        todo_ops: Default::default(),
                         questions: Vec::new(),
                         wake: serde_json::from_value(body["wake"].clone()).unwrap_or(None),
                         silent: false,
@@ -1530,12 +1541,7 @@ impl Core {
                 self.task_mut(id)?.routed_to = serde_json::from_value(body["to"].clone())?;
             }
             "todo_updated" => {
-                self.task_mut(id)?.todo = self
-                    .journal
-                    .render(&body["items"])
-                    .as_str()
-                    .and_then(|s| serde_json::from_str(s).ok())
-                    .unwrap_or_default();
+                self.apply_todo(event)?;
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,

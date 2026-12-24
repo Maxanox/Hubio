@@ -406,6 +406,37 @@ pub struct TodoItem {
     pub status: TodoStatus,
 }
 
+/// One of an agent's task lists. A conversation can hold several at once,
+/// and a later reply can pick one up again: each reply that writes to a list
+/// keeps its own state of it, and the most recent one (`updated`) is the
+/// list as it stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TodoList {
+    /// Unique across the OS: the task that created it, then `.2`, `.3`… for
+    /// the next lists of that same task.
+    pub id: String,
+    /// What the list is about, when the agent says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub items: Vec<TodoItem>,
+    /// The journal event that last wrote it.
+    #[serde(default)]
+    pub updated: u64,
+}
+
+impl TodoList {
+    pub fn done(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|i| i.status == TodoStatus::Done)
+            .count()
+    }
+    /// Something is left to do.
+    pub fn is_open(&self) -> bool {
+        self.done() < self.items.len()
+    }
+}
+
 /// Un choix proposé à l'utilisateur dans une question d'agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionOption {

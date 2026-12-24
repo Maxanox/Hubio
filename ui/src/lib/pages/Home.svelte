@@ -299,7 +299,7 @@
 	/** Un point attend l'utilisateur : d'après l'état en direct de son thread s'il en a un. */
 	const waitingPoint = (p: HomeBriefPoint) => {
 		const t = threadOf(p);
-		return t ? isWaiting(t) : !!p.waiting && p.thread === undefined;
+		return t ? isWaiting(t) : !!p.waiting && p.thread === undefined && !p.hub;
 	};
 	const briefWaiting = $derived(brief?.points.some(waitingPoint) ?? false);
 	/** Something waits and it doesn't say so, whether it came after or was
@@ -494,7 +494,7 @@
 						{@const awaiting = waitingPoint(p)}
 						<li>
 							<button disabled={!t && !p.hub} onclick={() => (t ? (openThreadId = t.id) : p.hub && goto(resolve('/hub') + '?id=' + encodeURIComponent(p.hub)))}>
-								<span class={['bullet', awaiting && 'pending']}></span>
+								<span class={['bullet', awaiting && 'pending', !!p.hub && lateHubs.some((g) => g.hub === p.hub) && 'late']}></span>
 								<span class="text">{p.text}</span>
 								{#if t && awaiting}<span class="nN pending">waiting for you</span>
 								{:else if t && t.state === 'done'}<span class="nN"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> done</span>

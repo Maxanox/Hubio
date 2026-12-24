@@ -304,6 +304,12 @@ impl<P: Port> Pilot<'_, P> {
                         .collect()
                 })
                 .unwrap_or_default(),
+            lists: history["lists"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(open_list)
+                .collect(),
         })
     }
 
@@ -554,6 +560,32 @@ pub fn serve_many<P: Port>(
     })
 }
 
+/// An unfinished task list on one line: `[id] title: [x] done; [~] in progress; [ ] to do`.
+fn open_list(list: &Value) -> Option<String> {
+    let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let items: Vec<String> = list["items"]
+        .as_array()?
+        .iter()
+        .filter_map(|i| {
+            let mark = match i["status"].as_str() {
+                Some("done") => "x",
+                Some("in_progress") => "~",
+                _ => " ",
+            };
+            Some(format!("[{mark}] {}", line(i["title"].as_str()?)))
+        })
+        .collect();
+    let title = list["title"]
+        .as_str()
+        .map(|t| format!("{}: ", line(t)))
+        .unwrap_or_default();
+    Some(format!(
+        "[{}] {title}{}",
+        list["id"].as_str()?,
+        items.join("; ")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,13 +663,20 @@ mod tests {
             Cœur(json!({"hub": "a", "exchanges": [
                 {"request": "Trouve un hôtel", "reply": "L'Hôtel Alfama"},
                 {"request": "Lu le web", "reply": null}
-            ]})),
+            ], "lists": [{"id": "7", "title": "Trip", "items": [
+                {"title": "Book\nthe train", "status": "done"},
+                {"title": "Book the hotel", "status": "pending"}
+            ]}]})),
             &mut sleep,
         );
         let ctx = p.hub_context(9).unwrap();
         assert_eq!(ctx.hub.as_deref(), Some("a"));
         assert_eq!(ctx.exchanges[0].reply, "L'Hôtel Alfama");
         assert_eq!(ctx.exchanges[1].reply, "");
+        assert_eq!(
+            ctx.lists,
+            ["[7] Trip: [x] Book the train; [ ] Book the hotel"]
+        );
         assert_eq!(
             ctx.messages()[3].joined_text(),
             crate::machine::REPLY_NOT_RECALLED

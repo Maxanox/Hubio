@@ -23,26 +23,24 @@
 
 <script lang="ts">
 	// Les pastilles flottantes en bas du fil de la conversation, juste
-	// au-dessus du champ (comme dans l'app Claude), et le bouton pour
-	// redescendre quand on a remonté le fil.
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+	// au-dessus du champ (comme dans l'app Claude), et où en est Hubio quand
+	// on a remonté le fil.
+	import type { Snippet } from 'svelte';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 
 	let {
 		chips,
-		far,
-		ondown
+		status
 	}: {
 		chips: Chip[];
-		/** On a remonté le fil au-delà du seuil : le bouton pour redescendre apparaît. */
-		far: boolean;
-		ondown: () => void;
+		/** Ce qui s'ajoute quand on a remonté le fil (../FeedStatus.svelte). */
+		status?: Snippet;
 	} = $props();
 </script>
 
-{#if chips.length > 0 || far}
+{#if chips.length > 0 || status}
 	<div class="chips">
 		{#each chips as p (p.key)}
 			{@const Icon = p.icon}
@@ -59,11 +57,7 @@
 				</span>
 			{/if}
 		{/each}
-		{#if far}
-			<button type="button" class="chip bottom hb-rise-in" aria-label="Scroll to the latest message" title="Scroll to the latest message" onclick={ondown}>
-				<ArrowDownIcon class="size-4" color={ink.text} data-n={n()} />
-			</button>
-		{/if}
+		{@render status?.()}
 	</div>
 {/if}
 
@@ -118,12 +112,5 @@
 	}
 	.chip.attention {
 		color: var(--hb-warn);
-	}
-	/* Le bouton pour redescendre : un rond, à la suite des pastilles. */
-	.chip.bottom {
-		justify-content: center;
-		width: 2rem;
-		padding: 0;
-		color: var(--hb-text);
 	}
 </style>

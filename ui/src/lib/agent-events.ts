@@ -59,6 +59,16 @@ export interface TodoItem {
 	status: TodoStatus;
 }
 
+/** One of an agent's task lists: a conversation can hold several, and a later
+ *  reply can pick one up again (#lib/todo-lists.ts). */
+export interface TodoList {
+	id: string;
+	title?: string;
+	items: TodoItem[];
+	/** The journal event that last wrote it. */
+	updated: number;
+}
+
 export type PatchOp =
 	| { op: 'add'; path: string; value: unknown }
 	| { op: 'remove'; path: string }
