@@ -29,6 +29,7 @@
 	import { inBricks } from '../widget/widget.js';
 	import Reply from '../Reply.svelte';
 	import { tick } from '#lib/tick.js';
+	import { boxes } from '#lib/boxes.js';
 	import AgendaBlock from '../agenda/AgendaBlock.svelte';
 	import SiteMark from './SiteMark.svelte';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
@@ -158,6 +159,13 @@
 			? fileUrl({ path: m.target, modified_ms: preview.modified_ms ?? 0 }, large ? 1000 : 560)
 			: null
 	);
+	/** How far a to-do list is, when the whole doc is there to count. */
+	const todo = $derived.by(() => {
+		if (m?.kind !== 'doc' || !preview?.text || preview.truncated) return null;
+		const all = boxes(preview.text);
+		return all.length > 1 ? { done: all.filter((b) => b.done).length, all: all.length } : null;
+	});
+
 	/** The picture that can't be drawn. */
 	let broken = $state<string | null>(null);
 
@@ -220,6 +228,8 @@
 					<XIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
 			</span>
+		{:else if todo}
+			<span class="kind" title="{todo.done} of {todo.all} done">{todo.done}/{todo.all}</span>
 		{:else if kind}
 			<span class="kind">{kind}</span>
 		{/if}

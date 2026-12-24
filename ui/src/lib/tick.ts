@@ -6,7 +6,7 @@ import { boxes } from './boxes.js';
 
 /** Ticks the `nth` box of the doc shown as `text`. False: it could not. */
 export async function tick(path: string, text: string, nth: number, done: boolean): Promise<boolean> {
-	const said = boxes(text)[nth];
+	const said = boxes(text)[nth]?.text;
 	if (said === undefined) return false;
 	try {
 		await core.filesChange({ action: 'tick', path, nth, text: said, done });
