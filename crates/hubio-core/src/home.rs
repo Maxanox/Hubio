@@ -1593,9 +1593,10 @@ impl Core {
         let local = LocalTime::at(now);
         let moment_key = format!("{} {}", local.day_key(), local.moment());
         let since = now.saturating_sub(sched.last_run_ms);
-        let held = since < MIN_GAP_MS
-            || self.rests(now)
-            || (sched.day == local.day_key() && sched.runs_today >= MAX_RUNS_PER_DAY);
+        let held = since < MIN_GAP_MS || self.rests(now);
+        // A busy day never costs the brief of the evening: only what happens
+        // in between is counted.
+        let full = sched.day == local.day_key() && sched.runs_today >= MAX_RUNS_PER_DAY;
         let reason = if requested {
             Some("the user asked for it from the Home".to_owned())
         } else if held {
@@ -1603,6 +1604,7 @@ impl Core {
         } else if sched.moment != moment_key && local.moment() != "night" {
             Some(format!("it's {} now", local.moment()))
         } else if let Some(e) = &sched.pending_event
+            && !full
             && since >= EVENT_GAP_MS
         {
             Some(e.clone())
@@ -2160,6 +2162,18 @@ mod tests {
             .map(|h| later + h * 3_600_000)
             .find(|&ms| LocalTime::at(ms).moment() != "night")
             .unwrap();
+        // A full day still gets the brief of its evening, not one more event.
+        let sched = &mut core.home.schedule;
+        sched.day = LocalTime::at(day).day_key();
+        sched.runs_today = MAX_RUNS_PER_DAY;
+        sched.moment = format!("{} {}", sched.day, LocalTime::at(day).moment());
+        sched.pending_event = Some("a thread is done".into());
+        (sched.last_run_ms, sched.task) = (0, None);
+        assert_eq!(core.home_tick(day).unwrap(), None);
+        core.home.schedule.moment = "before".into();
+        let more = core.home_tick(day).unwrap().expect("the evening's");
+        user(&mut core, "cancel_task", json!({"task": more}));
+        core.home.schedule.last_run_ms = 0;
         core.cloud_limit("429: requests per day limit exceeded", day);
         assert!(core.rests(day + 59 * 60_000) && !core.rests(day + 61 * 60_000));
         core.home.schedule.moment.clear();

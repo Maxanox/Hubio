@@ -99,7 +99,7 @@ Par défaut, Hubio tient le Home à jour (maquettes `home/v6/`, validées le
   en le demandant à Hubio dans sa conversation (« update the brief », « put
   the game higher »).
 
-Au plus 12 passages par jour (hors demandes), jamais deux en même temps,
+Au plus 12 passages par jour (hors demandes et changements de moment), jamais deux en même temps,
 au moins 5 minutes entre deux. Le cœur vérifie toutes les 5 secondes s'il est
 temps (`home_tick`, fil de `serve_listener`).
 
