@@ -1140,7 +1140,10 @@ impl Core {
                 && let Some((words, all)) = self.agenda_question(tool, args)
             {
                 // A title that is cut doesn't say it all.
-                whole = all && words.iter().all(|(w, data)| !data || w.chars().count() <= 40);
+                whole = all
+                    && words
+                        .iter()
+                        .all(|(w, data)| !data || w.chars().count() <= 40);
                 what = words
                     .iter()
                     .map(|(w, data)| if *data { d(w, 40) } else { t(w) })
@@ -1157,13 +1160,7 @@ impl Core {
                         what = vec![t("Send a message to "), hub, t("?")];
                     }
                     (Some(hubio_tools::hub::ADD_TOOL), Some(target)) => {
-                        what = vec![
-                            t("Put "),
-                            d(file_name(target), 40),
-                            t(" in "),
-                            hub,
-                            t("?"),
-                        ];
+                        what = vec![t("Put "), d(file_name(target), 40), t(" in "), hub, t("?")];
                     }
                     _ => {}
                 }

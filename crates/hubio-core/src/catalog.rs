@@ -1376,8 +1376,10 @@ impl Core {
         // kept): what it showed is given while it is fresh.
         if id == crate::web_pages::VISIT {
             anyhow::ensure!(self.visit_text().is_some(), "{id} is gone");
-            return Ok(json!({"id": id, "ref": id, "kind": "page", "scope": "", "origin": "user",
-                             "labels": {"untrusted": true}}));
+            return Ok(
+                json!({"id": id, "ref": id, "kind": "page", "scope": "", "origin": "user",
+                             "labels": {"untrusted": true}}),
+            );
         }
         self.refresh_catalog();
         let Some(row) = self.index.entity_id(id)? else {

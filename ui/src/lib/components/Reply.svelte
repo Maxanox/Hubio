@@ -5,7 +5,8 @@
 	// Les formules ($…$, $$…$$, \(…\), \[…\]) rendues par KaTeX, en
 	// HTML et CSS seulement (pas de MathML).
 	import KatexMath from 'svelte-streamdown/math';
-	import { linkedFiles } from '#lib/file-links.js';
+	import { linkedFiles, picturesIn } from '#lib/file-links.js';
+	import { fileUrl } from '#lib/files.js';
 	import { OBJECT_START, NAMES, leadingObject } from '#lib/objects.js';
 	import { splitViews, parseView, plainText } from '#lib/view.js';
 	import ObjectChip from './ObjectChip.svelte';
@@ -80,7 +81,7 @@
 		`^([ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)?)(?=<(?:${NAMES.join('|')})\\b)`,
 		'gm'
 	);
-	const readable = (md: string) => linkedFiles(md).replace(FRONT, '$1\u200B');
+	const readable = (md: string) => linkedFiles(picturesIn(md, (path) => fileUrl({ path, modified_ms: 0 }))).replace(FRONT, '$1\u200B');
 
 	// Les objets de l'OS qu'un agent peut citer dans sa réponse : la liste
 	// fermée de #lib/objects.ts, rendue en pastilles. Tout autre nom de
@@ -116,11 +117,11 @@
 				<p>{plainText(m.source)}</p>
 			{/if}
 		{:else}
-			<Streamdown blockedLink="label" content={readable(m.text)} baseTheme="shadcn" static={!streaming} extensions={[objects]} components={{ math: KatexMath }} katexConfig={{ throwOnError: false }}>
+			<Streamdown blockedLink="label" allowedImagePrefixes={['hubio://file/']} content={readable(m.text)} baseTheme="shadcn" static={!streaming} extensions={[objects]} components={{ math: KatexMath }} katexConfig={{ throwOnError: false }}>
 				<!-- Dans une phrase : notre extension. -->
 				{#snippet children({ token })}
 					{#if token.type === 'hubio-object'}
-						<ObjectChip object={{ tag: token.tag, id: String(token.id), label: String(token.label ?? '') }} {onthread} />
+						<ObjectChip object={{ tag: token.tag, id: String(token.id), label: String(token.label ?? '') }} {onthread} pictures />
 					{/if}
 				{/snippet}
 				<!-- Seule sur sa ligne : une balise est un bloc pour svelte-streamdown.
@@ -131,7 +132,7 @@
 					{@const name = [props?.label, props?.name, props?.title].find((v) => typeof v === 'string')}
 					{#if tag && id}
 						<!-- Pas de paragraphe : dans une puce de liste, la pastille reste sur la ligne de la puce. -->
-						<ObjectChip object={{ tag, id, label: typeof name === 'string' ? name : '' }} {onthread} />
+						<ObjectChip object={{ tag, id, label: typeof name === 'string' ? name : '' }} {onthread} pictures />
 					{:else if children}
 						{@render children()}
 					{:else if typeof name === 'string'}

@@ -887,7 +887,7 @@
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="body">
-					<div class={['feed hb-chat-feed', (appChips.length > 0 || (!session.omniscient && (session.here?.chips.length ?? 0) > 0)) && 'with-chips']} bind:this={feed} onscroll={measure}>
+					<div class={['feed hb-chat-feed', (appChips.length > 0 || (!session.omniscient && (session.here?.chips.length ?? 0) > 0)) && 'with-chips']} bind:this={feed} onscroll={measure} onloadcapture={() => !far && atBottom()}>
 						{#if unknown}<p class="empty">Unknown command: /{unknown}. Type “/” to see the ones that exist.</p>{/if}
 						{#if session.exchanges.length === 0 && session.needsModel}
 							<ModelSetup />

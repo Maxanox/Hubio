@@ -276,6 +276,9 @@ pub enum FileReceive {
         /// A picture of the screen the user took: with their pictures.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         screenshot: bool,
+        /// A picture the user put in a doc: beside their docs.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        in_doc: bool,
     },
     /// `data`: base64.
     Data {

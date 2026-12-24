@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { linkedFiles } from '../src/lib/file-links.ts';
+import { linkedFiles, picturesIn, placed } from '../src/lib/file-links.ts';
 
 const chip = (path: string, label: string) => `<File id="${path}">${label}</File>`;
 
@@ -36,4 +36,17 @@ test('the rest is left alone', () => {
 	])
 		assert.equal(linkedFiles(md), md, md);
 	assert.equal(linkedFiles('```\n[a](~/a)\n```\n[b](~/b)'), '```\n[a](~/a)\n```\n' + chip('~/b', 'b'));
+});
+
+test('what a doc names beside it is found from elsewhere', () => {
+	const dir = '~/Documents/Docs';
+	const cases: [string, string][] = [
+		['![](<Pictures/a b.png>)', '![](<~/Documents/Docs/Pictures/a b.png>)'],
+		['[G](Garden%20plans.md) and [x](https://a.fr/b)', '[G](<~/Documents/Docs/Garden plans.md>) and [x](https://a.fr/b)'],
+		['[t](~/a.md) [h](#h) `[c](d.md)`', '[t](~/a.md) [h](#h) `[c](d.md)`'],
+		['see [[Garden plans]]', 'see Garden plans']
+	];
+	for (const [md, expected] of cases) assert.equal(placed(md, dir), expected, md);
+	const url = (path: string) => `hubio://file/${path}`;
+	assert.equal(picturesIn('![a](<~/a b.png>) ![b](https://b.c/d.png) [n](~/a.png)', url), '![a](<hubio://file/~/a b.png>) ![b](https://b.c/d.png) [n](~/a.png)');
 });

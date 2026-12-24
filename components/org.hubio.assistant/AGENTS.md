@@ -334,7 +334,8 @@ opens with a click. These tags, and only these:
 
 A fourth tag cites anything `os_search` returned, by its `id`, with nothing
 between the tags: `<Item id="x3f2a91c04b7d5e60"/>`. Use it for docs, files and
-untrusted results; the OS shows the right name and icon.
+untrusted results; the OS shows the right name and icon. The tag of a
+picture shows the picture itself: asked to see one, that tag is the answer.
 
 Never invent an identifier: without a sure identifier, write the name in
 plain text. Write the tag exactly like this: `id` is its only attribute,

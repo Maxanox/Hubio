@@ -10,7 +10,8 @@
 
 <script lang="ts">
 	import type { PendingRequest, Resolution, Task, WebPageRecord } from '#lib';
-	import { fileUrl, kindOf } from '#lib/files.js';
+	import { placed } from '#lib/file-links.js';
+	import { fileUrl, kindOf, parentOf } from '#lib/files.js';
 	import {
 		memberName,
 		docLines,
@@ -262,7 +263,7 @@
 						onclick={(e) => openDoc(e)}
 						onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), openDoc(e))}
 					>
-						<Reply text={preview.text} />
+						<Reply text={placed(preview.text, parentOf(m.target) ?? '~')} />
 					</div>
 				{:else if fileKind === 'code' || fileKind === 'sheet'}
 					<pre>{preview.text.split('\n').slice(0, rows + 4).join('\n')}</pre>

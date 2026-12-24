@@ -1794,12 +1794,29 @@ mod tests {
         assert!(ok(&brief), "{brief}");
         // It speaks of what waited when it read the facts, even if the user
         // answered before it was written.
-        assert_eq!(core.home.brief.as_ref().unwrap().approvals, Vec::<RequestId>::new());
+        assert_eq!(
+            core.home.brief.as_ref().unwrap().approvals,
+            Vec::<RequestId>::new()
+        );
         core.home.facts_given = Some((t, vec![7]));
-        let late = tool(&mut core, HUBIO, t, "2b", "home_brief", json!({"headline": "One thread is waiting.", "points": []}));
+        let late = tool(
+            &mut core,
+            HUBIO,
+            t,
+            "2b",
+            "home_brief",
+            json!({"headline": "One thread is waiting.", "points": []}),
+        );
         assert!(ok(&late), "{late}");
         assert_eq!(core.home.brief.as_ref().unwrap().approvals, vec![7]);
-        let undone = tool(&mut core, HUBIO, t, "2c", "changes_undo", json!({"changes": [format!("{t}:2b")]}));
+        let undone = tool(
+            &mut core,
+            HUBIO,
+            t,
+            "2c",
+            "changes_undo",
+            json!({"changes": [format!("{t}:2b")]}),
+        );
         assert!(ok(&undone), "{undone}");
         let arranged = tool(&mut core, HUBIO, t, "3", "home_arrange", games_first());
         assert!(ok(&arranged), "{arranged}");

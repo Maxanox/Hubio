@@ -165,6 +165,9 @@ de `app_create`. Tout est dans [pulse.md](pulse.md).
 | `hubio://system/untag?path=` | Dans un hub : le doc perd l'étiquette du hub (le fichier reste) |
 | `hubio://system/content-box?x=&width=` | Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de la vue) : la barre d'intention s'y centre |
 | `hubio://system/open?path=` | Apps du système seulement, juste après un clic : ouvre un fichier (`~/…`) là où il se lit (une autre app, ou Files) |
+| `hubio://system/picture?path=` | Apps du système seulement : une image de `~/Documents/Docs/` ou `~/Pictures/`, à mettre dans un `<img>` |
+| `hubio://system/paste_picture?name=` | Apps du système seulement : range l'image copiée dans `~/Documents/Docs/Pictures` et rend son chemin (`null` : pas d'image copiée) |
+| `hubio://system/add_picture?step=start\|data\|end` | Apps du système seulement : y range l'image que l'utilisateur vient de choisir |
 
 Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la
 session de l'accueil (`hubio://shell/…`), l'interface (`hubio://ui/…`) et les

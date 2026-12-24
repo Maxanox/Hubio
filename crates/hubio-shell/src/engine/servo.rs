@@ -950,6 +950,9 @@ impl State {
                 ViewCommand::Zoom { view, zoom } => self.zoom(view, zoom),
                 ViewCommand::Capture => self.capture(),
                 ViewCommand::CopyPicture(picture) => {
+                    if let Some(views) = &self.views {
+                        views.captures.copied(Some(picture.clone()));
+                    }
                     system_clipboard(|c| {
                         c.set_image(arboard::ImageData {
                             width: picture.width() as usize,
@@ -2112,6 +2115,7 @@ impl ClipboardDelegate for Clipboard {
     fn set_text(&self, _: WebView, text: String) {
         if let Some(views) = &self.views {
             views.clips.remember(&text);
+            views.captures.copied(None);
         }
         system_clipboard(|c| c.set_text(text));
     }

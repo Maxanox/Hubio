@@ -598,6 +598,8 @@ function blockElement(b) {
       return;
     }
     if (ev.target.closest && ev.target.closest("a")) return;
+    // A picture alone: chosen, not opened as text.
+    if (isPicture(b)) return div.focus();
     // Un glisser pour sélectionner du texte n'ouvre pas l'édition.
     const sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && String(sel).trim()) return;
@@ -987,6 +989,9 @@ function renderBlocks() {
   }
 }
 
+/** A block that is a picture, and nothing else. */
+const isPicture = (b) => /^\s*!\[[^\]\n]*\]\((<[^<>\n]+>|[^)\s]+)\)\s*$/.test(b.markdown || "");
+
 /** From the keyboard too: Tab goes from block to block, Enter writes there. */
 function reachable(el, b) {
   if (READ_ONLY || b.pending) return;
@@ -995,6 +1000,10 @@ function reachable(el, b) {
     if (ev.target !== el || ev.ctrlKey || ev.altKey) return;
     const next = { ArrowDown: el.nextElementSibling, ArrowUp: el.previousElementSibling }[ev.key];
     if (ev.key === "Enter") writing.open(b.id);
+    else if (isPicture(b) && (ev.key === "Delete" || ev.key === "Backspace")) {
+      writing.replace(b, "");
+      message("Picture removed from the doc. History has the version before.");
+    }
     else if (next?.classList.contains("block")) next.focus();
     else return;
     ev.preventDefault();
@@ -1606,6 +1615,19 @@ ui.preview.addEventListener("click", (ev) => {
   const a = ev.target.closest && ev.target.closest("a[data-file], a[data-title]");
   if (a) follow(a);
 });
+ui.preview.addEventListener("dblclick", (ev) => {
+  const img = ev.target.closest && ev.target.closest("img.picture");
+  if (img) hubio.openFile(img.dataset.file).catch((e) => message(e.message, true));
+});
+// A picture that is gone says so, where it was.
+ui.preview.addEventListener("error", (ev) => {
+  const img = ev.target;
+  if (!img.classList?.contains("picture")) return;
+  const p = document.createElement("span");
+  p.className = "picture-gone";
+  p.textContent = `Picture not found: ${nameOf(img.dataset.file)}`;
+  img.replaceWith(p);
+}, true);
 ui.preview.addEventListener("scroll", markOutline);
 
 ui.filter.addEventListener("input", renderList);

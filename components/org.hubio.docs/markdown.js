@@ -46,6 +46,20 @@ window.markdown = (() => {
     return `<span class="link" title="${escape(to)}">${html}</span>`;
   }
 
+  /** A picture beside the docs, or among the user's: drawn by the shell. One of
+   *  the Web is only named: a doc loads nothing from there. */
+  function picture(to, alt) {
+    if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(to)) return link(to, escape(alt || to));
+    let path = to;
+    try {
+      path = decodeURIComponent(to);
+    } catch {
+      // A lone %: the name as it is.
+    }
+    if (!path.startsWith("~/")) path = `~/Documents/Docs/${path.replace(/^\.\//, "")}`;
+    return `<img class="picture" data-file="${escape(path)}" alt="${escape(alt)}" src="hubio://system/picture?path=${encodeURIComponent(path)}">`;
+  }
+
   /** What follows an address in a sentence is not in it. */
   function bare(url) {
     let end = /[.,;:!?'"»…*_~]*$/.exec(url).index;
@@ -71,6 +85,7 @@ window.markdown = (() => {
     let s = escape(
       text
         .replace(/`([^`]+)`/g, (_, c) => keep(`<code>${escape(c)}</code>`))
+        .replace(/!\[([^\]\n]*)\]\((?:<([^<>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))\)/g, (_, alt, a, b) => keep(picture(a ?? b, alt)))
         .replace(/\[([^\]]+)\]\((?:<([^<>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))\)/g, (_, label, a, b) =>
           keep(link(a ?? b, styled(escape(label)))))
         .replace(/\[\[([^\[\]\n]+)\]\]/g, (_, name) =>
@@ -237,8 +252,10 @@ window.markdown = (() => {
       .filter((l) => l.trim() && !/^#{1,6}\s/.test(l) && !/^\s*(```|[-*_]{3,}\s*$|\|)/.test(l))
       .map((l) => l
         .replace(/^\s*([-*+>]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "")
-        .replace(/\[([^\]]+)\]\((?:<[^<>\n]+>|[^)\s]+)\)/g, "$1")
-        .replace(/[*_`#$]/g, ""))
+        .replace(/!?\[([^\]]*)\]\((?:<[^<>\n]+>|[^)\s]+)\)/g, "$1")
+        .replace(/\[\[([^\]\n]+)\]\]/g, "$1")
+        .replace(/[*_`#$]/g, "").trim())
+      .filter(Boolean)
       .join(" ")
       .slice(0, 120);
   }

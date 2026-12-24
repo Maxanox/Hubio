@@ -8,7 +8,8 @@
 	// The page learns nothing of them but what is chosen.
 	import { onMount } from 'svelte';
 	import { core, type FileEntry } from '#lib';
-	import { dateText, extension, matches, parentOf, sizeText, sorted, trail } from '#lib/files.js';
+	import { dateText, extension, matches, nameOf, parentOf, sizeText, sorted, trail } from '#lib/files.js';
+	import { RECENT } from '#lib/files.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import FileIcon from '#lib/components/files/FileIcon.svelte';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -39,17 +40,15 @@
 
 	const wanted = $derived(endings.map((e) => e.replace(/^\*?\./, '').toLowerCase()).filter(Boolean));
 	const fits = (e: FileEntry) => !wanted.length || wanted.includes(extension(e.name));
+	const kept = $derived(entries.filter((e) => (e.dir || all || fits(e)) && (!filter.trim() || matches(e.name, filter))));
 	const shown = $derived(
-		sorted(
-			entries.filter((e) => (e.dir || all || fits(e)) && (!filter.trim() || matches(e.name, filter))),
-			filter.trim() || dir !== '~/Downloads' ? { by: 'name', back: false } : { by: 'date', back: false }
-		)
+		dir === RECENT ? kept : sorted(kept, { by: filter.trim() || dir !== '~/Downloads' ? 'name' : 'date', back: false })
 	);
 	const hidden = $derived(entries.filter((e) => !e.dir && !fits(e)).length);
 
 	async function go(to: string): Promise<boolean> {
 		try {
-			const l = await core.files(to);
+			const l = to === RECENT ? { dir: to, ...(await core.filesRecent()) } : await core.files(to);
 			dir = l.dir;
 			entries = l.entries;
 			chosen = [];
@@ -63,6 +62,8 @@
 		}
 	}
 	onMount(async () => {
+		// What was just made or saved is often what one sends.
+		if ((await go(RECENT)) && shown.length) return;
 		for (const d of [lastDir, '~/Downloads', '~']) if (d && (await go(d))) break;
 	});
 
@@ -76,7 +77,7 @@
 		sending = true;
 		error = '';
 		try {
-			lastDir = dir;
+			if (dir !== RECENT) lastDir = dir;
 			await choose(paths);
 		} catch (e) {
 			error = (e as Error).message;
@@ -125,7 +126,9 @@
 		<input class="hb-input" bind:value={filter} placeholder="Filter" aria-label="Filter" {@attach focus} />
 	</div>
 	<div class="trail">
-		{#each dir ? trail(dir) : [] as t, i (t.path)}
+		<button type="button" class={[dir === RECENT && 'on']} onclick={() => go(RECENT)}>Recent</button>
+		<span class="between"></span>
+		{#each trail(dir && dir !== RECENT ? dir : '~') as t, i (t.path)}
 			{#if i}<ChevronRightIcon class="size-3" color={ink.faint} data-n="chooser-{i}" />{/if}
 			<button type="button" onclick={() => go(t.path)}>{t.name}</button>
 		{/each}
@@ -143,6 +146,7 @@
 			>
 				<FileIcon entry={e} thumb={64} />
 				<span class="name">{e.name}</span>
+				{#if dir === RECENT}<span class="date">{nameOf(parentOf(e.path) ?? '~')}</span>{/if}
 				<span class="date">{dateText(e.modified_ms, now)}</span>
 				<span class="size">{e.dir ? '' : sizeText(e.size)}</span>
 			</button>
@@ -206,6 +210,16 @@
 		background: none;
 		color: var(--hb-text-2);
 		font: inherit;
+	}
+	.trail button.on {
+		background: var(--hb-surface-strong);
+		color: var(--hb-text);
+	}
+	.between {
+		width: 1px;
+		height: 0.875rem;
+		margin: 0 0.25rem;
+		background: var(--hb-line-strong);
 	}
 	.trail button:hover {
 		background: var(--hb-surface-hover);

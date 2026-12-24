@@ -17,6 +17,9 @@ const SMALLEST: u32 = 4;
 struct State {
     last: u64,
     picture: Option<(u64, Arc<RgbaImage>)>,
+    /// The last part copied, until something else is: what to paste where the
+    /// system has no clipboard.
+    copied: Option<Arc<RgbaImage>>,
 }
 
 #[derive(Default)]
@@ -70,6 +73,26 @@ impl Captures {
         let mut out = Cursor::new(Vec::new());
         opaque(&picture).write_to(&mut out, ImageFormat::Bmp).ok()?;
         Some(out.into_inner())
+    }
+
+    pub fn copied(&self, picture: Option<Arc<RgbaImage>>) {
+        self.lock().copied = picture;
+    }
+
+    /// The picture in the clipboard. `None` when it holds text: that is what
+    /// is pasted.
+    pub fn pasted(&self) -> Option<Arc<RgbaImage>> {
+        #[cfg(feature = "servo")]
+        if let Ok(mut clipboard) = arboard::Clipboard::new() {
+            if clipboard.get_text().is_ok_and(|t| !t.is_empty()) {
+                return None;
+            }
+            if let Ok(i) = clipboard.get_image() {
+                let (w, h) = (i.width as u32, i.height as u32);
+                return RgbaImage::from_raw(w, h, i.bytes.into_owned()).map(Arc::new);
+            }
+        }
+        self.lock().copied.clone()
     }
 
     /// The part chosen.

@@ -902,8 +902,7 @@ impl Views {
             let open: Vec<u64> = s.open.iter().map(|v| v.id).chain(visit).collect();
             s.page_reads
                 .retain(|(v, _, _)| *v != id && open.contains(v));
-            let page =
-                visit == Some(id) || s.open.iter().any(|v| v.id == id && v.web.is_some());
+            let page = visit == Some(id) || s.open.iter().any(|v| v.id == id && v.web.is_some());
             if page {
                 s.page_read_next += 1;
                 let read = s.page_read_next;

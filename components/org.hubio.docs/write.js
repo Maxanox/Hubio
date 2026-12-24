@@ -551,6 +551,8 @@ const writing = (() => {
       stop();
       if (key.toLowerCase() === "y" || ev.shiftKey) turn(f, f.future, f.past);
       else turn(f, f.past, f.future);
+    } else if (ctrl && !ev.altKey && !ev.shiftKey && key.toLowerCase() === "v") {
+      pastePicture();
     } else if (ctrl && !ev.altKey && !isPlain(f.kind) && ["b", "i"].includes(key.toLowerCase())) {
       stop();
       wrap(f, key.toLowerCase() === "b" ? "**" : "*");
@@ -875,7 +877,7 @@ const writing = (() => {
   const CHOICES = [
     ["Text", "p", ""], ["Title", "h1", "# "], ["Heading", "h2", "## "], ["Small heading", "h3", "### "],
     ["Bulleted list", "bullet", "- "], ["Numbered list", "number", "1. "], ["To-do list", "task", "- [ ] "],
-    ["Quote", "quote", "> "], ["Table", "table"], ["Code", "code"], ["Formula", "math"], ["Divider line", "rule"],
+    ["Quote", "quote", "> "], ["Table", "table"], ["Picture", "picture"], ["Code", "code"], ["Formula", "math"], ["Divider line", "rule"],
   ];
 
   const menu = (() => {
@@ -949,6 +951,70 @@ const writing = (() => {
     return { isOpen, close, look, pressed: onKey };
   })();
 
+  /** Where the next block goes, even if the caret leaves meanwhile. */
+  function nextPlace() {
+    const doc = state.doc;
+    if (!flow) {
+      const list = shown();
+      return { doc, ...placeAt(list, list.length) };
+    }
+    return flow.id || flow.text.trim() ? { doc, prev: flow } : { doc, prev: flow.prev, above: flow.above };
+  }
+
+  /** A block made at once, and the caret after it. */
+  function insert(place, markdown) {
+    if (place.doc !== state.doc) return message("Another doc is open: the picture is not in it.", true);
+    const empty = flow && !flow.id && !flow.text.trim();
+    if (flow && !empty) leave(flow);
+    if (!empty) start(make(place));
+    const f = flow;
+    Object.assign(f, { kind: "raw", mark: "", indent: "", text: markdown });
+    f.field.value = f.text;
+    leave(f);
+    start(make({ prev: f }));
+  }
+
+  /** `~/Documents/Docs/Pictures/a b.png`, as a doc beside it says it. */
+  const pictureIn = (path, alt) =>
+    `![${alt.replace(/[\[\]\n]/g, " ").trim()}](<${path.replace(/^~\/Documents\/Docs\//, "")}>)`;
+
+  function choosePicture() {
+    const place = nextPlace();
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/gif,image/webp,.png,.jpg,.jpeg,.gif,.webp,.bmp,.svg";
+    input.multiple = true;
+    input.style.display = "none";
+    document.body.appendChild(input);
+    input.addEventListener("change", async () => {
+      input.remove();
+      for (const file of input.files) {
+        try {
+          const path = await hubio.addPicture(file);
+          insert(place, pictureIn(path, file.name.replace(/\.[^.]+$/, "")));
+          place.prev = flow.prev;
+        } catch (e) {
+          message(`Couldn't add ${file.name}: ${e.message}`, true);
+        }
+      }
+    });
+    input.click();
+  }
+
+  /** Ctrl+V: a picture, if that is what was copied. Text goes in by itself. */
+  async function pastePicture() {
+    const place = nextPlace();
+    const at = new Date();
+    const two = (n) => String(n).padStart(2, "0");
+    const name = `Picture ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} at ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}.png`;
+    try {
+      const path = await hubio.pastePicture(name);
+      if (path) insert(place, pictureIn(path, ""));
+    } catch (e) {
+      message(`Couldn't paste the picture: ${e.message}`, true);
+    }
+  }
+
   function pick(f, [name, kind, mark, doc]) {
     menu.close();
     if (kind === "doc") {
@@ -957,6 +1023,10 @@ const writing = (() => {
       return become(f, { text: f.text.slice(0, doc.from) + link + rest }, doc.from + link.length);
     }
     if (mark !== undefined) return become(f, { kind, mark, text: "" }, 0);
+    if (kind === "picture") {
+      become(f, { kind: "p", mark: "", text: "" }, 0);
+      return choosePicture();
+    }
     if (kind === "code") return become(f, { kind, mark: "```\n", end: "\n```", text: "" }, 0);
     if (kind === "math") return become(f, { kind, mark: "$$\n", end: "\n$$", text: "" }, 0);
     Object.assign(f, { kind: "raw", text: kind === "rule" ? "---" : EMPTY_TABLE });

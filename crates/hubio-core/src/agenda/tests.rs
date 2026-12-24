@@ -371,19 +371,29 @@ fn an_approval_names_what_it_changes() {
             (text, whole)
         })
     };
-    let moved = says("agenda_change", json!({"id": id, "when": "2099-12-24 16:00"}));
-    assert_eq!(moved, Some(("Move Review to Thu 24 Dec, 16:00".into(), true)));
+    let moved = says(
+        "agenda_change",
+        json!({"id": id, "when": "2099-12-24 16:00"}),
+    );
+    assert_eq!(
+        moved,
+        Some(("Move Review to Thu 24 Dec, 16:00".into(), true))
+    );
     let gone = says("agenda_change", json!({"id": id, "mark": "delete"}));
     assert_eq!(gone, Some(("Take Review off your agenda".into(), true)));
     // What these words leave out keeps the full card.
     let renamed = says("agenda_change", json!({"id": id, "title": "Other"}));
-    assert_eq!(renamed, Some(("Change Review in your agenda".into(), false)));
+    assert_eq!(
+        renamed,
+        Some(("Change Review in your agenda".into(), false))
+    );
     let noted = json!({"kind": "todo", "title": "Slides", "note": "http://x.example"});
     assert_eq!(
         says("agenda_add", noted),
         Some(("Add Slides to your agenda".into(), false))
     );
-    let routine = json!({"kind": "routine", "title": "R", "prompt": "p", "when": "2099-12-24 16:00"});
+    let routine =
+        json!({"kind": "routine", "title": "R", "prompt": "p", "when": "2099-12-24 16:00"});
     assert_eq!(says("agenda_add", routine), None);
 }
 

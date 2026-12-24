@@ -710,7 +710,15 @@ impl Bridge {
                 Lane::Queue
             });
         }
-        if rest.starts_with("file/") {
+        if [
+            "file/",
+            "system/picture?",
+            "system/paste_picture",
+            "system/add_picture?",
+        ]
+        .iter()
+        .any(|f| rest.starts_with(f))
+        {
             return Some(Lane::Files);
         }
         // Programs are asked: some take their time (joining a network).
@@ -761,6 +769,12 @@ impl Bridge {
                     "untag" => app_untag(core.as_ref(), own, hub.as_deref(), query),
                     "content-box" => content_box(view.as_ref(), query),
                     "open" => self.open_for_app(view.as_ref(), query),
+                    "picture" | "paste_picture" | "add_picture" => match core {
+                        Some(core) if self.opens_links() => {
+                            doc_picture(core, view.as_ref(), path, query)
+                        }
+                        _ => BridgeResponse::error(403, "this app has no pictures"),
+                    },
                     _ => app_system(core.as_ref(), own, path),
                 };
             }
@@ -1649,44 +1663,15 @@ impl Bridge {
 
     /// Saves a picture of the screen under this name. Returns its path.
     fn save_screenshot(&self, picture: &image::RgbaImage, name: String) -> Result<String, String> {
-        use base64::Engine as _;
-        use hubio_protocol::protocol::FileReceive;
         let Role::Home { core, spare, .. } = &self.role else {
             return Err("reserved for the home screen".into());
         };
         let bytes = crate::captures::png(picture)?;
         let mut own = another(spare.as_ref());
-        let mut ask = |receive: FileReceive| {
-            let request = Request::FileReceive { receive };
-            let answer = match own.as_mut() {
-                Some(link) => link.call(request),
-                None => core.lock().expect("verrou du lien").call(request),
-            };
-            match answer {
-                Ok(r) if r.ok => Ok(r.result.unwrap_or_default()),
-                Ok(r) => Err(r.error.unwrap_or_default()),
-                Err(e) => Err(format!("core unreachable: {e}")),
-            }
-        };
-        let started = ask(FileReceive::Start {
-            name,
-            from: String::new(),
-            screenshot: true,
-        })?;
-        let id = started["id"].as_u64().unwrap_or(0);
-        let mut whole = || {
-            for part in bytes.chunks(8 * 1024 * 1024) {
-                let data = base64::engine::general_purpose::STANDARD.encode(part);
-                ask(FileReceive::Data { id, data })?;
-            }
-            let end = ask(FileReceive::End { id })?;
-            Ok(end["path"].as_str().unwrap_or_default().to_owned())
-        };
-        let end = whole();
-        if end.is_err() {
-            let _ = ask(FileReceive::Cancel { id });
-        }
-        end
+        send_file(&bytes, name, true, |request| match own.as_mut() {
+            Some(link) => link.call(request),
+            None => core.lock().expect("verrou du lien").call(request),
+        })
     }
 
     /// Writes a file of the Web in the user's Downloads folder, in a thread of
@@ -1718,6 +1703,7 @@ impl Bridge {
                 name: wanted.name,
                 from: wanted.from,
                 screenshot: false,
+                in_doc: false,
             });
             let started = match started {
                 Ok(s) => s,
@@ -2019,6 +2005,129 @@ fn call(core: &Mutex<CoreLink>, request: Request) -> BridgeResponse {
     match core.lock().expect("verrou du lien").call(request) {
         Ok(r) => BridgeResponse::json(if r.ok { 200 } else { 422 }, &r),
         Err(e) => BridgeResponse::error(502, format!("core unreachable: {e}")),
+    }
+}
+
+/// Gives a file of the user's to the core, piece by piece. Its path.
+fn send_file(
+    bytes: &[u8],
+    name: String,
+    screenshot: bool,
+    mut call: impl FnMut(Request) -> anyhow::Result<Response>,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    use hubio_protocol::protocol::FileReceive;
+    let mut ask = |receive: FileReceive| match call(Request::FileReceive { receive }) {
+        Ok(r) if r.ok => Ok(r.result.unwrap_or_default()),
+        Ok(r) => Err(r.error.unwrap_or_default()),
+        Err(e) => Err(format!("core unreachable: {e}")),
+    };
+    let started = ask(FileReceive::Start {
+        name,
+        from: String::new(),
+        screenshot,
+        in_doc: !screenshot,
+    })?;
+    let id = started["id"].as_u64().unwrap_or(0);
+    let mut whole = || {
+        for part in bytes.chunks(8 * 1024 * 1024) {
+            let data = base64::engine::general_purpose::STANDARD.encode(part);
+            ask(FileReceive::Data { id, data })?;
+        }
+        let end = ask(FileReceive::End { id })?;
+        Ok(end["path"].as_str().unwrap_or_default().to_owned())
+    };
+    let end = whole();
+    if end.is_err() {
+        let _ = ask(FileReceive::Cancel { id });
+    }
+    end
+}
+
+/// Where the pictures of a doc can be.
+const PICTURE_FOLDERS: &[&str] = &["~/Documents/Docs/", "~/Pictures/"];
+/// A larger file is drawn smaller: a photo is worth many times the page.
+const LARGE_PICTURE: usize = 1_500_000;
+
+/// The pictures of a doc, for the apps of the system:
+/// `picture?path=` draws one, `paste_picture?name=` keeps the one of the
+/// clipboard (no `path` when it holds text, or nothing), and `add_picture`
+/// takes one the user chose, piece by piece (`step=start&name=`,
+/// `step=data&id=&data=`, `step=end&id=`).
+fn doc_picture(
+    core: &Mutex<CoreLink>,
+    view: Option<&(Arc<Views>, u64)>,
+    what: &str,
+    query: &str,
+) -> BridgeResponse {
+    use hubio_protocol::protocol::FileReceive;
+    let ask = |request| match core.lock().expect("verrou du lien").call(request) {
+        Ok(r) if r.ok => Ok(r.result.unwrap_or_default()),
+        Ok(r) => Err(r.error.unwrap_or_default()),
+        Err(e) => Err(format!("core unreachable: {e}")),
+    };
+    let param = |name| query_param(query, name).unwrap_or_default();
+    let kind = |name: &str| {
+        crate::pictures::drawable(name).filter(|_| !name.to_ascii_lowercase().ends_with(".pdf"))
+    };
+    let kept = |path: Option<String>| BridgeResponse::json(200, &json!({"ok": true, "path": path}));
+    if what == "picture" {
+        let path = param("path");
+        let Some(content_type) =
+            kind(&path).filter(|_| PICTURE_FOLDERS.iter().any(|f| path.starts_with(f)))
+        else {
+            return BridgeResponse::error(415, "not a picture of a doc");
+        };
+        let drawn = ask(Request::FileData { path }).and_then(|r| {
+            let bytes = crate::pictures::decode(&r).map_err(|e| e.to_string())?;
+            if bytes.len() < LARGE_PICTURE || content_type == "image/gif" {
+                return Ok((bytes, content_type));
+            }
+            crate::pictures::thumbnail(bytes, content_type, 1024).map_err(|e| e.to_string())
+        });
+        return match drawn {
+            Ok((body, content_type)) => BridgeResponse {
+                status: 200,
+                content_type,
+                body,
+            },
+            Err(e) => BridgeResponse::error(404, e),
+        };
+    }
+    if what == "paste_picture" {
+        let Some(picture) = view.and_then(|(views, _)| views.captures.pasted()) else {
+            return kept(None);
+        };
+        let name = param("name");
+        let sent = crate::captures::png(&picture).and_then(|bytes| {
+            send_file(&bytes, name, false, |r| {
+                core.lock().expect("verrou du lien").call(r)
+            })
+        });
+        return match sent {
+            Ok(path) => kept(Some(path)),
+            Err(e) => BridgeResponse::error(422, e),
+        };
+    }
+    let id = param("id").parse().unwrap_or(0);
+    let receive = match param("step").as_str() {
+        "start" if kind(&param("name")).is_some() => FileReceive::Start {
+            name: param("name"),
+            from: String::new(),
+            screenshot: false,
+            in_doc: true,
+        },
+        "start" => return BridgeResponse::error(415, "not a picture that can be shown"),
+        "data" => FileReceive::Data {
+            id,
+            data: param("data"),
+        },
+        "end" => FileReceive::End { id },
+        _ => return BridgeResponse::error(400, "step: start, data or end"),
+    };
+    match ask(Request::FileReceive { receive }) {
+        Ok(result) => BridgeResponse::json(200, &json!({"ok": true, "result": result})),
+        Err(e) => BridgeResponse::error(422, e),
     }
 }
 

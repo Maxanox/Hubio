@@ -3307,10 +3307,14 @@ mod tests {
         let r = call(&mut core, &general, child, "a2", "hub_add", again);
         assert_eq!(r["status"], "pending", "{r}");
         // A hub the model made up: it is told, the user is not asked.
-        let made_up = json!({"hub": "trip-to-rome", "kind": "doc", "target": "~/Documents/Docs/Another.md"});
+        let made_up =
+            json!({"hub": "trip-to-rome", "kind": "doc", "target": "~/Documents/Docs/Another.md"});
         let r = call(&mut core, &general, child, "a3", "hub_add", made_up);
         assert_eq!(r["status"], "invalid", "{r}");
-        assert!(r.to_string().contains("works in the hub “maths-courses”"), "{r}");
+        assert!(
+            r.to_string().contains("works in the hub “maths-courses”"),
+            "{r}"
+        );
         // Écrire seulement ne rend pas la tâche privée : le nuage reste
         // possible si l'utilisateur le préfère.
         assert!(!core.task(child).unwrap().labels.private);

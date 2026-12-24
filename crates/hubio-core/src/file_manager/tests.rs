@@ -369,6 +369,20 @@ fn a_file_from_the_web_lands_in_downloads_once_whole() {
 }
 
 #[test]
+fn a_picture_for_a_doc_goes_beside_the_docs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let start = json!({"step": "start", "name": "a.png", "from": "", "in_doc": true});
+    for path in ["a.png", "a (1).png"] {
+        let started = receive(&mut core, start.clone());
+        let id = started.result.unwrap()["id"].as_u64().unwrap();
+        let end = receive(&mut core, json!({"step": "end", "id": id}));
+        let path = format!("~/Documents/Docs/Pictures/{path}");
+        assert_eq!(end.result.unwrap()["path"], json!(path));
+    }
+}
+
+#[test]
 fn a_download_stopped_leaves_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());

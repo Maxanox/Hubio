@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 const DOWNLOADS: &str = "~/Downloads";
 /// The pictures of the screen the user took: theirs, not from outside.
 const SCREENSHOTS: &str = "~/Pictures/Screenshots";
+/// The pictures the user put in their docs.
+const DOC_PICTURES: &str = "~/Documents/Docs/Pictures";
 const PART: &str = ".hubio-receiving-";
 /// Several at once, not hundreds: a page could ask for them.
 const MAX_AT_ONCE: usize = 12;
@@ -26,11 +28,14 @@ pub(crate) struct Received {
     cleaned: bool,
 }
 
+type Place = (&'static str, &'static str);
+
 #[derive(Debug)]
 struct Incoming {
     name: String,
     from: String,
-    screenshot: bool,
+    /// The folder it is for, and what the audit calls it.
+    place: Place,
     part: PathBuf,
     file: cap_std::fs::File,
     /// When the last piece came.
@@ -77,7 +82,15 @@ impl Core {
                 name,
                 from,
                 screenshot,
-            } => self.receive_start(&name, from, screenshot)?,
+                in_doc,
+            } => {
+                let place = match (screenshot, in_doc) {
+                    (true, _) => (SCREENSHOTS, "screenshot"),
+                    (_, true) => (DOC_PICTURES, "doc_picture"),
+                    _ => (DOWNLOADS, "download"),
+                };
+                self.receive_start(&name, from, place)?
+            }
             FileReceive::Data { id, data } => {
                 let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
                 let incoming = self.incoming(id)?;
@@ -102,12 +115,7 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("no such download"))
     }
 
-    fn receive_start(
-        &mut self,
-        name: &str,
-        from: String,
-        screenshot: bool,
-    ) -> anyhow::Result<Value> {
+    fn receive_start(&mut self, name: &str, from: String, place: Place) -> anyhow::Result<Value> {
         let home = self.user_home()?;
         let dir = parse(DOWNLOADS)?;
         home.create_dir_all(dir.relative())?;
@@ -141,7 +149,7 @@ impl Core {
             Incoming {
                 name: name.clone(),
                 from,
-                screenshot,
+                place,
                 part,
                 file,
                 last: Instant::now(),
@@ -154,7 +162,7 @@ impl Core {
         let Incoming {
             name,
             from,
-            screenshot,
+            place,
             part,
             file,
             ..
@@ -171,7 +179,7 @@ impl Core {
             Box::new(move |core| {
                 whole
                     .map_err(anyhow::Error::from)
-                    .and_then(|()| core.received(&name, &from, screenshot, &part))
+                    .and_then(|()| core.received(&name, &from, place, &part))
                     .map_or_else(Response::err, Response::ok)
             })
         })))
@@ -182,15 +190,10 @@ impl Core {
         &mut self,
         name: &str,
         from: &str,
-        screenshot: bool,
+        (dir, action): Place,
         part: &Path,
     ) -> anyhow::Result<Value> {
         let home = self.user_home()?;
-        let (dir, action) = if screenshot {
-            (SCREENSHOTS, "screenshot")
-        } else {
-            (DOWNLOADS, "download")
-        };
         let dir = parse(dir)?;
         home.create_dir_all(dir.relative())?;
         let path = free_name(&home, &dir, name)?;

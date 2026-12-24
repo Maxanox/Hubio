@@ -668,9 +668,9 @@ impl Core {
         // Only open pages, and only fresh texts, stay.
         let now = now_ms();
         let open: Vec<String> = self.web_pages.open.iter().map(|p| p.id.clone()).collect();
-        self.web_pages
-            .texts
-            .retain(|k, t| (k == VISIT_KEY || open.contains(k)) && now.saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS);
+        self.web_pages.texts.retain(|k, t| {
+            (k == VISIT_KEY || open.contains(k)) && now.saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS
+        });
         self.web_pages.texts.insert(
             id.to_owned(),
             PageText {

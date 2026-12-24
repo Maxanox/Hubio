@@ -3,7 +3,8 @@
 	// panel (small) or whole (the viewer).
 	import { untrack } from 'svelte';
 	import { core, type FileEntry, type FilePreview } from '#lib';
-	import { fileUrl, kindOf } from '#lib/files.js';
+	import { placed } from '#lib/file-links.js';
+	import { fileUrl, kindOf, parentOf } from '#lib/files.js';
 	import Reply from '../Reply.svelte';
 	import FileIcon from './FileIcon.svelte';
 	import PdfView from './PdfView.svelte';
@@ -53,7 +54,7 @@
 	{:else if text === '' && !preview?.note}
 		<p class="hb-hint nothing">Nothing in it yet.</p>
 	{:else if text && (kind === 'doc' || kind === 'office')}
-		<div class="doc"><Reply text={kind === 'office' ? shown.replace(SLIDE, '###### $1') : shown} /></div>
+		<div class="doc"><Reply text={kind === 'office' ? shown.replace(SLIDE, '###### $1') : placed(shown, parentOf(entry.path) ?? '~')} /></div>
 	{:else if text}
 		<pre class={kind === 'text' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
 	{:else}

@@ -79,6 +79,37 @@ window.hubio = {
     if (!answer.ok) throw new Error(answer.error || "unknown error");
   },
 
+  /** The picture in the clipboard, kept beside the docs: its path, or null
+   *  when there is none (or text, which is pasted as usual). */
+  async pastePicture(name) {
+    const answer = await (await fetch(`hubio://system/paste_picture?name=${encodeURIComponent(name)}`)).json();
+    if (!answer.ok) throw new Error(answer.error || "unknown error");
+    return answer.path;
+  },
+
+  /** A picture the user chose (a File), kept beside the docs: its path. */
+  async addPicture(file) {
+    const ask = async (query) => {
+      const answer = await (await fetch(`hubio://system/add_picture?${query}`)).json();
+      if (!answer.ok) throw new Error(answer.error || "unknown error");
+      return answer.result;
+    };
+    const url = await new Promise((done, failed) => {
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result));
+      reader.onerror = () => failed(new Error("the file can't be read"));
+      reader.readAsDataURL(file);
+    });
+    const data = url.slice(url.indexOf(",") + 1);
+    const { id } = await ask(`step=start&name=${encodeURIComponent(file.name)}`);
+    // Whole groups of four characters: each piece is decoded alone.
+    const PIECE = 400_000;
+    for (let i = 0; i < data.length; i += PIECE) {
+      await ask(`step=data&id=${id}&data=${encodeURIComponent(data.slice(i, i + PIECE))}`);
+    }
+    return (await ask(`step=end&id=${id}`)).path;
+  },
+
   /** Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de
    *  la vue) : il y centre sa barre d'intention. Sans effet si l'app n'est
    *  pas ouverte depuis l'accueil. */

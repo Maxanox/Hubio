@@ -134,11 +134,16 @@ dans un petit champ qui montrait ses signes Markdown.
 
 ![Un doc avec des liens et son plan dans la marge](docs-links.webp)
 
+![Une image dans un doc](docs-picture.webp)
+
 - **Les liens s'ouvrent.** Avant, un clic sur un lien d'un doc ne faisait rien.
   Une page s'ouvre en visite par-dessus, un autre doc s'ouvre à sa place, un
   tableau dans Tables. Une adresse collée telle quelle devient un lien.
 - **`[[` relie deux docs** : on tape le début du nom, Entrée. Sous un doc,
   « Linked from » dit lesquels y renvoient.
+- **Des images** : on colle une capture, ou `/picture` et on choisit un fichier.
+  Elles se voient aussi dans l'aperçu de Files et dans un hub. Un clic puis
+  Suppr l'enlève du doc (le fichier reste).
 - Un long doc montre son plan dans la marge ; un clic y mène.
 - Les docs changés en dernier sont en haut de la liste. Et un agent qui
   remplace un mot par un autre de même longueur se voit tout de suite : avant,
@@ -175,6 +180,11 @@ maintenant les images : une capture, une photo, un ticket.
 Essayé avec Gemini Flash-Lite : il a lu le tableau et fait la bonne somme, mais
 sur une question plus longue il s'est repris au milieu de sa réponse. Un
 modèle plus fort fera mieux.
+
+- « Montre-moi la photo de… » : Hubio répond par la photo elle-même, pas par
+  son nom. Un clic l'ouvre.
+
+![Hubio montre une photo](show-picture.webp)
 
 - Des graphiques : on choisit des cases, le bouton de la barre les dessine à
   côté (colonnes, barres, lignes, parts), et le dessin suit les cellules.

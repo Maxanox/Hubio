@@ -196,7 +196,11 @@ fn write_when(ms: u64, all_day: bool) -> String {
 /// "Thu 24 Dec, 17:00", for a card.
 fn short_when(ms: u64, all_day: bool) -> String {
     local(ms)
-        .format(if all_day { "%a %-d %b" } else { "%a %-d %b, %H:%M" })
+        .format(if all_day {
+            "%a %-d %b"
+        } else {
+            "%a %-d %b, %H:%M"
+        })
         .to_string()
 }
 
@@ -1134,9 +1138,8 @@ impl Core {
             match a.when.as_deref().and_then(|w| read_when(w).ok()) {
                 Some((at, day)) => {
                     let end = a.end.as_deref().and_then(|w| read_when(w).ok());
-                    let end = end.map_or_else(String::new, |(end, _)| {
-                        format!(" to {}", hour(Some(end)))
-                    });
+                    let end =
+                        end.map_or_else(String::new, |(end, _)| format!(" to {}", hour(Some(end))));
                     parts.push(said(&format!(" on {}{end}", short_when(at, day))));
                 }
                 None => parts.push(said(" to your agenda")),
@@ -1164,9 +1167,7 @@ impl Core {
         let name = title(&item.title);
         let to = a.when.as_deref().and_then(|w| read_when(w).ok());
         Some(match (a.mark, to) {
-            (Some(Mark::Delete), _) => {
-                (vec![said("Take "), name, said(" off your agenda")], true)
-            }
+            (Some(Mark::Delete), _) => (vec![said("Take "), name, said(" off your agenda")], true),
             (Some(Mark::Done), None) if only_when => {
                 (vec![said("Mark "), name, said(" as done")], true)
             }

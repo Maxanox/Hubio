@@ -533,7 +533,8 @@ fn chime_wav() -> Vec<u8> {
                     (std::f64::consts::TAU * note * times * t).sin() * (-t * fade).exp()
                 };
                 // A few milliseconds to come in: no click.
-                (t / 0.004).min(1.0) * (wave(1.0, 3.5) + 0.3 * wave(2.0, 6.0) + 0.1 * wave(3.0, 9.0))
+                (t / 0.004).min(1.0)
+                    * (wave(1.0, 3.5) + 0.3 * wave(2.0, 6.0) + 0.1 * wave(3.0, 9.0))
             })
             .sum();
         ((sum * 0.22).clamp(-1.0, 1.0) * f64::from(i16::MAX)) as i16

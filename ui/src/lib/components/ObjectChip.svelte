@@ -12,6 +12,7 @@
 	// d'un clic ; un agent et un fichier sont seulement nommés.
 	import { resolve } from '$app/paths';
 	import { core } from '#lib';
+	import { fileUrl, kindOf } from '#lib/files.js';
 	import { openPath } from '#lib/open-path.js';
 	import { stripTags, type CitedObject } from '#lib/objects.js';
 	import Self from './ObjectChip.svelte';
@@ -25,7 +26,16 @@
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 
-	let { object, onthread }: { object: CitedObject; onthread?: (id: number) => void } = $props();
+	let {
+		object,
+		onthread,
+		pictures = false
+	}: {
+		object: CitedObject;
+		onthread?: (id: number) => void;
+		/** A picture of the user shows itself, not only its name. */
+		pictures?: boolean;
+	} = $props();
 
 	// Le nom : celui que l'auteur a écrit, sinon celui que l'OS connaît (un
 	// agent cite parfois l'identifiant seul), jamais l'identifiant brut
@@ -89,14 +99,25 @@
 		return tag ? { tag, id: key, label: thing.kind === 'thread' ? '' : thing.title } : undefined;
 	});
 	const inHub = $derived(thing?.hubs?.[0]);
+	const picture = $derived.by(() => {
+		if (!pictures) return '';
+		const path = object.tag === 'File' ? object.id : thing?.kind === 'file' ? key : '';
+		return path.startsWith('~/') && kindOf({ name: path, dir: false }) === 'image' ? path : '';
+	});
+	/** The picture that can't be drawn: its chip instead. */
+	let broken = $state('');
 
 	/** L'icône que l'app fournit (toujours en <img> : son SVG ne s'exécute pas). */
 	const icon = $derived(object.tag === 'App' ? memo.apps.find((a) => a.id === object.id)?.icon : undefined);
 </script>
 
-{#if object.tag === 'Item'}
+{#if picture && broken !== picture}
+	<button type="button" class="picture" title={picture} onclick={() => openPath(picture)}>
+		<img src={fileUrl({ path: picture, modified_ms: 0 }, 720)} alt={name} onerror={() => (broken = picture)} />
+	</button>
+{:else if object.tag === 'Item'}
 	{#if asObject}
-		<Self object={asObject} {onthread} />
+		<Self object={asObject} {onthread} {pictures} />
 	{:else if thing && thing.kind === 'page'}
 		<!-- A Web page of a hub's Web tab (lot W4): its name, from the core. -->
 		{#if thing.scope}
@@ -173,6 +194,25 @@
 {/if}
 
 <style>
+	.picture {
+		display: block;
+		width: fit-content;
+		max-width: min(100%, 22rem);
+		margin: 0.5rem 0;
+		padding: 0;
+		border: 1px solid var(--hb-line);
+		border-radius: var(--hb-radius-md);
+		overflow: hidden;
+		cursor: pointer;
+	}
+	.picture:hover {
+		border-color: var(--hb-accent-line);
+	}
+	.picture img {
+		display: block;
+		max-width: 100%;
+		max-height: 15rem;
+	}
 	.icon {
 		width: 1rem;
 		height: 1rem;

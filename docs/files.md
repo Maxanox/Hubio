@@ -26,7 +26,8 @@ The first place on the left lists the hundred files changed last, whoever
 changed them and wherever they are, with their folder. It reads the index the
 core keeps up to date, then the disk, so a file that is gone never shows. It is
 a view, not a folder: nothing can be put in it, and "Show in its folder" goes
-to the real place.
+to the real place. When a page or an app asks for a file, the chooser starts
+there too, with only the files that fit.
 
 ## What is promised
 
