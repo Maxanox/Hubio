@@ -883,7 +883,23 @@ avant le prototype ».
     les identités (apps, hubs, sujets). Les deux jeux entiers sont dans une
     crate commune au cœur et au shell : un agent cherche une icône par son
     sujet au lieu de choisir parmi soixante. Voir [icons.md](icons.md).
-75. **Hubio dessine lui-même ses illustrations.** Demande de Maxence
+75. **Le Home et la mémoire s'ouvrent à un agent connecté, sur demande.**
+    Maxence (2026-12-24) : oui, mais réglable et éteint par défaut. Deux
+    réglages par connexion (Off, See, Change), séparés de l'accès. Ce qui en
+    sort est privé. Un souvenir écrit du dehors ne sert à Hubio qu'une fois
+    confirmé par l'utilisateur, et ses agents ne lisent pas un brief écrit du
+    dehors : le cœur ignore ce que cet agent a lu ailleurs. Complète les
+    décisions 43, 44 et 69. Voir [connected-agents.md](connected-agents.md).
+76. **Ce qu'on sait de l'utilisateur a aussi des champs typés.** Maxence
+    (2026-12-24) : prénom, téléphone, adresse… dans une structure faite
+    d'avance, vide au départ, que Hubio ou lui remplit, et dont l'OS et les
+    apps permises se servent. C'est de la mémoire (même base, mêmes
+    réglages), mais du code peut compter dessus : formats vérifiés, jamais de
+    valeur venue d'un contenu non fiable. Une liste fermée plutôt que des
+    clés libres, que chaque app nommerait autrement ; un droit par champ
+    plutôt qu'un pour tout. Pour chaque champ, l'utilisateur choisit si Hubio
+    le connaît toujours, au besoin ou jamais. Voir [profil.md](profil.md).
+77. **Hubio dessine lui-même ses illustrations.** Demande de Maxence
     (24 décembre 2026) : faire comme les widgets de Claude, qui n'ont pas de
     banque d'illustrations. Une brique `drawing` prend du SVG, que les modèles
     écrivent bien, relu forme par forme par le cœur ; des aides couvrent ce

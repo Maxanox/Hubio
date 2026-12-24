@@ -29,6 +29,8 @@ const TOOLS: Record<string, string> = {
 	memory_update: 'Correcting a memory',
 	memory_forget: 'Forgetting a memory',
 	memory_read: 'Looking at what it remembers',
+	profile_set: 'Updating your profile',
+	profile_read: 'Reading your profile',
 	web_search: 'Searching the Web',
 	web_read: 'Reading a web page'
 };
@@ -100,6 +102,8 @@ export interface StepInfo {
 	tool?: string;
 	/** memory_save réussi : rappelé d'office ou non, ou déjà retenu (tiré du résultat de l'outil). */
 	memory?: 'recalled' | 'not_recalled' | 'known';
+	/** profile_set succeeded: the field and the value it saved. */
+	profile?: string;
 }
 
 /** Ce que dit le résultat de memory_save (JSON du cœur, memory.rs). */
@@ -141,6 +145,8 @@ const PAST: Record<string, string> = {
 	memory_update: 'Corrected a memory',
 	memory_forget: 'Forgot a memory',
 	memory_read: 'Looked at what it remembers',
+	profile_set: 'Updated your profile',
+	profile_read: 'Read your profile',
 	web_search: 'Searched the Web',
 	web_read: 'Read a web page'
 };
@@ -162,6 +168,25 @@ function parseArgs(raw: string): Record<string, unknown> | null {
 	}
 }
 
+/** `birth_date` → "birth date". */
+const fieldName = (id: string) => id.replace(/_/g, ' ');
+/** What profile_set saved, from its result: the value as the core keeps it;
+ *  nothing when nothing changed. */
+function savedInProfile(result?: string): string | undefined {
+	try {
+		const r = JSON.parse(result ?? '');
+		return r?.ok && 'value' in r ? profileChange(r) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+/** What a profile_set call writes: "phone +33…", or "phone emptied". */
+function profileChange(a: Record<string, unknown>): string | undefined {
+	if (typeof a.field !== 'string') return undefined;
+	const field = fieldName(a.field);
+	return typeof a.value === 'string' ? court(`${field} ${a.value}`, 160) : `${field} emptied`;
+}
+
 /** Sur quoi porte un appel d'outil, tiré de ses arguments. */
 export function target(tool: string, raw: string, name: (id?: string) => string | undefined = (id) => id): string | undefined {
 	const a = parseArgs(raw);
@@ -175,6 +200,8 @@ export function target(tool: string, raw: string, name: (id?: string) => string 
 	if (tool === 'hub_message' && typeof a.message === 'string') return court(a.message);
 	// Ce que Hubio retient : le texte du souvenir, entier ou presque.
 	if ((tool === 'memory_save' || tool === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
+	if (tool === 'profile_set') return profileChange(a);
+	if (tool === 'profile_read' && Array.isArray(a.fields)) return a.fields.map((f) => fieldName(String(f))).join(', ');
 	for (const k of KEYS) {
 		const v = a[k];
 		if (typeof v === 'string' && v.trim()) return court(v);
@@ -257,6 +284,7 @@ export function steps(
 				detail: [on, why].filter(Boolean).join(' · ') || undefined,
 				status,
 				tool: c.tool,
+				...(c.tool === 'profile_set' && c.status === 'done' ? { profile: savedInProfile(c.result) } : {}),
 				...(c.tool === 'memory_save' && c.status === 'done' ? { memory: memory(c.result) } : {})
 			});
 		} else if (it.item === 'approval') {

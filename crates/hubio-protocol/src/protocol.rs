@@ -274,6 +274,18 @@ pub enum ConnectionAccess {
     Full,
 }
 
+/// How far a connected agent goes into something of Hubio's own: its Home, its
+/// memory. Off unless the user turns it on for this agent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnAccess {
+    #[default]
+    Off,
+    Read,
+    /// Read and change. Counts as `Read` for an agent that only reads.
+    Write,
+}
+
 /// Ce que l'utilisateur ouvre, pour la page Home (« reprendre »).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -815,6 +827,10 @@ pub enum Request {
     CreateConnection {
         name: String,
         access: ConnectionAccess,
+        #[serde(default)]
+        home: OwnAccess,
+        #[serde(default)]
+        memory: OwnAccess,
     },
     UpdateConnection {
         id: ComponentId,
@@ -822,6 +838,10 @@ pub enum Request {
         name: Option<String>,
         #[serde(default)]
         access: Option<ConnectionAccess>,
+        #[serde(default)]
+        home: Option<OwnAccess>,
+        #[serde(default)]
+        memory: Option<OwnAccess>,
         /// The old token stops working at once.
         #[serde(default)]
         new_token: bool,
@@ -961,6 +981,22 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recall: Option<String>,
     },
+    /// The user's profile (Settings › Profile): typed fields, empty until
+    /// filled, and what Hubio and the apps get of each.
+    GetProfile,
+    /// The user fills a field, or empties it (`value` left out or empty).
+    SetProfileField {
+        field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    /// What Hubio gets of a field: `always`, `when_needed` or `never`.
+    SetProfileAccess {
+        field: String,
+        access: String,
+    },
+    /// The user empties every field, for good.
+    ClearProfile,
     /// Pulse, le centre de la barre du haut : les activités rangées par
     /// l'arbitre, les derniers événements, le Calm et les réglages.
     /// `open_apps` : les apps ouvertes (l'activité d'une app fermée
@@ -1307,6 +1343,10 @@ impl Request {
             Request::DeleteMemory { .. } => "delete_memory",
             Request::ClearMemories => "clear_memories",
             Request::SetMemorySettings { .. } => "set_memory_settings",
+            Request::GetProfile => "get_profile",
+            Request::SetProfileField { .. } => "set_profile_field",
+            Request::SetProfileAccess { .. } => "set_profile_access",
+            Request::ClearProfile => "clear_profile",
             Request::RecentUses { .. } => "recent_uses",
             Request::PulseView { .. } => "pulse_view",
             Request::PulseControl { .. } => "pulse_control",
@@ -1423,6 +1463,10 @@ impl Request {
             | Request::DeleteMemory { .. }
             | Request::ClearMemories
             | Request::SetMemorySettings { .. }
+            | Request::GetProfile
+            | Request::SetProfileField { .. }
+            | Request::SetProfileAccess { .. }
+            | Request::ClearProfile
             | Request::RecentUses { .. }
             | Request::PulseView { .. }
             | Request::PulseControl { .. }

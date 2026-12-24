@@ -157,6 +157,11 @@ right go away).
   listed by `app_catalog` (e.g.
   `tool:org.hubio.text-tools/text_stats:invoke`), plus the `fs` rights the
   tool requires on the files it reads or writes;
+- `profile:<field>:read`: read one field of the user's profile, one right per
+  field (`profile:first_name:read`, `profile:email:read`; `app_catalog`
+  lists the fields): `await profile.get()` gives the allowed fields, `null`
+  when empty. Only for a field the app really uses (a greeting, a
+  letterhead, a form filled in advance), and the app works without it;
 - `system:status:read`: battery and network;
 - `task:*:read`: the agents' threads and their state;
 - `storage:kv:readwrite`: the app's own key-value store, kept by Hubio
@@ -191,7 +196,7 @@ Load it as a module, and the theme as CSS:
 ```
 
 ```js
-import { clock, battery, network, threads, tool, call, readText, storage, persisted, db, widget,
+import { clock, battery, network, threads, tool, call, readText, storage, persisted, db, widget, profile,
          list, text, bind, h, tabs, toggle, search, filter, derived,
          format } from "hubio://sdk/hubio.js";
 ```

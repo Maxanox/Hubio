@@ -41,6 +41,7 @@ pub mod memory;
 pub mod os;
 pub mod pages;
 pub mod plan;
+pub mod profile;
 pub mod sheet;
 pub mod shell;
 pub mod task;
@@ -142,6 +143,17 @@ pub enum UndoEntry {
     MemoryRestore { id: u64, version: u64, to_ms: u64 },
     /// Rendre le souvenir `id` que `memory_forget` a oublié.
     MemoryUnforget { id: u64, to_ms: u64 },
+    /// Give a field of the profile back what it held before `profile_set`:
+    /// `version` is its former row, kept in `memory.db` (never the value
+    /// here: this entry goes to the journal and the audit log); none, the
+    /// field was empty. `to_ms`: the time of the change; if the field
+    /// changed since, nothing is given back.
+    ProfileRestore {
+        field: profile::Field,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<u64>,
+        to_ms: u64,
+    },
     /// Give a hub's Web pages back the names and groups they had before
     /// `web_pages_arrange` (`before`: the core's own record). `to_ms`: the
     /// time of the change; if the pages were arranged again since, nothing
@@ -432,6 +444,8 @@ impl Registry {
         registry.add(Arc::new(memory::MemoryUpdate));
         registry.add(Arc::new(memory::MemoryForget));
         registry.add(Arc::new(memory::MemoryRead));
+        registry.add(Arc::new(profile::ProfileSet));
+        registry.add(Arc::new(profile::ProfileRead));
         registry.add(Arc::new(os::OsSearch));
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));

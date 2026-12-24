@@ -1983,20 +1983,29 @@ impl Core {
             Request::TestCloud => return self.test_cloud(),
             Request::Updates(action) => return self.updates(action),
             Request::ListConnections => Response::ok(self.list_connections()),
-            Request::CreateConnection { name, access } => {
-                Response::ok(self.create_connection(peer, &name, access)?)
-            }
+            Request::CreateConnection {
+                name,
+                access,
+                home,
+                memory,
+            } => Response::ok(self.create_connection(peer, &name, access, home, memory)?),
             Request::UpdateConnection {
                 id,
                 name,
                 access,
+                home,
+                memory,
                 new_token,
             } => Response::ok(self.update_connection(
                 peer,
                 &id,
-                name.as_deref(),
-                access,
-                new_token,
+                crate::connections::Change {
+                    name,
+                    access,
+                    home,
+                    memory,
+                    new_token,
+                },
             )?),
             Request::DeleteConnection { id } => Response::ok(self.delete_connection(peer, &id)?),
             Request::ConnectorHello {
@@ -2296,6 +2305,14 @@ impl Core {
             Request::ConfirmMemory { id } => Response::ok(self.confirm_memory(&id)?),
             Request::DeleteMemory { id } => Response::ok(self.delete_memory(&id)?),
             Request::ClearMemories => Response::ok(self.clear_memories()?),
+            Request::GetProfile => Response::ok(self.get_profile()?),
+            Request::SetProfileField { field, value } => {
+                Response::ok(self.set_profile_field(&field, value.as_deref())?)
+            }
+            Request::SetProfileAccess { field, access } => {
+                Response::ok(self.set_profile_access(&field, &access)?)
+            }
+            Request::ClearProfile => Response::ok(self.clear_profile()?),
             Request::SetMemorySettings {
                 enabled,
                 write,

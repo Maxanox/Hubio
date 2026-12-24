@@ -120,11 +120,16 @@ export interface TaskEvent {
 /** What a connected agent may do; Settings › Safety still decides about each action. */
 export type ConnectionAccess = "read" | "full";
 
+/** How far it goes into Hubio's own Home or memory. Off by default. */
+export type OwnAccess = "off" | "read" | "write";
+
 /** An agent that runs elsewhere (Claude Code…) and drives Hubio over MCP. */
 export interface Connection {
   id: string;
   name: string;
   access: ConnectionAccess;
+  home: OwnAccess;
+  memory: OwnAccess;
   enabled: boolean;
   created_ms: number;
   last_used_ms?: number | null;
@@ -539,7 +544,7 @@ export interface Memory {
   text: string;
   hub?: string | null;
   /** `user` : écrit dans Settings ; `chat` : retenu par Hubio pendant une demande ; `wake` : réveillé par un thread. */
-  origin: "user" | "chat" | "wake";
+  origin: "user" | "chat" | "wake" | "outside";
   task?: number | null;
   labels: { private?: boolean; untrusted?: boolean };
   confirmed: boolean;
@@ -561,7 +566,7 @@ export interface SetAsideMemory {
   kind: "fact" | "preference";
   text: string;
   hub?: string | null;
-  origin: "user" | "chat" | "wake";
+  origin: "user" | "chat" | "wake" | "outside";
   labels: { private?: boolean; untrusted?: boolean };
   updated_ms: number;
 }
@@ -572,6 +577,38 @@ export interface Memories {
   set_aside: SetAsideMemory[];
   max: number;
   /** La base des souvenirs n'a pas pu s'ouvrir : la mémoire est indisponible. */
+  unavailable?: string | null;
+}
+
+/** What Hubio gets of a profile field: its value at the start of each
+ *  request, its value when a request needs it, or nothing. */
+export type ProfileAccess = "always" | "when_needed" | "never";
+
+/** A typed field of the user's profile (Settings › Profile, `profile.rs`). */
+export interface ProfileField {
+  id: string;
+  label: string;
+  format: "text" | "email" | "phone" | "date" | "country" | "language";
+  help: string;
+  /** null: empty. */
+  value: string | null;
+  /** Who filled it: you, or Hubio (`chat`; `wake`: woken by a thread). */
+  origin: "user" | "chat" | "wake" | null;
+  private: boolean;
+  updated_ms: number | null;
+  /** An earlier value is still kept, so that Hubio's change can be undone. */
+  former: boolean;
+  access: ProfileAccess;
+  /** The names of the apps that can read it. */
+  apps: string[];
+}
+
+export interface Profile {
+  fields: ProfileField[];
+  /** ISO 3166 codes, for the country field. */
+  countries: string[];
+  memory_enabled: boolean;
+  recall: MemorySettings["recall"];
   unavailable?: string | null;
 }
 
@@ -990,6 +1027,8 @@ export interface HomeBrief {
   task: number;
   /** Écrit à la demande de l'utilisateur. */
   asked?: boolean;
+  /** The agent outside Hubio that wrote it. */
+  by?: string;
 }
 /** Le dernier arrangement de Hubio, tant que l'utilisateur n'a pas répondu. */
 export interface HomeChange {
@@ -1000,12 +1039,14 @@ export interface HomeChange {
   pinned_untouched: number;
   /** À la demande de l'utilisateur. */
   asked?: boolean;
+  /** The agent outside Hubio that did it. */
+  by?: string;
   task: number;
   at_ms: number;
 }
 export interface HomeLayout {
   blocks?: HomeBlock[];
-  arranged_by: "default" | "user" | "hubio";
+  arranged_by: "default" | "user" | "hubio" | "agent";
   updated_ms: number;
   settings: HomeSettings;
   brief?: HomeBrief;
@@ -1017,6 +1058,8 @@ export interface HomeLayout {
   /** Les widgets des apps que le Home peut montrer (bloc `widget:<app>`). */
   widgets?: HomeWidget[];
   schedule?: { last_run_ms: number };
+  /** What to call the user (Settings › Profile); null while unknown. */
+  user_name?: string | null;
 }
 /** Le widget d'une app, pour le Home. */
 export interface HomeWidget {
@@ -1090,6 +1133,14 @@ export const core = {
   clearMemories: () => call<Memories>("clear_memories"),
   setMemorySettings: (settings: Partial<MemorySettings>) =>
     call<Memories>("set_memory_settings", settings),
+  /** Settings › Profile: the typed fields about the user. */
+  getProfile: () => call<Profile>("get_profile"),
+  /** Fill a field; an empty value empties it, for good. */
+  setProfileField: (field: string, value: string) =>
+    call<Profile>("set_profile_field", { field, value }),
+  setProfileAccess: (field: string, access: ProfileAccess) =>
+    call<Profile>("set_profile_access", { field, access }),
+  clearProfile: () => call<Profile>("clear_profile"),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>
@@ -1259,11 +1310,22 @@ export const core = {
   updates: (action: UpdateAction) => call<Updates>("updates", action),
   /** Settings › Connected agents: the agents that drive Hubio from outside. */
   connections: () => call<Connections>("list_connections"),
-  createConnection: (name: string, access: ConnectionAccess) =>
-    call<ConnectionSecret>("create_connection", { name, access }),
+  createConnection: (
+    name: string,
+    access: ConnectionAccess,
+    home: OwnAccess,
+    memory: OwnAccess,
+  ) =>
+    call<ConnectionSecret>("create_connection", { name, access, home, memory }),
   updateConnection: (
     id: string,
-    change: { name?: string; access?: ConnectionAccess; new_token?: boolean },
+    change: {
+      name?: string;
+      access?: ConnectionAccess;
+      home?: OwnAccess;
+      memory?: OwnAccess;
+      new_token?: boolean;
+    },
   ) => call<ConnectionSecret>("update_connection", { id, ...change }),
   deleteConnection: (id: string) =>
     call<{ deleted: string }>("delete_connection", { id }),

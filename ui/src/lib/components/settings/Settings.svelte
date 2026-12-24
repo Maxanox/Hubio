@@ -27,6 +27,8 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import ShortcutSettings from './ShortcutSettings.svelte';
+	import ProfileSettings from './ProfileSettings.svelte';
+	import UserIcon from '@lucide/svelte/icons/user-round';
 	import PulseSettings from './PulseSettings.svelte';
 	import WebPageSettings from './WebPageSettings.svelte';
 	import UpdateSettings from './UpdateSettings.svelte';
@@ -54,6 +56,7 @@
 	} = $props();
 
 	const SECTIONS = [
+		['profile', 'Profile', UserIcon],
 		['models', 'Models', CpuIcon],
 		['interface', 'Appearance', PaletteIcon],
 		['safety', 'Safety', ShieldCheckIcon],
@@ -281,7 +284,8 @@
 	const ORIGIN: Record<Memory['origin'], string> = {
 		user: 'Written by you',
 		chat: 'Remembered while you talked',
-		wake: 'Remembered after a thread'
+		wake: 'Remembered after a thread',
+		outside: 'Written by a connected agent'
 	};
 
 	function fillIn(s: Settings) {
@@ -779,12 +783,16 @@
 					{:else}
 						<Audit entries={audit} title="Latest entries" hint="The 100 most recent, newest first. Each thread also shows what its agent did." />
 					{/if}
+				{:else if section === 'profile'}
+					<ProfileSettings />
 				{:else if section === 'memory'}
 					<header>
 						<h1 class="hb-title">Memory</h1>
 						<p class="hb-text">
 							What Hubio remembers about you from one conversation to the next. Kept on this computer,
-							for as long as you don't forget it.
+							for as long as you don't forget it. Your name, contact details and the like have their own page,
+							<button type="button" class="inline-link" onclick={() => (section = 'profile')}>Profile</button>:
+							forgetting everything here leaves them.
 						</p>
 					</header>
 					{#if memories?.unavailable}
@@ -888,7 +896,7 @@
 											{#if m.labels.private} · Private{/if}
 											{#if m.labels.untrusted} · From untrusted content{/if}
 											{#if m.confirmed} · Confirmed{/if}
-											· {m.recalled ? 'Recalled' : 'Not recalled'}
+											· {m.recalled ? 'Recalled' : m.origin === 'outside' && !m.confirmed ? (m.labels.untrusted ? 'Not used unless you rewrite it (Edit)' : 'Not used until you confirm it') : 'Not recalled'}
 										</p>
 										<div class="flex gap-2">
 											<button type="button" class="hb-btn quiet" onclick={() => (edition = { id: m.id, text: m.text })}>Edit</button>
@@ -913,12 +921,12 @@
 								has it recalled, which makes each request private.
 							</p>
 							{#if memories.set_aside.length}
-								<h2 class="hb-label">Set aside by Hubio ({memories.set_aside.length})</h2>
+								<h2 class="hb-label">Set aside ({memories.set_aside.length})</h2>
 								{#each memories.set_aside as m (m.id)}
 									<div class="memory">
 										<p class="memory-text">{m.text}</p>
 										<p class="hb-hint">
-											Hubio forgot it; it can still be undone{m.labels.untrusted ? ' · From untrusted content' : ''}
+											{ORIGIN[m.origin]} · Set aside, it can still be undone{m.labels.untrusted ? ' · From untrusted content' : ''}
 										</p>
 										<div class="flex gap-2">
 											{#if !m.labels.untrusted}
@@ -1311,6 +1319,11 @@
 		gap: 0.375rem;
 		padding: 0.625rem 0;
 		border-top: 1px solid var(--hb-line);
+	}
+	.inline-link {
+		color: var(--hb-text);
+		text-decoration: underline;
+		cursor: pointer;
 	}
 	.memory-text {
 		margin: 0;

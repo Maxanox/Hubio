@@ -139,7 +139,7 @@ et des hubs.
 
 La brique `drawing` porte un dessin écrit en SVG, comme `<circle cx='50'
 cy='50' r='40' fill='accent'/>` : l'agent dessine le sujet lui-même au lieu
-de choisir dans une liste (décision 75). Toujours des données : le cœur
+de choisir dans une liste (décision 77). Toujours des données : le cœur
 (`crates/hubio-core/src/drawing.rs`) lit chaque forme et la réécrit de ce
 qu'il a compris. Passent `g`, `defs`, `path`, `circle`, `ellipse`, `rect`,
 `line`, `polyline`, `polygon`, `clipPath`, `linearGradient`, `radialGradient`,
