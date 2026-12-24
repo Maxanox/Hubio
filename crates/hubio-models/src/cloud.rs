@@ -413,7 +413,9 @@ pub struct Choice {
     pub provider: String,
     pub model: String,
     /// The address of the custom provider, kept when another is in use.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// It has its own file: the previous version of Hubio must still read
+    /// `cloud.toml` after a rollback.
+    #[serde(skip)]
     pub endpoint: Option<CustomEndpoint>,
 }
 
@@ -424,6 +426,7 @@ pub struct Store {
 }
 
 const CHOICE: &str = "cloud.toml";
+const ENDPOINT: &str = "cloud-endpoint.toml";
 /// L'ancien nom de la clé, quand Mistral était le seul fournisseur.
 const LEGACY_KEY: &str = "cloud-key";
 const LEGACY_PROVIDER: &str = "mistral";
@@ -438,11 +441,14 @@ impl Store {
     }
 
     pub fn choice(&self) -> anyhow::Result<Choice> {
-        match std::fs::read_to_string(self.dir.join(CHOICE)) {
-            Ok(text) => Ok(toml::from_str(&text)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Choice::default()),
-            Err(e) => Err(e.into()),
-        }
+        let read = |name: &str| match std::fs::read_to_string(self.dir.join(name)) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        };
+        let mut choice: Choice = toml::from_str(&read(CHOICE)?.unwrap_or_default())?;
+        choice.endpoint = read(ENDPOINT)?.map(|t| toml::from_str(&t)).transpose()?;
+        Ok(choice)
     }
 
     fn key_path(&self, provider: &str) -> anyhow::Result<PathBuf> {
@@ -476,6 +482,10 @@ impl Store {
     }
 
     pub fn save_choice(&self, choice: &Choice) -> anyhow::Result<()> {
+        if let Some(endpoint) = &choice.endpoint {
+            let text = toml::to_string(endpoint)?;
+            write_private(&self.dir.join(ENDPOINT), text.as_bytes())?;
+        }
         write_private(&self.dir.join(CHOICE), toml::to_string(choice)?.as_bytes())
     }
 
@@ -538,8 +548,12 @@ pub fn check_key(key: &str) -> anyhow::Result<&str> {
     Ok(key)
 }
 
-/// Les 4 derniers caractères, pour reconnaître une clé sans la montrer.
+/// Les 4 derniers caractères, pour reconnaître une clé sans la montrer. A
+/// short key (`1234`, `ollama`) would be shown whole: nothing of it then.
 pub fn hint(key: &str) -> String {
+    if key.chars().count() < 12 {
+        return "…".into();
+    }
     let tail: String = key
         .chars()
         .rev()
@@ -551,21 +565,32 @@ pub fn hint(key: &str) -> String {
     format!("…{tail}")
 }
 
-/// The scheme, host and port of an address: what a key is given for.
+/// Splits an address after its host.
+fn split_path(url: &str) -> (&str, &str) {
+    let host = url.find("://").map_or(0, |i| i + 3);
+    let end = url[host..].find('/').map_or(url.len(), |i| host + i);
+    url.split_at(end)
+}
+
+/// The scheme, host and port of an address: what a key is given for. The
+/// default port is the same service as no port.
 pub fn origin(url: &str) -> String {
-    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
-    let host = rest.split('/').next().unwrap_or_default();
-    format!("{scheme}://{host}").to_ascii_lowercase()
+    let origin = split_path(url).0.to_ascii_lowercase();
+    let default = if origin.starts_with("https:") {
+        ":443"
+    } else {
+        ":80"
+    };
+    match origin.strip_suffix(default) {
+        Some(short) => short.to_owned(),
+        None => origin,
+    }
 }
 
 /// Splits a custom address into where to connect and the path of the
 /// completions.
 fn custom_target(url: &str) -> anyhow::Result<(String, String)> {
-    let origin = origin(url);
-    let path = url
-        .get(origin.len()..)
-        .unwrap_or_default()
-        .trim_end_matches('/');
+    let path = split_path(url).1.trim_end_matches('/');
     let path = if path.is_empty() {
         crate::openai::DEFAULT_PATH.to_owned()
     } else if path.ends_with("/chat/completions") {
@@ -573,7 +598,20 @@ fn custom_target(url: &str) -> anyhow::Result<(String, String)> {
     } else {
         format!("{path}/chat/completions")
     };
-    Ok((origin, path))
+    Ok((origin(url), path))
+}
+
+/// The price of a provider's model. One typed by hand counts at the highest
+/// price known there: the daily limit may stop too early, never too late.
+pub(crate) fn price_of(provider: &str, model: &str) -> Price {
+    let specs = catalog()
+        .into_iter()
+        .find(|e| e.provider.id == provider)
+        .map_or(&[][..], |e| e.specs);
+    match specs.iter().find(|s| s.id == model) {
+        Some(known) => known.price,
+        None => specs.iter().fold(Price::default(), |p, s| p.max(s.price)),
+    }
 }
 
 /// Checks an address given by the user. HTTPS only, or this machine: the
@@ -591,6 +629,14 @@ pub fn check_endpoint(endpoint: &CustomEndpoint) -> anyhow::Result<CustomEndpoin
     anyhow::ensure!(
         !origin.starts_with("unix:") && Endpoint::parse(&origin)?.is_private_channel(),
         "the address must start with https:// (http:// only for this machine)"
+    );
+    anyhow::ensure!(
+        endpoint.context_window == 0 || (4_000..=10_000_000).contains(&endpoint.context_window),
+        "invalid context window: give it in tokens, for example 128000"
+    );
+    anyhow::ensure!(
+        endpoint.price_in.max(endpoint.price_out) <= 1_000_000_000,
+        "invalid price: give it per million tokens"
     );
     Ok(CustomEndpoint {
         url: url.to_owned(),
@@ -614,17 +660,7 @@ pub fn provider(choice: &Choice, key: Option<&str>) -> anyhow::Result<Option<Pro
     }
     let known = entry.specs.iter().find(|s| s.id == choice.model);
     let mut window = known.map_or(entry.default_window, |s| s.window);
-    // A model typed by hand counts at the highest price known here: the
-    // daily limit may stop too early, never too late.
-    let mut price = known.map_or_else(
-        || {
-            entry
-                .specs
-                .iter()
-                .fold(Price::default(), |p, s| p.max(s.price))
-        },
-        |s| s.price,
-    );
+    let mut price = price_of(&choice.provider, &choice.model);
     if entry.provider.custom {
         let endpoint = choice
             .endpoint
@@ -720,6 +756,7 @@ mod tests {
         assert_eq!(store.key("groq").unwrap(), None);
         assert!(store.key("../x").is_err());
         assert_eq!(hint("sk-abcdef1234"), "…1234");
+        assert_eq!(hint("ollama"), "…");
         store.forget_key("gemini").unwrap();
         store.forget_key("gemini").unwrap();
         assert_eq!(store.key("gemini").unwrap(), None);
@@ -727,6 +764,25 @@ mod tests {
         std::fs::write(dir.path().join("state").join("cloud-key"), "old").unwrap();
         assert_eq!(store.key("mistral").unwrap().as_deref(), Some("old"));
         assert_eq!(store.key("gemini").unwrap(), None);
+    }
+
+    #[test]
+    fn the_address_has_its_own_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let choice = Choice {
+            provider: "groq".into(),
+            model: "m".into(),
+            endpoint: Some(CustomEndpoint {
+                url: "https://h/v1".into(),
+                ..Default::default()
+            }),
+        };
+        store.save_choice(&choice).unwrap();
+        assert_eq!(store.choice().unwrap(), choice);
+        // The previous version refuses any other field.
+        let text = std::fs::read_to_string(dir.path().join(CHOICE)).unwrap();
+        assert_eq!(text, "provider = \"groq\"\nmodel = \"m\"\n");
     }
 
     #[test]
@@ -791,6 +847,16 @@ mod tests {
                 "/v1/chat/completions",
             ),
             (
+                "http://localhost/v1",
+                "http://localhost",
+                "/v1/chat/completions",
+            ),
+            (
+                "https://[::1]:443/v1",
+                "https://[::1]",
+                "/v1/chat/completions",
+            ),
+            (
                 "https://h/x/chat/completions",
                 "https://h",
                 "/x/chat/completions",
@@ -811,6 +877,8 @@ mod tests {
             "https://h\\@evil/v1",
             "unix:/run/x.sock",
             "https:///v1",
+            "https://h:99999/v1",
+            "https://h:/v1",
         ] {
             assert!(check_endpoint(&at(bad)).is_err(), "{bad}");
         }

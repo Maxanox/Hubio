@@ -12,6 +12,25 @@ use serde_json::Value;
 
 use crate::ModelError;
 
+/// The host (an IPv6 address keeps its brackets) and port of an address.
+fn host_and_port<'a>(text: &str, rest: &'a str, default: u16) -> anyhow::Result<(&'a str, u16)> {
+    let rest = rest.trim_end_matches('/');
+    let (host, port) = match rest.rsplit_once(':') {
+        // The last colon of `[::1]` isn't followed by a port.
+        Some((host, port)) if !port.ends_with(']') => (
+            host,
+            port.parse()
+                .map_err(|_| anyhow::anyhow!("endpoint “{text}”: invalid port"))?,
+        ),
+        _ => (rest, default),
+    };
+    anyhow::ensure!(
+        !host.is_empty() && !host.contains(['/', '@']),
+        "endpoint “{text}”: only http://host:port or https://host[:port]"
+    );
+    Ok((host, port))
+}
+
 /// Où joindre le fournisseur.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Endpoint {
@@ -30,24 +49,13 @@ impl Endpoint {
         if let Some(path) = text.strip_prefix("unix:") {
             Ok(Self::Unix(path.into()))
         } else if let Some(rest) = text.strip_prefix("http://") {
-            let host = rest.trim_end_matches('/');
-            anyhow::ensure!(
-                !host.is_empty() && !host.contains('/'),
-                "endpoint “{text}”: only http://host:port"
-            );
-            Ok(Self::Tcp(host.to_owned()))
+            let (host, port) = host_and_port(text, rest, 80)?;
+            Ok(Self::Tcp(format!("{host}:{port}")))
         } else if let Some(rest) = text.strip_prefix("https://") {
-            let rest = rest.trim_end_matches('/');
-            anyhow::ensure!(
-                !rest.is_empty() && !rest.contains('/') && !rest.contains('@'),
-                "endpoint “{text}”: only https://host[:port]"
-            );
-            let (host, port) = match rest.rsplit_once(':') {
-                Some((host, port)) => (host, port.parse()?),
-                None => (rest, 443),
-            };
+            let (host, port) = host_and_port(text, rest, 443)?;
             Ok(Self::Https {
-                host: host.to_owned(),
+                // A certificate names an IPv6 address without brackets.
+                host: host.trim_matches(['[', ']']).to_owned(),
                 port,
             })
         } else {
@@ -60,8 +68,18 @@ impl Endpoint {
         match self {
             Self::Unix(_) => "localhost".into(),
             Self::Tcp(host) => host.clone(),
-            Self::Https { host, port: 443 } => host.clone(),
-            Self::Https { host, port } => format!("{host}:{port}"),
+            Self::Https { host, port } => {
+                let host = if host.contains(':') {
+                    format!("[{host}]")
+                } else {
+                    host.clone()
+                };
+                if *port == 443 {
+                    host
+                } else {
+                    format!("{host}:{port}")
+                }
+            }
         }
     }
 

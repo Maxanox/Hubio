@@ -13,6 +13,7 @@ use hyper::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
 use crate::http::{self, Endpoint};
+use crate::price::{Price, Tokens};
 use crate::{
     BoxFuture, ChatReply, ChatRequest, ContextLimits, Location, Message, ModelError, ModelInfo,
     ModelProvider, Part, Role, StopReason, Usage,
@@ -285,16 +286,21 @@ fn reasoning_details(part: &Part) -> Option<Value> {
     }
 }
 
+/// For a reply without a stated cost: the price of a large model, so that it
+/// still counts towards the daily limit.
+const UNSTATED_PRICE: Price = Price::flat(10_000_000, 50_000_000);
+
 /// What OpenRouter says a reply cost, in millionths. With a provider key of
 /// the user's own registered there, that provider bills the rest directly.
-fn stated_cost(usage: &Value) -> u64 {
-    let mut cost = usage["cost"].as_f64().unwrap_or(0.0);
+/// `None` when it says nothing.
+fn stated_cost(usage: &Value) -> Option<u64> {
+    let mut cost = usage["cost"].as_f64()?;
     if usage["is_byok"] == true {
         cost += usage["cost_details"]["upstream_inference_cost"]
             .as_f64()
             .unwrap_or(0.0);
     }
-    crate::price::dollars(cost)
+    Some(crate::price::dollars(cost))
 }
 
 /// Un identifiant pour un appel d'outil que le fournisseur n'a pas nommé :
@@ -441,14 +447,32 @@ impl ModelProvider for OpenAiCompatible {
                     &bytes,
                 ));
             }
-            let mut reply = from_openai(&value, &self.info[0])?;
-            if self.flavor == Flavor::OpenRouter {
-                reply.usage.cost_micro = stated_cost(&value["usage"]);
+            // OpenRouter reports some failures with a success status.
+            if value["choices"].get(0).is_none()
+                && let Some(why) = value["error"]["message"].as_str()
+            {
+                return Err(ModelError {
+                    sent: true,
+                    ..ModelError::before_send(format!(
+                        "{} ({}) failed: {why}",
+                        self.provider, self.info[0].id
+                    ))
+                });
             }
+            let mut reply = from_openai(&value, &self.info[0])?;
             if reply.usage.input_tokens == 0 {
                 // Fournisseur muet sur l'usage : estimer.
                 reply.usage.input_tokens = request.estimated_input();
                 reply.usage.output_tokens = (reply.message.chars() as u64).div_ceil(3);
+            }
+            if self.flavor == Flavor::OpenRouter {
+                reply.usage.cost_micro = stated_cost(&value["usage"]).unwrap_or_else(|| {
+                    UNSTATED_PRICE.cost(&Tokens {
+                        input: reply.usage.input_tokens,
+                        output: reply.usage.output_tokens,
+                        ..Default::default()
+                    })
+                });
             }
             Ok(reply)
         })
@@ -585,11 +609,11 @@ mod tests {
 
     #[test]
     fn openrouter_costs_and_reasoning() {
-        assert_eq!(stated_cost(&json!({"cost": 0.0042})), 4_200);
+        assert_eq!(stated_cost(&json!({"cost": 0.0042})), Some(4_200));
         let own_key = json!({"cost": 0.001, "is_byok": true,
                              "cost_details": {"upstream_inference_cost": 0.02}});
-        assert_eq!(stated_cost(&own_key), 21_000);
-        assert_eq!(stated_cost(&json!({})), 0);
+        assert_eq!(stated_cost(&own_key), Some(21_000));
+        assert_eq!(stated_cost(&json!({})), None);
         let details = json!([{"type": "reasoning.encrypted", "data": "X"}]);
         let body = json!({"choices": [{"finish_reason": "stop", "message":
             {"content": "ok", "reasoning_details": details}}]});

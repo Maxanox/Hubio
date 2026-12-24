@@ -222,7 +222,7 @@ async fn a_custom_key_stays_with_its_address() {
         .set_cloud(&CloudUpdate {
             provider: "anthropic".into(),
             model: String::new(),
-            api_key: Some(ApiKey("sk-ant-1234".into())),
+            api_key: Some(ApiKey("sk-ant-api-1234".into())),
             forget_key: false,
             endpoint: None,
         })

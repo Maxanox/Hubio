@@ -14,6 +14,8 @@
 //! - a request that Claude's safety classifiers decline is served by the
 //!   fallback model Anthropic picks, when the model supports it.
 
+use std::collections::BTreeSet;
+
 use anthropic::transport::{AttemptOptions, Body, HttpClient, TransportError};
 use anthropic::types::beta::messages::{BetaMessageParam, MessageCreateParams};
 use anthropic::{CallError, Client};
@@ -32,6 +34,9 @@ pub const ENDPOINT: &str = "https://api.anthropic.com";
 /// Thinking counts as output: room added to the tokens an agent asks for, so
 /// that a short limit still leaves space for the reply itself.
 pub(crate) const THINKING_ROOM: u32 = 8_192;
+
+/// The SDK refuses to wait for a longer reply without streaming.
+const MAX_OUTPUT: u32 = 21_333;
 
 const DROP_STALE_THINKING: &str = "thinking-binding-controls-2026-08-01";
 const FALLBACK: &str = "server-side-fallback-2026-07-01";
@@ -145,10 +150,22 @@ impl Claude {
                 _ => messages.push((role, blocks)),
             }
         }
+        for (role, blocks) in &mut messages {
+            // The API wants the results of the calls before anything else.
+            if *role == "user" {
+                blocks.sort_by_key(|b| b["type"] != "tool_result");
+            }
+        }
+        let called: BTreeSet<String> = messages
+            .iter()
+            .flat_map(|(_, blocks)| blocks)
+            .filter(|b| b["type"] == "tool_use")
+            .filter_map(|b| b["name"].as_str().map(str::to_owned))
+            .collect();
         let mut body = json!({
             "model": self.info[0].id,
             "max_tokens": crate::openai::output_cap(
-                request.max_output_tokens.saturating_add(THINKING_ROOM),
+                request.max_output_tokens.saturating_add(THINKING_ROOM).min(MAX_OUTPUT),
                 self.info[0].context_window,
             ),
             "messages": messages
@@ -168,6 +185,14 @@ impl Claude {
                     json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})
                 })
                 .collect();
+        } else if !called.is_empty() {
+            // The last turn has no tools, but a conversation with calls must
+            // still declare them.
+            body["tools"] = called
+                .iter()
+                .map(|name| json!({"name": name, "input_schema": {"type": "object"}}))
+                .collect();
+            body["tool_choice"] = json!({"type": "none"});
         }
         if let Some(tuning) = self.tuning {
             body["thinking"] = json!({
@@ -268,7 +293,8 @@ fn user_blocks(m: &Message) -> Vec<Value> {
             } => Some(json!({
                 "type": "tool_result",
                 "tool_use_id": call_id(id),
-                "content": content,
+                // An error without a text is refused.
+                "content": if content.trim().is_empty() { "(no output)" } else { content },
                 "is_error": is_error,
             })),
             _ => None,
@@ -316,6 +342,39 @@ fn assistant_blocks(m: &Message, replay: bool) -> Vec<Value> {
     }
 }
 
+fn read_tokens(usage: &Value) -> Tokens {
+    let count = |name: &str| usage[name].as_u64().unwrap_or(0);
+    Tokens {
+        input: count("input_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        cache_write: count("cache_creation_input_tokens"),
+        output: count("output_tokens"),
+    }
+}
+
+/// When another model took over a declined request, each attempt counts, at
+/// the price of the model that ran it.
+fn read_cost(usage: &Value, tokens: &Tokens, price: &Price) -> u64 {
+    let attempts = usage["iterations"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    if !attempts.iter().any(|a| a["type"] == "fallback_message") {
+        return price.cost(tokens);
+    }
+    attempts
+        .iter()
+        .map(|a| {
+            let price = match a["model"].as_str() {
+                Some(model) if a["type"] == "fallback_message" => {
+                    crate::cloud::price_of("anthropic", model)
+                }
+                _ => *price,
+            };
+            price.cost(&read_tokens(a))
+        })
+        .fold(0, u64::saturating_add)
+}
+
 /// The Messages API reply as a Hubio reply.
 fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply, ModelError> {
     let content = body["content"].as_array().ok_or_else(|| ModelError {
@@ -354,10 +413,17 @@ fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply
     if stop != StopReason::ToolCalls {
         parts.retain(|p| !matches!(p, Part::ToolCall { .. }));
     }
+    let tokens = read_tokens(&body["usage"]);
+    let usage = Usage {
+        input_tokens: tokens.all_input(),
+        output_tokens: tokens.output,
+        cost_micro: read_cost(&body["usage"], &tokens, price),
+    };
     if stop == StopReason::Refused && !parts.iter().any(|p| matches!(p, Part::Text { .. })) {
         // Without this, the reply would end empty, as if all was done.
         return Err(ModelError {
             sent: true,
+            usage: Some(usage),
             ..ModelError::before_send(format!(
                 "{} declined this request{}",
                 info.id,
@@ -368,24 +434,13 @@ fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply
             ))
         });
     }
-    let count = |name: &str| body["usage"][name].as_u64().unwrap_or(0);
-    let tokens = Tokens {
-        input: count("input_tokens"),
-        cache_read: count("cache_read_input_tokens"),
-        cache_write: count("cache_creation_input_tokens"),
-        output: count("output_tokens"),
-    };
     Ok(ChatReply {
         message: Message {
             role: Role::Assistant,
             parts,
         },
         stop,
-        usage: Usage {
-            input_tokens: tokens.all_input(),
-            output_tokens: tokens.output,
-            cost_micro: price.cost(&tokens),
-        },
+        usage,
         model: body["model"].as_str().unwrap_or(&info.id).to_owned(),
         location: info.location,
         context: ContextLimits {
@@ -458,6 +513,58 @@ mod tests {
             max_output_tokens: 1024,
             timeout_ms: 1000,
         }
+    }
+
+    #[test]
+    fn results_come_first_and_the_last_turn_declares_the_tools() {
+        let mut request = request(vec![
+            Message::text(Role::User, "List"),
+            Message {
+                role: Role::Assistant,
+                parts: vec![Part::ToolCall {
+                    id: "t1".into(),
+                    name: "fs_list".into(),
+                    arguments: "{}".into(),
+                }],
+            },
+            Message::text(Role::User, "[Repetition]"),
+            Message {
+                role: Role::Tool,
+                parts: vec![Part::ToolResult {
+                    id: "t1".into(),
+                    content: String::new(),
+                    is_error: true,
+                }],
+            },
+        ]);
+        request.tools.clear();
+        request.max_output_tokens = 100_000;
+        let body = claude(None).body(&request);
+        let last = &body["messages"][2]["content"];
+        assert_eq!(last[0]["type"], "tool_result");
+        assert_eq!(last[0]["content"], "(no output)");
+        assert_eq!(last[1]["text"], "[Repetition]");
+        assert_eq!(body["tools"][0]["name"], "fs_list");
+        assert_eq!(body["tool_choice"]["type"], "none");
+        assert_eq!(body["max_tokens"], MAX_OUTPUT);
+    }
+
+    #[test]
+    fn declined_attempts_are_counted() {
+        let price = Price::flat(4_000_000, 20_000_000);
+        let mut body = json!({
+            "content": [], "stop_reason": "refusal",
+            "usage": {"input_tokens": 100, "output_tokens": 0}
+        });
+        let refused = read_reply(&body, &info(), &price).unwrap_err();
+        assert_eq!(refused.usage.unwrap().cost_micro, 400);
+        // Fable's price (8 and 40) for a model Hubio doesn't know.
+        body["usage"]["iterations"] = json!([
+            {"type": "message", "input_tokens": 100, "output_tokens": 10},
+            {"type": "fallback_message", "model": "claude-x", "input_tokens": 100, "output_tokens": 10}
+        ]);
+        let refused = read_reply(&body, &info(), &price).unwrap_err();
+        assert_eq!(refused.usage.unwrap().cost_micro, 600 + 1200);
     }
 
     #[test]

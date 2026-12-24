@@ -36,7 +36,7 @@ ce que Hubio fait seul (`off`, `check`, `download`). Gardé par
 | Un modèle local est installé (`local`) | le cœur | idem |
 | Fournisseur dans le nuage et modèle | `hubio-modeld` | `/var/lib/hubio-modeld/cloud.toml` |
 | Clés d'API, une par fournisseur | `hubio-modeld` seul | `/var/lib/hubio-modeld/cloud-key.<fournisseur>`, 0600, compte `hubio-modeld` |
-| Adresse, prix et fenêtre du fournisseur « Other » | `hubio-modeld` | `cloud.toml`, `[endpoint]` |
+| Adresse, prix et fenêtre du fournisseur « Other » | `hubio-modeld` | `cloud-endpoint.toml` |
 
 - `settings.json` passe devant `[models]` de `policy.toml` : c'est le dernier
   choix de l'utilisateur.

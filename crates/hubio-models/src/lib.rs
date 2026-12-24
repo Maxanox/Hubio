@@ -310,7 +310,20 @@ impl Router {
                     retryable: true,
                     detail: format!("timed out ({} ms)", request.timeout_ms),
                     sent: true,
-                    usage: None,
+                    // The provider may well bill it: count the most it can
+                    // cost, or the daily limit would never see it.
+                    usage: Some(Usage {
+                        input_tokens: request.estimated_input(),
+                        output_tokens: 0,
+                        cost_micro: cost(
+                            &info,
+                            &Usage {
+                                input_tokens: request.estimated_input(),
+                                output_tokens: request.max_output_tokens.into(),
+                                cost_micro: 0,
+                            },
+                        ),
+                    }),
                     context_exceeded: false,
                     quota: false,
                     fallback: false,

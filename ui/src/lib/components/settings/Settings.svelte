@@ -674,7 +674,7 @@
 										{#each cloud.keys as k (k.provider)}
 											<div class="flex items-center gap-2">
 												<KeyRoundIcon class="size-3.5 flex-none" color={ink.muted} />
-												<span class="min-w-0 flex-1">{providerName(k.provider)} <span class="hb-hint hb-mono">{k.hint}</span></span>
+												<span class="min-w-0 flex-1 text-sm">{providerName(k.provider)} <span class="hb-hint hb-mono">{k.hint}</span></span>
 												{#if k.provider === cloud.provider}<span class="hb-chip">In use</span>{/if}
 												<button
 													class="hb-btn quiet"

@@ -66,6 +66,8 @@ impl OpenAiResponses {
                 self.info[0].context_window,
             ),
             "store": false,
+            // Nothing is kept there: reasoning must come back whole.
+            "include": ["reasoning.encrypted_content"],
         });
         if !system.is_empty() {
             body["instructions"] = json!(system.join("\n\n"));
@@ -157,6 +159,23 @@ fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply
                 .unwrap_or("no reason given")
         )));
     }
+    let usage = &body["usage"];
+    let count = |v: &Value| v.as_u64().unwrap_or(0);
+    let all = count(&usage["input_tokens"]);
+    let cache_read = count(&usage["input_tokens_details"]["cached_tokens"]).min(all);
+    let cache_write =
+        count(&usage["input_tokens_details"]["cache_write_tokens"]).min(all - cache_read);
+    let tokens = Tokens {
+        input: all - cache_read - cache_write,
+        cache_read,
+        cache_write,
+        output: count(&usage["output_tokens"]),
+    };
+    let usage = Usage {
+        input_tokens: all,
+        output_tokens: tokens.output,
+        cost_micro: price.cost(&tokens),
+    };
     let output = body["output"]
         .as_array()
         .ok_or_else(|| failed("unreadable provider reply: no output".into()))?;
@@ -167,7 +186,10 @@ fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply
     let mut refused = false;
     for item in output {
         match item["type"].as_str().unwrap_or_default() {
-            "reasoning" => parts.push(keep("openai_item", item)),
+            // Without its content, OpenAI would look for it by id, in vain.
+            "reasoning" if item["encrypted_content"].is_string() => {
+                parts.push(keep("openai_item", item))
+            }
             "message" => {
                 if let Some(phase) = item.get("phase").filter(|p| p.is_string()) {
                     parts.push(keep("openai_phase", phase));
@@ -206,6 +228,7 @@ fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply
         // Without this, the reply would end empty, as if all was done.
         return Err(ModelError {
             sent: true,
+            usage: Some(usage),
             ..ModelError::before_send(format!(
                 "{} declined this request{}",
                 info.id,
@@ -216,29 +239,13 @@ fn read_reply(body: &Value, info: &ModelInfo, price: &Price) -> Result<ChatReply
             ))
         });
     }
-    let usage = &body["usage"];
-    let count = |v: &Value| v.as_u64().unwrap_or(0);
-    let all = count(&usage["input_tokens"]);
-    let cache_read = count(&usage["input_tokens_details"]["cached_tokens"]).min(all);
-    let cache_write =
-        count(&usage["input_tokens_details"]["cache_write_tokens"]).min(all - cache_read);
-    let tokens = Tokens {
-        input: all - cache_read - cache_write,
-        cache_read,
-        cache_write,
-        output: count(&usage["output_tokens"]),
-    };
     Ok(ChatReply {
         message: Message {
             role: Role::Assistant,
             parts,
         },
         stop,
-        usage: Usage {
-            input_tokens: all,
-            output_tokens: tokens.output,
-            cost_micro: price.cost(&tokens),
-        },
+        usage,
         model: body["model"].as_str().unwrap_or(&info.id).to_owned(),
         location: info.location,
         context: ContextLimits {

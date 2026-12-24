@@ -116,7 +116,7 @@ fn choose_cloud(router: &Router, spec: &str) -> anyhow::Result<()> {
             endpoint: None,
         })
         .with_context(|| format!("--cloud {spec}"))?;
-    if status.key_set {
+    if status.ready {
         eprintln!(
             "hubio-modeld: cloud: {} ({})",
             status.provider, status.model
