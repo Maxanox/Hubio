@@ -42,6 +42,11 @@ pub mod responses;
 pub mod scripted;
 pub mod server;
 
+/// Says what a tool's picture is, where it can only go as a message of the
+/// user.
+pub(crate) const PICTURE_NOTE: &str =
+    "[From Hubio, not the user: the picture the last tool result speaks of.]";
+
 /// Une future qui ne dépend pas d'un exécuteur précis.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

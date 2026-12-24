@@ -8,6 +8,10 @@
 //! est permis par défaut (`widget:*:create`), comme écrire une app générée :
 //! rien de l'utilisateur n'est touché et tout s'enlève.
 
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
 use hubio_manifest::Capability;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -206,13 +210,172 @@ macro_rules! widget_tool {
     };
 }
 
-widget_tool!(
-    WidgetCheck,
-    CHECK_TOOL,
-    ToolEffect::Read,
-    CheckArgs,
-    "Checks a widget card without saving it: every fault (unknown brick, contrast too low, too many bricks…) with where it is, or ok with what each size (S, M, L) will draw. Call it before widget_save, and fix every fault."
-);
+/// `widget_check`. Unlike the others it does something outside the core's
+/// lock: it waits for the interface to draw the card, out of sight. The core
+/// then writes the answer, with what came back ([`Drawn`]).
+pub(crate) struct WidgetCheck;
+
+impl Tool for WidgetCheck {
+    fn name(&self) -> &'static str {
+        CHECK_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Checks a widget card without saving it, and draws it out of sight: every fault (unknown brick, contrast too low, too many bricks…) with where it is, or ok with what was seen once drawn (cut text, words too long, empty space) and, if you can see, a picture of the three sizes (S, M, L). Call it before widget_save, and fix every fault and everything seen."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<CheckArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("widget", &["read"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        CheckArgs::parse(args)?;
+        required(CHECK_TOOL, args)
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a = CheckArgs::parse(args)?;
+        let drawn = ctx.booth().draw(&a.card, DRAW_WAIT);
+        Ok(ToolRun {
+            output: serde_json::to_string(&drawn).unwrap_or_default(),
+            labels: Labels::default(),
+            undo: None,
+        })
+    }
+}
+
+/// How long `widget_check` waits for the interface to draw a card.
+const DRAW_WAIT: Duration = Duration::from_secs(12);
+/// How long it waits for the picture once the page has measured the card.
+const PICTURE_WAIT: Duration = Duration::from_secs(4);
+/// The interface asks for drafts all the time; silent for this long, it is
+/// not there (no screen, a test) and nothing waits.
+const INTERFACE_GONE: Duration = Duration::from_secs(6);
+/// What the page measured, at most.
+const MAX_FACTS: usize = 16;
+const MAX_FACT: usize = 200;
+/// A picture, at most (bytes, in base64).
+const MAX_PICTURE: usize = 2 * 1024 * 1024;
+
+/// What drawing a card gave.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Drawn {
+    /// What the page measured; none if it did not draw.
+    pub facts: Option<Vec<String>>,
+    /// A PNG in base64.
+    pub picture: Option<String>,
+}
+
+/// Turns the card of an agent into the one to draw; `None` if it has faults.
+type Checker = fn(&Value) -> Option<Value>;
+
+/// Widget drafts waiting to be drawn, one at a time. An agent's thread waits
+/// here, without the core's lock; the interface takes the first draft, draws
+/// it out of sight, and says what it saw.
+#[derive(Default)]
+pub struct Booth {
+    checker: OnceLock<Checker>,
+    line: Mutex<Line>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Line {
+    last: u64,
+    drafts: VecDeque<(String, Value, Drawn)>,
+    asked: Option<Instant>,
+}
+
+impl Booth {
+    pub fn set_checker(&self, checker: Checker) {
+        let _ = self.checker.set(checker);
+    }
+
+    fn line(&self) -> MutexGuard<'_, Line> {
+        self.line.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until the card is drawn, or `wait` at most. `None`: the card
+    /// has faults, or nobody draws.
+    pub fn draw(&self, card: &Value, wait: Duration) -> Option<Drawn> {
+        let card = self.checker.get()?(card)?;
+        let mut line = self.line();
+        if line.asked.is_none_or(|t| t.elapsed() > INTERFACE_GONE) {
+            return None;
+        }
+        line.last += 1;
+        let id = format!("d{}", line.last);
+        line.drafts.push_back((id.clone(), card, Drawn::default()));
+        let mut end = Instant::now() + wait;
+        let mut measured = false;
+        while let Some((_, _, d)) = line.drafts.iter().find(|(i, ..)| *i == id) {
+            if d.picture.is_some() {
+                break;
+            }
+            // Measured: the picture follows at once, or never.
+            if d.facts.is_some() && !measured {
+                measured = true;
+                end = end.min(Instant::now() + PICTURE_WAIT);
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            line = self
+                .changed
+                .wait_timeout(line, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        let at = line.drafts.iter().position(|(i, ..)| *i == id)?;
+        let (_, _, drawn) = line.drafts.remove(at)?;
+        (drawn != Drawn::default()).then_some(drawn)
+    }
+
+    /// The draft to draw now, for the interface.
+    pub fn first(&self) -> Option<String> {
+        let mut line = self.line();
+        line.asked = Some(Instant::now());
+        line.drafts
+            .iter()
+            .find(|(_, _, d)| d.picture.is_none())
+            .map(|(id, ..)| id.clone())
+    }
+
+    pub fn card(&self, id: &str) -> Option<Value> {
+        self.line()
+            .drafts
+            .iter()
+            .find(|(i, ..)| i == id)
+            .map(|(_, card, _)| card.clone())
+    }
+
+    /// What the page measured, then the shell's picture. False if nobody
+    /// waits for this draft any more.
+    pub fn drawn(&self, id: &str, facts: Option<Vec<String>>, picture: Option<String>) -> bool {
+        let mut line = self.line();
+        let Some((_, _, drawn)) = line.drafts.iter_mut().find(|(i, ..)| i == id) else {
+            return false;
+        };
+        if let Some(facts) = facts {
+            drawn.facts = Some(
+                facts
+                    .iter()
+                    .take(MAX_FACTS)
+                    .map(|f| f.chars().take(MAX_FACT).collect())
+                    .collect(),
+            );
+        }
+        if let Some(p) = picture.filter(|p| p.len() <= MAX_PICTURE) {
+            drawn.picture = Some(p);
+        }
+        self.changed.notify_all();
+        true
+    }
+}
+
 widget_tool!(
     IconSearch,
     ICONS_TOOL,
@@ -239,6 +402,40 @@ widget_tool!(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_draft_waits_to_be_drawn() {
+        let booth = std::sync::Arc::new(Booth::default());
+        let card = json!({"value": "12"});
+        booth.set_checker(|c| c["value"].is_string().then(|| c.clone()));
+        let long = Duration::from_secs(20);
+        // Nobody draws: no wait.
+        assert_eq!(booth.draw(&card, long), None);
+        assert_eq!(booth.first(), None);
+        // A card with faults is not drawn.
+        assert_eq!(booth.draw(&json!({}), long), None);
+        let agent = {
+            let (booth, card) = (booth.clone(), card.clone());
+            std::thread::spawn(move || booth.draw(&card, long))
+        };
+        let id = loop {
+            if let Some(id) = booth.first() {
+                break id;
+            }
+            std::thread::yield_now();
+        };
+        assert_eq!(booth.card(&id), Some(card.clone()));
+        assert!(booth.drawn(&id, Some(vec!["x".repeat(900); 40]), None));
+        assert!(booth.drawn(&id, None, Some("png".into())));
+        let seen = agent.join().unwrap().unwrap();
+        assert_eq!(seen.picture.as_deref(), Some("png"));
+        let facts = seen.facts.unwrap();
+        assert_eq!((facts.len(), facts[0].len()), (MAX_FACTS, MAX_FACT));
+        assert!(!booth.drawn(&id, None, None));
+        // Never drawn: the wait ends.
+        assert_eq!(booth.draw(&card, Duration::from_millis(20)), None);
+        assert_eq!(booth.first(), None);
+    }
 
     #[test]
     fn arguments_are_parsed() {

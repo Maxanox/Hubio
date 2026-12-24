@@ -18,12 +18,20 @@ behind it, so it has no buttons and opens nothing.
 3. **Design it** with the guide below, for the size it starts at (M by
    default), and always give `views.S`, a simpler view of its own.
 4. **Check it** with `widget_check`. Fix every fault, and every `design`
-   note too: a card that is valid but plain is not finished. Check again.
-5. **Save it** with `widget_save`: a short `name` ("Lisbon countdown"),
+   note too: a card that is valid but plain is not finished.
+5. **Look at it.** The same tool draws the card out of sight. `seen` lists
+   what is wrong once drawn (a cut text, a word too long, a part out of the
+   card, empty space): fix it all. If a picture of the three sizes comes
+   with it, look twice, as the user would. First the whole: does one thing
+   lead, is it balanced, is it to their taste? Then the drawing: would
+   someone who has not read the request name it at once? If not, draw it
+   again with fewer, bigger shapes. Check again after each change, three
+   times at most. If `drawn` says it was not drawn, never say you saw it.
+6. **Save it** with `widget_save`: a short `name` ("Lisbon countdown"),
    the user's `request` in their words, the `card`. To change a widget you
    made, give its `id` (`w1`, `w2`…, from the earlier `widget_save`). No
    `actions`, no `item`, no `error`: the card only shows.
-6. **End with one line**: what the widget shows and whether it is on the
+7. **End with one line**: what the widget shows and whether it is on the
    Home (`on_home`, and the `note` if there is one). Say only what a tool
    did; if a tool refused, say so. `widget_delete` asks the user first.
 
@@ -186,7 +194,8 @@ Helpers, for what is hard to draw by hand (all take the paint of a shape):
   from it (`expires_ms` = now_ms + 3 h for a forecast), never guess a date.
 - `widget_check` may answer `fixed`: what it set right for you (a size
   moved to the type scale, a number in quotes). Send it right next time.
-  When it answers `ok`, call `widget_save` with the same card.
+  When it answers `ok` and nothing is left to fix, call `widget_save` with
+  the same card.
 
 ## Bricks (short reference; docs/widgets.md has all of it)
 

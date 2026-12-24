@@ -907,6 +907,14 @@ avant le prototype ».
     secours. Écarté : du JavaScript qui peint (du code d'agent dans le cadre
     de confiance) et des images générées (floues, lourdes, un modèle de plus).
     Complète la décision 72. Voir [widgets.md](widgets.md).
+78. **Un agent regarde le widget qu'il a fait avant de le montrer.** Demande
+    de Maxence (24 décembre 2026) : faire comme Claude, qui repeint après
+    avoir regardé. `widget_check` rend la carte dessinée par le vrai code du
+    Home, hors de l'écran : des mesures pour tous les modèles, une image pour
+    ceux qui voient. Dans le même outil plutôt qu'un second, qu'un petit
+    modèle oublierait. Écarté : un moteur SVG dans le cœur (resvg), qui ne
+    verrait que le dessin, ni le texte ni la mise en page. Voir
+    [widgets.md](widgets.md).
 
 ## Choix faits en posant le squelette
 

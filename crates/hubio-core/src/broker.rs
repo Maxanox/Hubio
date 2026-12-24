@@ -42,6 +42,7 @@ use hubio_tools::task::{
     GENERAL_TASK, REDIRECT_TOOL, Redirect, SKIP_TOOL, THREADS_TOOL, UNDO_TOOL,
 };
 use hubio_tools::todo::{TODO_TOOL, Todo};
+use hubio_tools::widget::Drawn;
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -216,6 +217,7 @@ impl Core {
         let dir = dir.as_ref();
         let ctx = ToolContext::open(dir)
             .map_err(|e| anyhow::anyhow!("data root {}: {e}", dir.display()))?;
+        ctx.booth().set_checker(crate::user_widgets::to_draw);
         self.broker.ctx = Some(Arc::new(ctx));
         self.home_dir = Some(dir.to_path_buf());
         Ok(())
@@ -676,6 +678,7 @@ impl Core {
                     is_error: false,
                     truncated: false,
                     labels: Labels::default(),
+                    picture: None,
                 },
             });
         }
@@ -727,6 +730,7 @@ impl Core {
                     is_error: false,
                     truncated: false,
                     labels: Labels::default(),
+                    picture: None,
                 },
             });
         }
@@ -747,6 +751,7 @@ impl Core {
                     is_error: false,
                     truncated: false,
                     labels: Labels::default(),
+                    picture: None,
                 },
             });
         }
@@ -771,6 +776,7 @@ impl Core {
                             is_error: false,
                             truncated: false,
                             labels: Labels::default(),
+                            picture: None,
                         },
                     }),
                     None => reply(ToolState::Pending {
@@ -1377,8 +1383,22 @@ impl Core {
         ticket: &ToolTicket,
         outcome: TicketOutcome,
     ) -> anyhow::Result<ToolState> {
+        let mut picture = None;
         // Les outils d'orchestration sont calculés ici, par le cœur.
         let outcome = match outcome {
+            // The card was drawn out of sight while nothing was locked.
+            TicketOutcome::Ran(Ok(run))
+                if ticket.tool.name() == hubio_tools::widget::CHECK_TOOL =>
+            {
+                let mut drawn: Option<Drawn> =
+                    serde_json::from_str(&run.output).unwrap_or_default();
+                picture = drawn.as_mut().and_then(|d| d.picture.take());
+                TicketOutcome::Ran(self.widget_check_tool(
+                    &ticket.arguments,
+                    drawn.and_then(|d| d.facts),
+                    picture.is_some(),
+                ))
+            }
             TicketOutcome::Ran(Ok(_)) if self.is_core_tool(ticket.tool.name()) => {
                 TicketOutcome::Ran(self.run_core_tool(ticket))
             }
@@ -1487,6 +1507,7 @@ impl Core {
             is_error,
             truncated,
             labels,
+            picture,
         };
         Ok(if indeterminate {
             ToolState::Indeterminate {
@@ -1722,7 +1743,6 @@ impl Core {
                 self.appearance_set_tool(&caller, ticket.task, &ticket.arguments)
             }
             hubio_tools::widget::ICONS_TOOL => self.icon_search_tool(&ticket.arguments),
-            hubio_tools::widget::CHECK_TOOL => self.widget_check_tool(&ticket.arguments),
             hubio_tools::widget::SAVE_TOOL => self.widget_save_tool(&caller, &ticket.arguments),
             hubio_tools::widget::DELETE_TOOL => self.widget_delete_tool(&caller, &ticket.arguments),
             hubio_tools::home::ARRANGE_TOOL => {
@@ -1977,6 +1997,7 @@ impl Core {
                         is_error: r.is_error,
                         truncated: r.truncated,
                         labels: r.labels,
+                        picture: None,
                     });
                 }
                 if self.reported.insert(r.request) {

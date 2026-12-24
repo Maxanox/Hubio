@@ -327,6 +327,11 @@ fn agent_card(card: &Value, now: u64) -> (Result<PreviewCard, Vec<String>>, Vec<
     (r, fixed)
 }
 
+/// The card an agent wrote, as it would be drawn; none if it has faults.
+pub(crate) fn to_draw(card: &Value) -> Option<Value> {
+    serde_json::to_value(agent_card(card, now_ms()).0.ok()?).ok()
+}
+
 /// Ce qui manque à une carte valide pour avoir de l'allure : une couleur,
 /// une forme qui montre, un héros, une vue pensée pour les petites tailles.
 /// Des conseils pour l'agent, jamais un refus.
@@ -510,7 +515,14 @@ impl Core {
     }
 
     /// `widget_check` : les fautes, ou ce que chaque taille dessinera.
-    pub(crate) fn widget_check_tool(&self, args: &Value) -> Result<ToolRun, ToolError> {
+    /// `seen`: what the page measured once drawn, if the interface drew it;
+    /// `pictured`: a picture of it goes with the answer.
+    pub(crate) fn widget_check_tool(
+        &self,
+        args: &Value,
+        seen: Option<Vec<String>>,
+        pictured: bool,
+    ) -> Result<ToolRun, ToolError> {
         let a = CheckArgs::parse(args)?;
         let now = now_ms();
         let (r, fixed) = agent_card(&a.card, now);
@@ -536,10 +548,25 @@ impl Core {
                     }
                 };
                 let design = design_notes(&c);
-                let next = if design.is_empty() {
-                    "The card is fine: call widget_save now with this same card (the corrections above are applied again)."
+                let cut = seen.as_ref().is_some_and(|s| !s.is_empty());
+                let mut next = String::new();
+                if cut {
+                    next.push_str("It draws badly: fix each thing in seen, then check again. ");
+                }
+                if !design.is_empty() {
+                    next.push_str("The card is valid but plain: fix each design note. ");
+                }
+                if pictured {
+                    next.push_str("If a picture of the three sizes follows, look at it as the user would, twice: is each drawing recognised at once, is anything cut, crowded, lopsided or lost on its ground, does one thing lead, does it fit their taste? Fix what is wrong and check again. ");
+                }
+                next.push_str(if cut || !design.is_empty() {
+                    "Then call widget_save."
                 } else {
-                    "The card is valid but plain: fix each design note, check once more, then call widget_save."
+                    "When nothing is left to fix, call widget_save with this same card (the corrections above are applied again)."
+                });
+                let drawn = match &seen {
+                    Some(_) => "drawn out of sight: seen lists what is wrong",
+                    None => "not drawn: nobody has seen this card yet, don't say you looked at it",
                 };
                 let bytes = serde_json::to_vec(&c).map(|b| b.len()).unwrap_or(0);
                 Ok(output(json!({
@@ -549,6 +576,8 @@ impl Core {
                     "fixed": fixed,
                     "now_ms": now,
                     "design": design,
+                    "drawn": drawn,
+                    "seen": seen.unwrap_or_default(),
                     "next": next,
                     "note": "S is up to 370×185 px, M up to 760×185 px, L up to 760×385 px; on a small screen the widths shrink to about 290 and 600."
                 })))
@@ -851,7 +880,7 @@ mod broker_tests {
         let task = user(
             &mut core,
             "create_task",
-            json!({"description": "A countdown to Lisbon", "budget": 5, "agent": "org.hubio.widget-builder"}),
+            json!({"description": "A countdown to Lisbon", "budget": 6, "agent": "org.hubio.widget-builder"}),
         )["id"]
             .as_u64()
             .unwrap();
@@ -880,6 +909,34 @@ mod broker_tests {
             json!({"card": card.to_string()}),
         );
         assert_eq!(r["ok"], true, "{r}");
+        // Nobody drew it: said, never made up.
+        assert!(r["drawn"].as_str().unwrap().starts_with("not drawn"));
+        // With an interface there, it is drawn first.
+        user(&mut core, "pulse_view", json!({}));
+        let booth = core.broker.ctx.as_ref().unwrap().booth().clone();
+        let interface = std::thread::spawn(move || {
+            let id = loop {
+                if let Some(id) = booth.first() {
+                    break id;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert_eq!(booth.card(&id).unwrap()["value"], "12 days");
+            booth.drawn(&id, Some(vec!["S: the text is cut".into()]), None);
+            booth.drawn(&id, None, Some("UE5H".into()));
+        });
+        let req = json!({"method": "call_tool", "params": {"task": task, "op": "2b", "name": "widget_check", "arguments": {"card": card.to_string()}}});
+        let out = core
+            .handle_as(&agent, serde_json::from_value(req).unwrap())
+            .result
+            .unwrap();
+        interface.join().unwrap();
+        assert_eq!(out["output"]["picture"], "UE5H", "{out}");
+        let r: Value = serde_json::from_str(out["output"]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(r["seen"][0], "S: the text is cut");
+        assert!(r["next"].as_str().unwrap().contains("draws badly"));
+        let r = user(&mut core, "pulse_view", json!({}));
+        assert!(r["draft"].is_null());
         let r = tool(
             &mut core,
             "3",

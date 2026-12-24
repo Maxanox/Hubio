@@ -1338,6 +1338,8 @@ impl Core {
             "seq": self.pulse.seq,
             // The interface follows a look Hubio changed.
             "look_ms": self.appearance.updated_ms,
+            // A widget draft an agent waits to see: drawn out of sight.
+            "draft": self.broker.ctx.as_ref().and_then(|c| c.booth().first()),
             "now_ms": now,
             "live": live,
             "working": working,

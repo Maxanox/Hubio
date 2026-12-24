@@ -11,7 +11,7 @@ repository.workspace = true
 default = []
 # Moteur Servo (essai). Lourd à compiler : désactivé par défaut et hors CI pour
 # l'instant. Seul ce crate dépend de Servo, et seulement derrière cette option.
-servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid", "dep:glow"]
+servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid", "dep:glow", "dep:png", "dep:base64"]
 
 [dependencies]
 hubio-core.workspace = true
@@ -32,6 +32,9 @@ euclid = { version = "0.22", optional = true }
 # La même version que Servo : le shell compose lui-même les apps qui
 # flottent (coins arrondis, ombre) dans le contexte OpenGL de Servo.
 glow = { version = "0.17", optional = true }
+# The picture of a widget draft, for the agent that makes it.
+png = { version = "0.18", optional = true }
+base64 = { version = "0.22", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
