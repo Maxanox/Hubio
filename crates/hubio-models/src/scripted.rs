@@ -188,7 +188,7 @@ fn content_of(m: &Message) -> String {
             Part::Text { text } => text.clone(),
             Part::ToolResult { content, .. } => content.clone(),
             Part::ToolCall { arguments, .. } => arguments.clone(),
-            Part::Opaque { .. } => String::new(),
+            Part::Picture { .. } | Part::Opaque { .. } => String::new(),
         })
         .collect()
 }
@@ -306,7 +306,7 @@ impl ModelProvider for Scripted {
                             Part::Text { text } => text.clone(),
                             Part::ToolResult { content, .. } => content.clone(),
                             Part::ToolCall { arguments, .. } => arguments.clone(),
-                            Part::Opaque { .. } => String::new(),
+                            Part::Picture { .. } | Part::Opaque { .. } => String::new(),
                         })
                         .collect::<String>()
                 });

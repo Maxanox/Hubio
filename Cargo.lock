@@ -3167,6 +3167,7 @@ name = "hubio-shell"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "euclid",
  "glow",
  "http",
@@ -3174,6 +3175,7 @@ dependencies = [
  "hubio-icons",
  "hubio-manifest",
  "hubio-protocol",
+ "png",
  "rustix 1.1.6",
  "rustls",
  "serde",

@@ -130,6 +130,10 @@ pub struct ToolOutput {
     /// Étiquettes de ce que l'outil a lu.
     #[serde(default)]
     pub labels: Labels,
+    /// What the tool drew (a PNG in base64), for a model that sees. Given
+    /// once, with the first answer: the journal does not keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 /// Réponse à `call_tool`.
@@ -274,8 +278,12 @@ pub enum ConnectionAccess {
     Full,
 }
 
+const fn yes() -> bool {
+    true
+}
+
 /// How far a connected agent goes into something of Hubio's own: its Home, its
-/// memory. Off unless the user turns it on for this agent.
+/// memory, the user's profile. Off unless the user turns it on for this agent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnAccess {
@@ -831,6 +839,12 @@ pub enum Request {
         home: OwnAccess,
         #[serde(default)]
         memory: OwnAccess,
+        #[serde(default)]
+        profile: OwnAccess,
+        /// What it writes about the user waits for their yes: a memory until
+        /// it is confirmed, a field of the profile before it is changed.
+        #[serde(default = "yes")]
+        review: bool,
     },
     UpdateConnection {
         id: ComponentId,
@@ -842,6 +856,10 @@ pub enum Request {
         home: Option<OwnAccess>,
         #[serde(default)]
         memory: Option<OwnAccess>,
+        #[serde(default)]
+        profile: Option<OwnAccess>,
+        #[serde(default)]
+        review: Option<bool>,
         /// The old token stops working at once.
         #[serde(default)]
         new_token: bool,
@@ -1029,6 +1047,20 @@ pub enum Request {
         /// By itself (`auto`), not on a click.
         #[serde(default)]
         auto: bool,
+    },
+    /// The widget draft an agent is waiting to see drawn (`widget_check`):
+    /// the page that draws it out of sight reads it here.
+    WidgetDraft {
+        id: String,
+    },
+    /// What drawing a widget draft gave: what the page measured (`facts`),
+    /// then the shell's picture of it (a PNG in base64).
+    WidgetDrawn {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facts: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<String>,
     },
     /// Pulse, le centre de la barre du haut : les activités rangées par
     /// l'arbitre, les derniers événements, le Calm et les réglages.
@@ -1385,6 +1417,8 @@ impl Request {
             Request::WebFormMatch { .. } => "web_form_match",
             Request::WebFormFill { .. } => "web_form_fill",
             Request::RecentUses { .. } => "recent_uses",
+            Request::WidgetDraft { .. } => "widget_draft",
+            Request::WidgetDrawn { .. } => "widget_drawn",
             Request::PulseView { .. } => "pulse_view",
             Request::PulseControl { .. } => "pulse_control",
             Request::SetPulseSettings { .. } => "set_pulse_settings",
@@ -1509,6 +1543,8 @@ impl Request {
             | Request::WebFormMatch { .. }
             | Request::WebFormFill { .. }
             | Request::RecentUses { .. }
+            | Request::WidgetDraft { .. }
+            | Request::WidgetDrawn { .. }
             | Request::PulseView { .. }
             | Request::PulseControl { .. }
             | Request::GetAppearance

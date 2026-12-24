@@ -172,7 +172,7 @@
 						{#if errors[f.id]}<p class="hb-hint error">{errors[f.id]}</p>{/if}
 						{#if f.value !== null && f.origin !== 'user'}
 							<p class="hb-hint">
-								Filled by Hubio{f.private ? ' from a private request' : ''} ·
+								Filled by {f.origin === 'outside' || f.origin === 'connected' ? 'a connected agent' : 'Hubio'}{f.private ? ' from a private request' : ''} ·
 								<button
 									type="button"
 									class="link"
@@ -182,7 +182,7 @@
 							</p>
 						{:else if f.value === null && f.former}
 							<p class="hb-hint">
-								Emptied by Hubio: the value can still come back with Undo ·
+								Emptied: the value can still come back with Undo ·
 								<button type="button" class="link" onclick={() => change(() => core.setProfileField(f.id, ''))}>Erase it for good</button>
 							</p>
 						{/if}

@@ -56,7 +56,9 @@ pub(crate) struct Row {
     /// None: Hubio emptied it (the row stays so that it can be undone).
     value: Option<String>,
     /// `user` (Settings), `chat` (Hubio, during a request of the user) or
-    /// `wake` (Hubio, woken by a thread), as for memories.
+    /// `wake` (Hubio, woken by a thread), as for memories; `outside` (an
+    /// agent the user connected, after their yes) or `connected` (the same,
+    /// without it: their choice).
     origin: String,
     task: Option<TaskId>,
     /// Written by a private task.
@@ -166,7 +168,7 @@ impl Memory {
         match self.settings.recall {
             Recall::Off => false,
             Recall::Confirmed => row.origin == "user",
-            Recall::User => row.origin == "user" || (row.origin == "chat" && !row.private),
+            Recall::User => row.origin == "user" || (row.origin != "wake" && !row.private),
             Recall::All => true,
         }
     }
@@ -181,6 +183,14 @@ fn closed(field: Field) -> ToolError {
         "{}: the user keeps this field from you (Settings › Profile)",
         field.id()
     ))
+}
+
+fn saved_note(filled: bool) -> &'static str {
+    if filled {
+        "Saved in the user's profile. The user sees it in Settings › Profile and can undo it."
+    } else {
+        "The field is empty now. The user can undo it."
+    }
 }
 
 fn after(row: Option<&Row>) -> u64 {
@@ -376,23 +386,42 @@ impl Core {
         let a = SetArgs::parse(args)?;
         let (labels, _) = self.profile_writer(caller, task, true)?;
         self.profile_writable(a.field, labels)?;
+        self.profile_kept(caller, a.field)?;
         Ok(vec![tools::capability("write")])
     }
 
-    /// Like the memory, but for Hubio alone: an agent the user connected may
-    /// get the memory, never the profile.
+    /// The memory's rules: Hubio, and an agent the user connected once its
+    /// Profile setting is on (it only has these tools then).
     fn profile_writer(
         &self,
         caller: &ComponentId,
         task: TaskId,
         writes: bool,
     ) -> Result<(Labels, &'static str), ToolError> {
-        if caller.as_str() != crate::components::NATIVE_AGENT {
-            return Err(ToolError::Invalid(
-                "only Hubio uses the user's profile".into(),
-            ));
-        }
         self.memory_writer(caller, task, writes)
+    }
+
+    /// A value learned in a hub the user keeps on this machine: an agent
+    /// outside neither reads nor replaces it.
+    fn profile_kept(&self, caller: &ComponentId, field: Field) -> Result<(), ToolError> {
+        if !self.is_connected(caller) {
+            return Ok(());
+        }
+        let row = read_row(&self.memory.conn, field).map_err(failed)?;
+        if self.written_in_kept(&self.kept_hubs(), row.and_then(|r| r.task)) {
+            return Err(closed(field));
+        }
+        Ok(())
+    }
+
+    /// Has the user closed one of these fields since they were read?
+    pub(crate) fn profile_closed(&self, caller: &ComponentId, args: &Value) -> bool {
+        let (Ok(a), Ok(access)) = (ReadArgs::parse(args), self.memory.profile_access()) else {
+            return true;
+        };
+        a.fields
+            .iter()
+            .any(|f| access[f] == Access::Never || self.profile_kept(caller, *f).is_err())
     }
 
     pub(crate) fn run_profile_tool(
@@ -403,6 +432,7 @@ impl Core {
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
         let (labels, origin) = self.profile_writer(caller, task, name == tools::SET_TOOL)?;
+        let outside = self.is_connected(caller);
         let access = self.memory.profile_access().map_err(failed)?;
         let done = |output: Value, labels: Labels, undo: Option<UndoEntry>| ToolRun {
             output: output.to_string(),
@@ -414,9 +444,19 @@ impl Core {
                 let SetArgs { field, value } = SetArgs::parse(args)?;
                 // Checked again: an approval may have taken a while.
                 self.profile_writable(field, labels)?;
+                self.profile_kept(caller, field)?;
                 let before = read_row(&self.memory.conn, field).map_err(failed)?;
                 let old = before.as_ref().and_then(|r| r.value.as_ref());
                 if old == value.as_ref() {
+                    // To an agent outside, the same answer as a change: it
+                    // must not find a value out by guessing.
+                    if outside {
+                        return Ok(done(
+                            json!({"ok": true, "field": field, "value": value, "note": saved_note(value.is_some())}),
+                            Labels::default(),
+                            None,
+                        ));
+                    }
                     // Said only to a task that may know it: a private value
                     // must not be found out by guessing.
                     if before.as_ref().is_none_or(|r| !r.private || labels.private) {
@@ -442,11 +482,7 @@ impl Core {
                     caller.as_str(),
                     json!({"type": "profile_changed", "field": field, "filled": row.value.is_some(), "task": task, "labels": labels}),
                 );
-                let note = if row.value.is_some() {
-                    "Saved in the user's profile. The user sees it in Settings › Profile and can undo it."
-                } else {
-                    "The field is empty now. The user can undo it."
-                };
+                let note = saved_note(row.value.is_some());
                 Ok(done(
                     json!({"ok": true, "field": field, "value": row.value, "note": note}),
                     Labels::default(),
@@ -465,9 +501,10 @@ impl Core {
                     if access[&f] == Access::Never {
                         return Err(closed(f));
                     }
+                    self.profile_kept(caller, f)?;
                     let row = read_row(&self.memory.conn, f).map_err(failed)?;
                     if let Some(r) = row.as_ref().filter(|r| r.value.is_some()) {
-                        labels.private |= r.private;
+                        labels.private |= r.private || outside;
                     }
                     out.insert(f.id().into(), json!(row.and_then(|r| r.value)));
                 }

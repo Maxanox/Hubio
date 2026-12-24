@@ -1338,6 +1338,8 @@ impl Core {
             "seq": self.pulse.seq,
             // The interface follows a look Hubio changed.
             "look_ms": self.appearance.updated_ms,
+            // A widget draft an agent waits to see: drawn out of sight.
+            "draft": self.broker.ctx.as_ref().and_then(|c| c.booth().first()),
             "now_ms": now,
             "live": live,
             "working": working,
@@ -1429,6 +1431,12 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
         // The card (Details) shows the exact message; the caller, which
         // knows the hubs, puts the name of the one it goes to.
         Some("hub_message") => vec![t("Send a message to another hub?")],
+        // The value may be personal: only in the card (Details).
+        Some("profile_set") if some("field") => {
+            let label =
+                hubio_tools::profile::Field::from_id(s("field")).map_or("a field", |f| f.label());
+            vec![t("Change “"), d(label, 40), t("” in your profile?")]
+        }
         Some("shell_exec") => vec![t("Run a command?")],
         Some("web_read" | "web_search") => vec![t("Go on the Web?")],
         _ => match p.capability.to_string().as_str() {

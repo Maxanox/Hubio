@@ -55,8 +55,12 @@ champ.
 Jamais une tâche qui a lu du contenu non fiable, même avec un accord
 (refusé d'emblée, sans rien demander) : l'OS
 et les apps tiennent ces valeurs pour vraies. Un champ rempli par une tâche
-privée est marqué privé. Un agent connecté du dehors
-([connected-agents.md](connected-agents.md)) n'a pas ces outils.
+privée est marqué privé. 
+Un agent connecté du dehors ([connected-agents.md](connected-agents.md)) n'a
+ces outils que si l'utilisateur les lui ouvre (réglage Profile de la
+connexion, éteint par défaut). Un champ sur `never` lui reste fermé aussi, ce
+qu'il lit est privé, et chaque changement demande l'accord de l'utilisateur,
+sauf s'il a éteint « Check what it writes about you » pour cet agent.
 
 ## Ce que Hubio reçoit
 

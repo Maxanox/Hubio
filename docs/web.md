@@ -212,7 +212,7 @@ dans `pulse.svelte.ts`.
 
 ## Remplir un formulaire avec le profil
 
-Demande de Maxence (24 décembre 2026), décision 78. Quand une page a un
+Demande de Maxence (24 décembre 2026), décision 80. Quand une page a un
 formulaire que le [profil](profil.md) sait remplir, la liste de ce qui y
 irait se montre au bas de la barre latérale : on décoche ce qu'on ne veut
 pas, « Fill 9 fields » remplit, « Undo » vide ce qui a été écrit. On envoie

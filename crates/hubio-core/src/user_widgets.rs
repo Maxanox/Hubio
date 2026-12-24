@@ -312,6 +312,20 @@ fn bricks(v: &mut Value, path: &str, fixed: &mut Vec<String>) {
 /// La carte d'un agent : remise d'aplomb (`lenient`) puis vérifiée. Les fautes, une par ligne, ou la carte ; les corrections
 /// dans les deux cas.
 fn agent_card(card: &Value, now: u64) -> (Result<PreviewCard, Vec<String>>, Vec<String>) {
+    // One closing brace too many, after a whole object: seen with Gemini.
+    if let Value::String(t) = card
+        && let mut whole = serde_json::Deserializer::from_str(t).into_iter::<Value>()
+        && let Some(Ok(v @ Value::Object(_))) = whole.next()
+        && let rest = t[whole.byte_offset()..].trim()
+        && !rest.is_empty()
+        && rest
+            .chars()
+            .all(|c| matches!(c, '}' | ']') || c.is_whitespace())
+    {
+        let (r, mut fixed) = agent_card(&v, now);
+        fixed.push("card: a closing brace too many at the end".into());
+        return (r, fixed);
+    }
     if let Value::String(t) = card
         && let Err(e) = serde_json::from_str::<Value>(t.trim())
     {
@@ -325,6 +339,11 @@ fn agent_card(card: &Value, now: u64) -> (Result<PreviewCard, Vec<String>>, Vec<
     let (card, fixed) = lenient(card, now);
     let r = parse_card(&card).map_err(|e| format!("{e:#}").lines().map(str::to_owned).collect());
     (r, fixed)
+}
+
+/// The card an agent wrote, as it would be drawn; none if it has faults.
+pub(crate) fn to_draw(card: &Value) -> Option<Value> {
+    serde_json::to_value(agent_card(card, now_ms()).0.ok()?).ok()
 }
 
 /// Ce qui manque à une carte valide pour avoir de l'allure : une couleur,
@@ -375,10 +394,52 @@ fn design_notes(c: &PreviewCard) -> Vec<String> {
             ));
         }
     }
+    for (path, v) in &views {
+        let mut drawings = Vec::new();
+        drawings_of(v, None, &mut drawings);
+        // Small ones are fine beside a large one, or in the small view.
+        let high = |d: &Value| match d["size"].as_f64() {
+            _ if d["fit"] == "cover" => 385.0,
+            size => size.unwrap_or(96.0),
+        };
+        let largest = drawings.iter().map(|(d, _)| high(d)).fold(0.0, f64::max);
+        if path != "views.S" && (1.0..80.0).contains(&largest) {
+            notes.push(format!(
+                "{path}: the drawing is only {largest} px high, too small to be recognised; 100 to 148, or a simpler icon"
+            ));
+        }
+        for (d, on_panel) in drawings {
+            // On a panel, the ground is not the card's.
+            let lost = match (&c.theme, d["svg"].as_str()) {
+                (Some(theme), Some(svg)) if !on_panel && d.get("background").is_none() => {
+                    crate::widget::melting(theme, svg)
+                }
+                _ => Vec::new(),
+            };
+            if !lost.is_empty() {
+                notes.push(format!(
+                    "{path}: in the drawing, {} melts into the ground of the card; if a main shape has it, give it a much lighter or darker color",
+                    lost.join(", ")
+                ));
+            }
+        }
+    }
     if !views.is_empty() && !c.views.contains_key("S") {
         notes.push("views.S: missing; the small size needs its own simpler view".into());
     }
     notes
+}
+
+/// The drawings of a view, each with whether a filled panel is under it.
+fn drawings_of<'a>(v: &'a Value, on_panel: Option<bool>, out: &mut Vec<(&'a Value, bool)>) {
+    // The background of the view itself covers the card.
+    let here = on_panel.unwrap_or(false) || v.get("background").is_some();
+    if v["type"] == "drawing" {
+        out.push((v, on_panel.unwrap_or(false)));
+    }
+    for child in v["children"].as_array().into_iter().flatten() {
+        drawings_of(child, Some(here), out);
+    }
 }
 
 /// Une clé `item` ou `action` n'importe où dans la carte (lignes, lignes
@@ -510,7 +571,14 @@ impl Core {
     }
 
     /// `widget_check` : les fautes, ou ce que chaque taille dessinera.
-    pub(crate) fn widget_check_tool(&self, args: &Value) -> Result<ToolRun, ToolError> {
+    /// `seen`: what the page measured once drawn, if the interface drew it;
+    /// `pictured`: a picture of it goes with the answer.
+    pub(crate) fn widget_check_tool(
+        &self,
+        args: &Value,
+        seen: Option<Vec<String>>,
+        pictured: bool,
+    ) -> Result<ToolRun, ToolError> {
         let a = CheckArgs::parse(args)?;
         let now = now_ms();
         let (r, fixed) = agent_card(&a.card, now);
@@ -536,10 +604,27 @@ impl Core {
                     }
                 };
                 let design = design_notes(&c);
-                let next = if design.is_empty() {
-                    "The card is fine: call widget_save now with this same card (the corrections above are applied again)."
+                let cut = seen.as_ref().is_some_and(|s| !s.is_empty());
+                let mut next = String::new();
+                if cut {
+                    next.push_str(
+                        "Look at each thing in seen: fix it unless it is meant, then check again. ",
+                    );
+                }
+                if !design.is_empty() {
+                    next.push_str("The card is valid but plain: fix each design note. ");
+                }
+                if pictured {
+                    next.push_str("If a picture of the three sizes follows, look at it as the user would, twice: is each drawing recognised at once, is anything cut, crowded, lopsided or lost on its ground, does one thing lead, does it fit their taste? Fix what is wrong and check again. ");
+                }
+                next.push_str(if cut || !design.is_empty() {
+                    "Then call widget_save."
                 } else {
-                    "The card is valid but plain: fix each design note, check once more, then call widget_save."
+                    "When nothing is left to fix, call widget_save with this same card (the corrections above are applied again)."
+                });
+                let drawn = match &seen {
+                    Some(_) => "drawn out of sight: seen lists what looks wrong",
+                    None => "not drawn: nobody has seen this card yet, don't say you looked at it",
                 };
                 let bytes = serde_json::to_vec(&c).map(|b| b.len()).unwrap_or(0);
                 Ok(output(json!({
@@ -549,6 +634,8 @@ impl Core {
                     "fixed": fixed,
                     "now_ms": now,
                     "design": design,
+                    "drawn": drawn,
+                    "seen": seen.unwrap_or_default(),
                     "next": next,
                     "note": "S is up to 370×185 px, M up to 760×185 px, L up to 760×385 px; on a small screen the widths shrink to about 290 and 600."
                 })))
@@ -793,6 +880,10 @@ mod lenient_tests {
             f.contains("closest: cloud,") || f.contains("closest: cloud-"),
             "{f}"
         );
+        let (r, fixed) = agent_card(&json!("{\"value\": \"12\"}\n}"), NOW);
+        assert_eq!(r.unwrap().value.as_deref(), Some("12"));
+        assert_eq!(fixed.len(), 1);
+        assert!(agent_card(&json!("{\"value\": \"12\"}, 3"), NOW).0.is_err());
     }
 
     /// Les exemples du guide de l'agent passent tels quels.
@@ -821,6 +912,24 @@ mod broker_tests {
     use crate::identity::Peer;
     use crate::policy::Policy;
     use hubio_protocol::protocol::Request;
+
+    /// Seen with a real model: a red guitar, small, on a red card.
+    #[test]
+    fn a_drawing_lost_on_its_ground_is_said() {
+        let notes = |size: u32, fill: &str| {
+            let card = json!({"theme": "ember", "views": {"M": {"type": "stack", "children": [
+                {"type": "text", "text": "25", "size": 64},
+                {"type": "drawing", "size": size, "svg": format!("<circle cx='50' cy='50' r='40' fill='{fill}'/><circle cx='50' cy='50' r='9' fill='#fff6e5'/>")}
+            ]}, "S": {"type": "stack", "children": [{"type": "text", "text": "25", "size": 64}, {"type": "bar", "value": 0.8}]}}});
+            design_notes(&parse_card(&card).unwrap()).join("\n")
+        };
+        let bad = notes(68, "#b9452b");
+        assert!(
+            bad.contains("68 px") && bad.contains("#b9452b melts"),
+            "{bad}"
+        );
+        assert_eq!(notes(120, "#2b2440"), "");
+    }
 
     /// Le vrai chemin : une tâche confiée au créateur de widgets vérifie
     /// une carte, la pose sur le Home, la met à jour puis l'enlève ; tout
@@ -851,7 +960,7 @@ mod broker_tests {
         let task = user(
             &mut core,
             "create_task",
-            json!({"description": "A countdown to Lisbon", "budget": 5, "agent": "org.hubio.widget-builder"}),
+            json!({"description": "A countdown to Lisbon", "budget": 6, "agent": "org.hubio.widget-builder"}),
         )["id"]
             .as_u64()
             .unwrap();
@@ -880,6 +989,34 @@ mod broker_tests {
             json!({"card": card.to_string()}),
         );
         assert_eq!(r["ok"], true, "{r}");
+        // Nobody drew it: said, never made up.
+        assert!(r["drawn"].as_str().unwrap().starts_with("not drawn"));
+        // With an interface there, it is drawn first.
+        user(&mut core, "pulse_view", json!({}));
+        let booth = core.broker.ctx.as_ref().unwrap().booth().clone();
+        let interface = std::thread::spawn(move || {
+            let id = loop {
+                if let Some(id) = booth.first() {
+                    break id;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert_eq!(booth.card(&id).unwrap()["value"], "12 days");
+            booth.drawn(&id, Some(vec!["S: the text is cut".into()]), None);
+            booth.drawn(&id, None, Some("UE5H".into()));
+        });
+        let req = json!({"method": "call_tool", "params": {"task": task, "op": "2b", "name": "widget_check", "arguments": {"card": card.to_string()}}});
+        let out = core
+            .handle_as(&agent, serde_json::from_value(req).unwrap())
+            .result
+            .unwrap();
+        interface.join().unwrap();
+        assert_eq!(out["output"]["picture"], "UE5H", "{out}");
+        let r: Value = serde_json::from_str(out["output"]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(r["seen"][0], "S: the text is cut");
+        assert!(r["next"].as_str().unwrap().contains("thing in seen"));
+        let r = user(&mut core, "pulse_view", json!({}));
+        assert!(r["draft"].is_null());
         let r = tool(
             &mut core,
             "3",
