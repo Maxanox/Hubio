@@ -82,7 +82,8 @@ class Pulse {
   site: {
     site: string;
     title: string;
-    secure: boolean;
+    /** Whether its certificate is valid; null: it has not answered. */
+    proven: boolean | null;
     loading: boolean;
     onclick: () => void;
     /** What the card of the site says and does (clicking the site opens it). */

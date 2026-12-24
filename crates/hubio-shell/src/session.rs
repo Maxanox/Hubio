@@ -70,6 +70,19 @@ pub struct AppView {
     pub version: Option<String>,
 }
 
+type Prover = fn(&str) -> Option<bool>;
+static PROVER: std::sync::OnceLock<Prover> = std::sync::OnceLock::new();
+
+/// Who knows whether a host proved who it is: the engine. Once, at start.
+pub fn set_prover(prover: Prover) {
+    let _ = PROVER.set(prover);
+}
+
+/// Whether the host's certificate is valid; `None`: it never answered.
+fn proven(host: &str) -> Option<bool> {
+    PROVER.get().and_then(|p| p(host))
+}
+
 /// The pseudo app id of a Web page open in a hub's Web tab.
 pub const WEB_PAGE_APP: &str = "org.hubio.web";
 
@@ -113,6 +126,7 @@ impl WebPage {
             "title": self.title.as_deref().map(plain),
             "can_go_back": self.can_go_back, "can_go_forward": self.can_go_forward,
             "loading": self.loading, "page": self.page, "sites": self.sites,
+            "proven": host.as_deref().and_then(proven),
         })
     }
 }
@@ -320,6 +334,7 @@ impl Visit {
             "title": self.title.as_deref().map(plain), "can_go_back": self.can_go_back,
             "can_go_forward": self.can_go_forward, "loading": self.loading,
             "crashed": self.crashed,
+            "proven": host.as_deref().and_then(proven),
             "frame": self.frame,
         })
     }

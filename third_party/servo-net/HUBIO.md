@@ -1,6 +1,6 @@
 # servo-net 0.9.0, patché pour Hubio
 
-Copie de la crate publiée `servo-net` 0.9.0 (crates.io), avec deux
+Copie de la crate publiée `servo-net` 0.9.0 (crates.io), avec trois
 changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
 
 - `request_interceptor.rs` : la requête montrée à l'embarqueur
@@ -16,6 +16,15 @@ changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
   fichier, d'après ses en-têtes. Ses octets lui sont donnés au fur et à mesure
   et la navigation finit comme une réponse sans contenu (204). Servo affiche
   sinon tout ce qu'il reçoit, une archive comprise.
+
+- `proofs.rs` (nouveau), appelé dans `connector.rs` (`verify_server_cert`) :
+  l'embarqueur sait si un hôte a prouvé qui il est. Sans cela, une page
+  acceptée malgré son certificat (« Continue anyway ») se montre comme une
+  autre, cadenas compris. L'embarqueur accepte aussi un certificat lui-même
+  (`accept`), pour un hôte et ce certificat seulement, jusqu'à la fin du
+  processus : le bouton de Servo ne marche pas en multiprocessus (le secret de
+  sa page est tiré au sort dans chaque processus, et l'adresse
+  `chrome:allowcert` est refusée avant d'arriver).
 
 Les tests de la crate (`tests/`) ont été retirés de la copie. À proposer en
 amont à Servo ; à retirer quand une version publiée corrige ce point.

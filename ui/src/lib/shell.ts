@@ -80,6 +80,8 @@ export interface WebPageInfo {
 	page?: string | null;
 	/** The sites its main frame has shown (sign-in hops included). */
 	sites?: string[];
+	/** Whether its certificate is valid; null: the site never answered. */
+	proven?: boolean | null;
 }
 
 /** Le cadre d'une app qui flotte : l'accueil y dessine la barre de titre
@@ -110,6 +112,8 @@ export interface VisitInfo {
 	kept: boolean;
 	/** La page a cessé de répondre : la feuille propose de la recharger. */
 	crashed: boolean;
+	/** Whether its certificate is valid; null: the site never answered. */
+	proven?: boolean | null;
 	title: string | null;
 	can_go_back: boolean;
 	can_go_forward: boolean;

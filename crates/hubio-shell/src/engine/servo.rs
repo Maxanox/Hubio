@@ -2419,6 +2419,7 @@ macro_rules! track {
 /// (crate::downloads).
 fn take_files(bridge: Arc<Bridge>, views: Arc<Views>) {
     use net::downloads::{Offer, Piece, set_taker};
+    crate::session::set_prover(net::proofs::proven);
     set_taker(move |offer: Offer| {
         let view = views.downloads.view_of(&format!("{:?}", offer.webview?))?;
         let named = views.downloads.take_name(view);
@@ -2700,8 +2701,17 @@ impl WebViewDelegate for ViewDelegate {
         }
     }
 
-    fn load_web_resource(&self, _webview: WebView, load: WebResourceLoad) {
+    fn load_web_resource(&self, webview: WebView, load: WebResourceLoad) {
         let url = load.request().url.as_str().to_owned();
+        // "Continue anyway", on the engine's page about a bad certificate:
+        // for the host of that page and the certificate it showed. Any other
+        // page that asks has a valid one, or was gone on with already.
+        if url == "chrome:allowcert" && self.bridge.is_web() {
+            if let Some(host) = webview.url().and_then(|u| u.host_str().map(str::to_owned)) {
+                net::proofs::accept(&host);
+            }
+            return answer_load(load, crate::bridge::BridgeResponse::forbidden("noted"));
+        }
         // A file of the user is drawn in a page or fetched by it, never a
         // document of its own (a frame, an object).
         if url.starts_with("hubio://file/")

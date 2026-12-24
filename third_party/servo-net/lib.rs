@@ -13,6 +13,8 @@ mod devtools;
 mod disk_cache;
 // Hubio: see HUBIO.md.
 pub mod downloads;
+// Hubio (see HUBIO.md).
+pub mod proofs;
 pub mod embedder;
 pub mod filemanager_thread;
 mod hosts;

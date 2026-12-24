@@ -27,7 +27,7 @@
 	import PulseIcon from './PulseIcon.svelte';
 	import Counter from '../Counter.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
-	import LockIcon from '@lucide/svelte/icons/lock';
+	import ProofMark from '../hub/ProofMark.svelte';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PauseIcon from '@lucide/svelte/icons/pause';
@@ -538,13 +538,7 @@
 		</div>
 		{#if w.title}<div class="site-title">{w.title}</div>{/if}
 		<div class="it site-row">
-			{#if w.secure}
-				<LockIcon class="size-3.5" color={ink.ok} data-n="pc-lock-{next()}" />
-				<span><b>Verified connection</b><span class="subtle">This page comes from {w.site}, over https.</span></span>
-			{:else}
-				<LockIcon class="size-3.5" color={ink.faint} data-n="pc-lock-{next()}" />
-				<span><b>Not loaded yet</b><span class="subtle">The site is known once the page shows.</span></span>
-			{/if}
+			<ProofMark proven={w.proven} site={w.site} told />
 		</div>
 		{#if card.signIn !== 'unknown'}
 			<div class="it site-row">
@@ -584,7 +578,8 @@
 		{@const w = pulse.site}
 		<SiteMark host={w.site} />
 		<span class="site">{w.site}</span>
-		{#if w.secure}<span class="subtle"><LockIcon class="size-3" color={ink.ok} data-n="pl-{next()}" /></span>{/if}
+		{#if w.proven !== null}<span class="subtle"><ProofMark proven={w.proven} site={w.site} size="size-3" /></span>{/if}
+		{#if w.proven === false}<span class="not-secure">Not secure</span>{/if}
 		<span class="subtle large">{w.loading && !w.title ? 'Loading…' : w.title}</span>
 	{:else if c.view === 'rest'}
 		<span class="subtle"><SearchIcon class="size-3.5" color={ink.faint} data-n="ps-{next()}" /></span>
@@ -1010,6 +1005,10 @@
 	}
 	.large {
 		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.figures {
 		font-variant-numeric: tabular-nums;
@@ -1320,6 +1319,11 @@
 	:global(html.hb-reduce-motion) .dot {
 		transition-duration: var(--hb-motion-1);
 		transition-delay: 0s;
+	}
+	.not-secure {
+		flex: none;
+		color: var(--hb-danger);
+		font-weight: 500;
 	}
 </style>
 

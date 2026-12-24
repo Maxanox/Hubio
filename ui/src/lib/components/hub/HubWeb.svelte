@@ -321,7 +321,7 @@
 					site: site ?? p.pending_host ?? '…',
 					// Hubio's (or the user's) name for the page, else its own title.
 					title: site ? currentRow?.record?.name || (p.title ?? '') : '',
-					secure: !!site,
+					proven: site ? (p.proven ?? null) : null,
 					loading: p.loading,
 					onclick: () => openField(true),
 					card: {

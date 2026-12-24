@@ -21,7 +21,7 @@
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
-	import LockIcon from '@lucide/svelte/icons/lock';
+	import ProofMark from '#lib/components/hub/ProofMark.svelte';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -207,11 +207,12 @@
 						choice = null;
 					}}
 				>
-					<LockIcon class="size-3.5" color={ink.ok} />
+					<ProofMark proven={visit.proven} site={visit.host} />
 					<span class="host">
 						{#if domain.before}<span class="before"><span>{domain.before}</span></span>{/if}
 						<span class="name">{domain.site}</span>
 					</span>
+					{#if visit.proven === false}<span class="not-secure">Not secure</span>{/if}
 				</button>
 			{:else}
 				<span class="site pending">Opening {pending ?? 'page'}…</span>
@@ -267,11 +268,7 @@
 		{#if card}
 			<div class="card" style:height="{CARD}px">
 				<div class="row">
-					<LockIcon class="size-4" color={ink.ok} />
-					<div>
-						<b>Verified connection</b>
-						This page comes from {visit.host ?? 'this site'}, over https.
-					</div>
+					<ProofMark proven={visit.proven} site={visit.host ?? 'This site'} told size="size-4" />
 				</div>
 				<div class="row">
 					<EyeIcon class="size-4" color={ink.muted} />
@@ -289,7 +286,7 @@
 					<ShieldIcon class="size-4" color={ink.muted} />
 					<div>
 						<b>Cannot see Hubio</b>
-						No files, no notes, no apps.
+						No files, no docs, no apps.
 					</div>
 				</div>
 				<div class="address" title={visit.url}>{visit.url}</div>
@@ -385,6 +382,11 @@
 		cursor: default;
 		white-space: nowrap;
 		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.not-secure {
+		flex: none;
+		color: var(--hb-danger);
 	}
 	.host {
 		display: flex;

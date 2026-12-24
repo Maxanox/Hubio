@@ -558,9 +558,15 @@ impl rustls::client::danger::ServerCertVerifier for CertificateVerificationOverr
             ocsp_response,
             now,
         ) {
-            Ok(result) => return Ok(result),
+            Ok(result) => {
+                crate::proofs::valid(server_name);
+                return Ok(result);
+            },
             Err(error) => error,
         };
+        if crate::proofs::not_valid(server_name, end_entity) {
+            return Ok(rustls::client::danger::ServerCertVerified::assertion());
+        }
 
         if self.ignore_certificate_errors {
             warn!("Ignoring certficate error: {error:?}");
