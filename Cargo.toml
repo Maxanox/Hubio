@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-agent-events", "crates/hubio-models", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-agent-sandbox", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-eval", "crates/hubio-compositor", "crates/hubio-wasm", "crates/hubio-dev-cli", "crates/hubio-registry", "crates/hubio-stored", "crates/hubio-web", "crates/hubio-documents", "crates/hubio-updater", "crates/hubio-mcp"]
 # Copies patchées de crates tierces (voir chacune son HUBIO.md) : hors du
 # workspace, ni lint ni test de Hubio.
-exclude = ["third_party/servo-net"]
+exclude = ["third_party/servo-net", "third_party/servo-layout"]
 
 [workspace.package]
 version = "0.1.0"
@@ -41,6 +41,9 @@ unsafe_code = "forbid"
 # (apps Web, docs/apps-web.md). Voir third_party/servo-net/HUBIO.md.
 [patch.crates-io]
 servo-net = { path = "third_party/servo-net" }
+# servo-layout 0.9.0, which paints `text-overflow: ellipsis`: see
+# third_party/servo-layout/HUBIO.md.
+servo-layout = { path = "third_party/servo-layout" }
 
 # Drawing a PDF page unoptimised takes seconds: the demo runs in debug.
 [profile.dev.package]
