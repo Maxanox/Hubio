@@ -33,13 +33,13 @@
 
 <script lang="ts">
 	import { fileUrl, kindOf } from '#lib/files.js';
-	import { ink, tint } from '#lib/palette.svelte.js';
+	import { appTint, ink } from '#lib/palette.svelte.js';
 
 	let { entry, size = 'sm', thumb = 0 }: { entry: { id?: string; name: string; dir: boolean; path?: string; size?: number; modified_ms?: number }; size?: 'xs' | 'sm' | 'lg'; /** Pixels of the small picture; 0: the icon. */ thumb?: number } = $props();
 
 	const kind = $derived(kindOf(entry));
 	const Icon = $derived(ICONS[kind]);
-	const color = $derived(kind === 'folder' ? ink.accent : kind === 'other' ? ink.muted : `rgb(${tint('file:' + kind).join(', ')})`);
+	const color = $derived(kind === 'folder' ? ink.accent : kind === 'other' ? ink.muted : `rgb(${appTint('file:' + kind).join(', ')})`);
 	/** The picture that can't be drawn (damaged, too large): its icon. */
 	let broken = $state('');
 	const src = $derived(thumb && entry.path && (kind === 'image' || (kind === 'pdf' && size === 'lg')) ? fileUrl({ path: entry.path ?? '', modified_ms: entry.modified_ms ?? 0 }, thumb) : '');

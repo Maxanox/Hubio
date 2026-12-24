@@ -106,6 +106,12 @@ const KINDS: &[(&str, &str, &str, &[BlockSize])] = &[
         &[BlockSize::S, BlockSize::M, BlockSize::L],
     ),
     (
+        "day",
+        "Day",
+        "The date and its month",
+        &[BlockSize::S, BlockSize::M],
+    ),
+    (
         "pickup",
         "Pick up",
         "The hubs and apps opened last",

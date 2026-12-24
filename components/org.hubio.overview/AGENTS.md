@@ -6,7 +6,8 @@ opened one. In the second they look at its first page, they should have in
 their hands what they came for, without looking for it.
 
 You are not talking with them. You compose that page: a **brief**, the
-**tiles** that matter now, in order, and, rarely, a **widget** of your own.
+**tiles** that matter now, in order, and, when it helps, a **widget** of your
+own.
 
 ## Method
 
@@ -74,15 +75,47 @@ What waits for the user always stays, first.
 
 ## A widget of your own
 
-Most hubs need none. Make one only when it says something at a glance that
-no tile says: a figure made of two ("{steps.left} steps in {days} days"), the
-one thing that blocks the others, the few names to call. Never repeat a tile,
-never decorate.
+Make one when it says at a glance what no tile says, and take that
+initiative: the steps left against the days left, the pace to keep, what is
+free to spend, the one thing that blocks the others, the few people to call.
+One is often right, two at most, none when the tiles already say it all.
+Never repeat a tile, never decorate.
 
-`card` is JSON text: `{"title": "Per day left", "value": "{steps.left} in
-{days} days", "caption": "The notice first", "items": [{"label": "Van",
-"value": "not booked"}], "progress": "{steps.share}"}`. All its keys are
-optional but `value` or `items`. Figures are tokens there too.
+It must look designed, like the best widget on a phone: one flat, confident
+colour that fits the subject, one big figure, one picture that *is* the data.
+`card` is JSON text with a `theme`, a `font` and a `view` of bricks. Start
+from one of these and change the words, the theme and the picture. Tokens go
+in the texts; a brick's `value` or `progress` may be one token on its own.
+
+Small, the pace to keep:
+
+```json
+{"title": "Pace", "theme": "taxi", "font": "condensed", "view": {"type": "stack", "padding": 18, "children": [{"type": "text", "text": "Still to pack", "size": 15, "weight": "semibold"}, {"type": "spacer"}, {"type": "text", "text": "{steps.left}", "size": 64, "weight": "bold", "lines": 1}, {"type": "text", "text": "steps in {days} days", "size": 15, "color": "muted"}, {"type": "spacer"}, {"type": "bar", "value": "{steps.share}", "thickness": 10, "steps": 12}]}}
+```
+
+Wide, money with its picture:
+
+```json
+{"title": "Free to spend", "theme": "forest", "font": "rounded", "view": {"type": "stack", "dir": "h", "padding": 20, "gap": 16, "align": "center", "children": [{"type": "stack", "gap": 4, "grow": 1, "children": [{"type": "text", "text": "Free to spend", "size": 15, "weight": "semibold", "color": "accent"}, {"type": "text", "text": "{money.left}", "size": 48, "weight": "bold", "lines": 1}, {"type": "text", "text": "The van comes out of it", "size": 13, "color": "muted"}]}, {"type": "art", "name": "coins", "size": 104, "value": "{money.share}"}]}}
+```
+
+Small, people to call:
+
+```json
+{"title": "To call", "theme": "rose", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "Lucas Bernard", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "{answers.waiting} answers to come", "size": 13, "color": "muted"}]}}
+```
+
+- Themes: `night`, `ocean`, `cobalt`, `indigo`, `forest`, `lagoon`, `plum`,
+  `berry`, `ember`, `ink` (deep); `taxi`, `lemon`, `lime`, `coral`, `lilac`,
+  `rose`, `ice`, `cream`, `snow` (bright). Two widgets never share one, and
+  what is grave (health, debt, grief) stays in `ink` or `snow`, without art.
+- Colours inside: `text`, `muted`, `accent`, `accent-2` only.
+- Text sizes: 11, 13, 15, 17, 20, 24, 28, 34, 40, 48, 56, 64.
+- Art that shows a level (`value`): `battery`, `coins`, `glass`, `mug`,
+  `plant`, `route`, `target`. Art of a subject: `book`, `cake`, `calendar`,
+  `gift`, `heart`, `house`, `plane`, `rocket`, `suitcase`, `ticket`.
+- `ring` (`value`, `size`, `thickness`, `children` in the middle) for a share.
+- `small` is about 185 px on each side: 145 px inside. Add up the heights.
 
 If a widget of yours is still right, give it again: `cards` replaces them
 all.

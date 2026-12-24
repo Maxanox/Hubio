@@ -3,7 +3,7 @@
 	// la même teinte), l'icône tirée de quelques mots du nom, la teinte de
 	// l'identifiant. Mêmes précautions Servo qu'AppIcon : couleur lue une
 	// fois, un numéro par exemplaire, une taille = une classe.
-	import { tint } from '#lib/palette.svelte.js';
+	import { hubTint } from '#lib/palette.svelte.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import SendIcon from '@lucide/svelte/icons/send';
 	import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
@@ -37,7 +37,7 @@
 	export function hubIcon(id: string, name: string): { icon: typeof LayersIcon; color: string } {
 		return {
 			icon: words.find(([re]) => re.test(name))?.[1] ?? LayersIcon,
-			color: `rgb(${tint(id, 7).join(', ')})`
+			color: `rgb(${hubTint(id).join(', ')})`
 		};
 	}
 </script>
@@ -47,7 +47,7 @@
 
 	let { id, name, size = 'md' }: { id: string; name: string; size?: 'md' | 'sm' | 'xs' } = $props();
 	const Icon = untrack(() => words.find(([re]) => re.test(name))?.[1] ?? LayersIcon);
-	const rgb = $derived(tint(id, 7).join(', '));
+	const rgb = $derived(hubTint(id).join(', '));
 	const n = ++number;
 	const sizeClass = { md: 'size-5', sm: 'size-3.5', xs: 'size-3' } as const;
 </script>

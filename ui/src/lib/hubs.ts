@@ -105,6 +105,11 @@ export interface PreviewCard {
 	caption?: string;
 	items?: { label: string; value?: string; item?: string }[];
 	progress?: number;
+	/** Le thème de couleurs (ui/theme/widget-themes.json), le décor posé
+	 *  derrière la vue et la police des textes. */
+	theme?: string;
+	scene?: string;
+	font?: string;
 	/** La vue en briques, pour toutes les tailles. */
 	view?: WidgetNode;
 	/** Une vue par taille, à la place de `view`. */

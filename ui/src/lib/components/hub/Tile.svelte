@@ -11,12 +11,12 @@
 	import { core } from '#lib/core.js';
 	import { money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type StatesData, type StepsData, type Tone } from '#lib/board.js';
 	import { memberName, type Hub, type HubMember, type BlockSize, type NameOf } from '#lib/hubs.js';
-	import { hue, ink, tint } from '#lib/palette.svelte.js';
+	import { hubTheme, hubTint, hue, ink } from '#lib/palette.svelte.js';
 	import ApprovalRow from './ApprovalRow.svelte';
 	import FileIcon from '../files/FileIcon.svelte';
-	import HubioMark from '../home/HubioMark.svelte';
 	import Widget from '../widget/Widget.svelte';
-	import { inBricks } from '../widget/widget.js';
+	import { scene } from '../widget/art.js';
+	import { lookOf } from '../widget/widget.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 
@@ -55,11 +55,24 @@
 	const states = $derived(kind === 'states' ? (tile.data as StatesData | null) : null);
 	const next = $derived(kind === 'next' ? (tile.data as NextData | null) : null);
 	const card = $derived(kind === 'card' ? (tile.data as CardData | null) : null);
-	const rgb = $derived(tint(hub.id, 7).join(' '));
+	const rgb = $derived(hubTint(hub.id).join(' '));
 	/** The colour of the tile: what it is about, or coral when it is over. */
 	const tone = $derived(
-		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(2) : tint(hub.id, 7)).join(' ')
+		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(2) : hubTint(hub.id)).join(' ')
 	);
+	/** The day ahead wears the hub's colour, whole, with a landscape. */
+	const look = $derived(lookOf(hubTheme(hub.id)));
+	const land = $derived.by(() => {
+		const words = `${hub.name} ${next?.day?.title ?? ''}`;
+		if (/trip|travel|voyage|holiday|vacance|beach|sea|mer\b|lisbon/i.test(words)) return 'waves';
+		if (/move|moving|déménag|demenag|house|maison|home|city|office|studio/i.test(words)) return 'city';
+		return 'hills';
+	});
+	const dress = $derived.by(() => {
+		if (kind !== 'next') return '';
+		const t = look.tokens;
+		return `; background: ${look.background}; --hb-text: ${t.text}; --hb-text-strong: ${t.text}; --hb-text-2: ${t.muted}; --hb-text-3: ${t.muted}; --hb-danger: ${t.danger}; --hb-surface-strong: ${t.track}; --ink: ${t.accent}; --track: ${t.track}`;
+	});
 	const name = $derived(m ? memberName(m, agentName) : card ? card.name : 'Coming up');
 
 	const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -147,14 +160,17 @@
 	const lead = $derived(states?.states.find((s) => s.tone === 'waiting') ?? states?.states[0]);
 </script>
 
-<article class={['tile', kind, size]} style:--hub={rgb} style:--tone={tone} title={tile.why}>
-	{#if kind !== 'next'}
+<article class={['tile', kind, size]} style="--hub: {rgb}; --tone: {tone}{dress}" title={card ? `${card.name}, by Hubio. ${tile.why}` : tile.why}>
+	{#if kind === 'next'}
+		{#key look}
+			<svg class="land" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(land, look)}</svg>
+		{/key}
+	{:else if !card}
 		<header>
 			{#if m}
 				<FileIcon entry={{ name: m.kind === 'doc' ? 'doc.md' : m.target, dir: false }} />
 				<button class="name" onclick={() => m && onopen(m)} title="Open">{name}</button>
 			{:else}
-				<HubioMark size="sm" />
 				<span class="name">{name}</span>
 			{/if}
 		</header>
@@ -277,7 +293,7 @@
 			<ul class="then">
 				{#each next.then.slice(0, room) as d (d.id)}
 					<li>
-						<CalendarIcon class="size-3" color={d.days < 0 ? ink.danger : `rgb(${rgb.replaceAll(' ', ', ')})`} data-n={n()} />
+						<CalendarIcon class="size-3" color={d.days < 0 ? look.tokens.danger : look.tokens.accent} data-n={n()} />
 						<span class="ellipsis">{d.title}</span>
 						<span class={['num', d.days < 0 && 'bad']}>{day.format(d.at_ms)}</span>
 					</li>
@@ -298,7 +314,7 @@
 			</div>
 		{/if}
 	{:else if card}
-		<div class={['widget', inBricks(card.card) ? 'in-bricks' : '']}>
+		<div class="widget">
 			<Widget card={card.card} label={card.name} size={size === 'large' ? 'L' : wide ? 'M' : 'S'} updated={null} app={null} onopen={() => {}} />
 		</div>
 	{/if}
@@ -324,12 +340,25 @@
 	.tile.steps,
 	.tile.figures,
 	.tile.states {
-		background: linear-gradient(155deg, rgb(var(--tone) / 0.16), rgb(var(--tone) / 0.03) 60%), var(--hb-panel);
-		border-color: rgb(var(--tone) / 0.2);
+		background: linear-gradient(rgb(var(--tone) / 0.13), rgb(var(--tone) / 0.13)), var(--hb-panel);
+		border-color: transparent;
 	}
 	.tile.next {
-		background: linear-gradient(150deg, rgb(var(--hub) / 0.42), rgb(var(--hub) / 0.1) 75%), var(--hb-panel);
-		border-color: rgb(var(--hub) / 0.3);
+		position: relative;
+		border-color: transparent;
+	}
+	.tile.next > :global(:not(svg)) {
+		position: relative;
+	}
+	.land {
+		position: absolute;
+		left: 0;
+		top: 0;
+	}
+	/* A widget goes to the edge: its ground is the tile's. */
+	.tile.card {
+		padding: 0;
+		border-color: transparent;
 	}
 	header {
 		display: flex;
@@ -617,7 +646,7 @@
 	}
 	.unit {
 		font-size: var(--hb-text-md);
-		color: rgb(var(--hub));
+		color: var(--ink);
 		font-weight: 550;
 	}
 	.event {
@@ -633,17 +662,17 @@
 	.then {
 		margin-top: auto;
 		padding-top: 0.625rem;
-		border-top: 1px solid rgb(var(--hub) / 0.2);
+		border-top: 1px solid var(--track);
 	}
 	.count-left {
 		flex: none;
 		min-width: 1.125rem;
 		padding: 0 0.25rem;
 		border-radius: 0.3rem;
-		background: rgb(var(--hub) / 0.2);
+		background: var(--track);
 		font-size: var(--hb-text-xs);
 		text-align: center;
-		color: rgb(var(--hub));
+		color: var(--ink);
 	}
 	.weeks {
 		display: flex;
@@ -656,10 +685,10 @@
 		width: 0.5rem;
 		height: 0.5rem;
 		border-radius: 50%;
-		background: rgb(var(--hub) / 0.4);
+		background: var(--track);
 	}
 	.weeks .month {
-		background: rgb(var(--hub));
+		background: var(--ink);
 	}
 	.weeks .small {
 		margin-left: 0.25rem;
@@ -695,8 +724,5 @@
 	.widget {
 		flex: 1;
 		min-height: 0;
-	}
-	.in-bricks {
-		margin: -0.25rem;
 	}
 </style>

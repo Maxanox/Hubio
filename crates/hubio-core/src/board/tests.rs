@@ -193,3 +193,29 @@ fn what_a_program_keeps_for_itself_is_not_shown() {
     assert!(!is_config("~/Documents/plan.md"));
     assert!(!is_config("~/Documents/Trip"));
 }
+
+/// The widgets the guide gives as examples are ones the system takes.
+#[test]
+fn the_examples_of_the_guide_pass() {
+    let guide = include_str!("../../../../components/org.hubio.overview/AGENTS.md");
+    let mut t = Tokens::new();
+    for (name, said, n) in [
+        ("steps.left", "12", 12.0),
+        ("steps.share", "0.4", 0.4),
+        ("days", "20", 20.0),
+        ("money.left", "2\u{a0}630\u{a0}€", 2630.0),
+        ("money.share", "0.35", 0.35),
+        ("answers.waiting", "3", 3.0),
+    ] {
+        t.insert(name.into(), (said.into(), n));
+    }
+    let mut seen = 0;
+    for example in guide.split("```json\n").skip(1) {
+        let text = example.split("```").next().unwrap();
+        let (card, _) = crate::user_widgets::lenient(&json!(text), 0);
+        let filled = fill_card(&card, &t).unwrap();
+        crate::user_widgets::parse_card(&filled).unwrap_or_else(|e| panic!("{e:#}: {text}"));
+        seen += 1;
+    }
+    assert_eq!(seen, 3);
+}

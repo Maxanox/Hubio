@@ -100,9 +100,30 @@ export const accentOf = (name: string): string => {
 /** One of the tints by its place, for the parts of a drawing: in this order. */
 export const hue = (i: number): Rgb => TINTS[i % TINTS.length][now.light ? 'light' : 'dark'];
 
-/** The tint of an app, an agent or a hub: always the same for the same id. */
-export function tint(id: string, seed = 0): Rgb {
+/** The widget theme (ui/theme/widget-themes.json) near each tint: deep in the
+ *  dark, bright in the light, so that the icon reads on it in both. */
+const THEMES: readonly { dark: string; light: string }[] = [
+	{ dark: 'indigo', light: 'lilac' },
+	{ dark: 'cobalt', light: 'ice' },
+	{ dark: 'lagoon', light: 'ice' },
+	{ dark: 'ink', light: 'cream' },
+	{ dark: 'berry', light: 'rose' },
+	{ dark: 'plum', light: 'lilac' },
+	{ dark: 'ember', light: 'cream' },
+	{ dark: 'forest', light: 'lime' }
+];
+
+function place(id: string, seed: number): number {
 	let h = seed;
 	for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-	return TINTS[h % TINTS.length][now.light ? 'light' : 'dark'];
+	return h % TINTS.length;
 }
+const mode = () => (now.light ? 'light' : 'dark');
+
+/** The tint of an app or an agent, and the theme of its widget: always the
+ *  same for the same id. */
+export const appTint = (id: string): Rgb => TINTS[place(id, 0)][mode()];
+export const appTheme = (id: string): string => THEMES[place(id, 0)][mode()];
+/** The same for a hub. */
+export const hubTint = (id: string): Rgb => TINTS[place(id, 7)][mode()];
+export const hubTheme = (id: string): string => THEMES[place(id, 7)][mode()];

@@ -26,7 +26,6 @@
 	import AppIcon from '../home/AppIcon.svelte';
 	import ApprovalRow from './ApprovalRow.svelte';
 	import Widget from '../widget/Widget.svelte';
-	import { inBricks } from '../widget/widget.js';
 	import Reply from '../Reply.svelte';
 	import { tick } from '#lib/tick.js';
 	import { boxes } from '#lib/boxes.js';
@@ -312,7 +311,7 @@
 			{@const card = appPreview.card}
 			{@const linked = appPreview.resources}
 			{#if card || !linked}
-				<div class={['widget', inBricks(card) ? 'in-bricks' : '']}>
+				<div class="widget">
 					<Widget card={card} label={appPreview.label} size={widgetSize} updated={appPreview.updated_ms}
 						app={m?.target ?? null}
 						onopen={(item) => (item && m ? onitem?.(m.target, item) : m && onopen(m))}
@@ -755,9 +754,6 @@
 	.widget {
 		display: flex;
 		flex: 1;
-		min-height: 0;
-	}
-	.widget.in-bricks {
 		min-height: 9rem;
 		border-radius: var(--hb-radius-md);
 		overflow: hidden;

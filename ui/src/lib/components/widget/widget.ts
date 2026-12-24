@@ -4,6 +4,7 @@
 // Voir docs/widgets.md.
 
 import { ink, isLight } from '#lib/palette.svelte.js';
+import THEMES from '../../../../theme/widget-themes.json';
 
 export type WidgetSize = 'S' | 'M' | 'L';
 
@@ -17,14 +18,15 @@ export interface WidgetNode {
 	[key: string]: unknown;
 }
 
-/** The theme's tokens, in rgb(): Servo draws an SVG without the page's
- *  cascade. The dark ones are those of the core (`TOKENS`), which checked the
- *  contrast with them. */
-const DARK: Record<string, string> = {
+/** Les jetons du thème, en rgb() : Servo dessine un SVG sans la cascade CSS
+ *  de la page. Mêmes valeurs que `TOKENS` du cœur et les --hb-* du thème. */
+const TOKENS: Record<string, string> = {
 	text: 'rgb(236, 237, 241)',
 	muted: 'rgb(160, 163, 175)',
 	faint: 'rgb(112, 115, 128)',
 	accent: 'rgb(142, 150, 255)',
+	'accent-2': 'rgb(240, 196, 110)',
+	track: 'rgba(255, 255, 255, 0.1)',
 	warn: 'rgb(238, 184, 92)',
 	ok: 'rgb(112, 208, 150)',
 	danger: 'rgb(240, 128, 128)',
@@ -38,73 +40,148 @@ const DARK: Record<string, string> = {
 	black: 'rgb(0, 0, 0)',
 	clear: 'rgba(0, 0, 0, 0)'
 };
-const LIGHT: Record<string, string> = {
-	...DARK,
-	bg: 'rgb(245, 245, 248)',
-	panel: 'rgb(255, 255, 255)',
-	surface: 'rgba(24, 26, 48, 0.04)',
-	'surface-strong': 'rgba(24, 26, 48, 0.1)',
-	line: 'rgba(24, 26, 48, 0.1)'
-};
 
-/** The tokens as the user's theme has them now. */
-function themed(): Record<string, string> {
-	return {
-		...(isLight() ? LIGHT : DARK),
-		text: ink.text,
-		muted: ink.muted,
-		faint: ink.faint,
-		accent: ink.accent,
-		warn: ink.warn,
-		ok: ink.ok,
-		danger: ink.danger,
-		'on-light': ink.onLight
-	};
+/** Ce qui habille tout le widget : la valeur de chaque jeton dans son
+ *  thème, son fond, et la police des textes qui n'en disent pas. */
+export interface Look {
+	tokens: Record<string, string>;
+	background?: string;
+	/** Un fond clair, à l'encre sombre. */
+	bright?: boolean;
+	/** Un fond de couleur sombre, qui peut encore se foncer. */
+	deep?: boolean;
+	font?: string;
 }
 
-// The core checked the colours; here too, only a known one goes in a style (a
-// token or #hex), never any string.
-const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
-const linear = (p: unknown) =>
-	p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear) ? (p as { linear: string[]; angle?: number }) : null;
+// `#rrggbbaa` en rgba() : ce que comprennent aussi bien le CSS que le SVG.
+function rgba(hex: string): string {
+	const n = (i: number) => parseInt(hex.slice(i, i + 2), 16);
+	return hex.length === 9 ? `rgba(${n(1)}, ${n(3)}, ${n(5)}, ${(n(7) / 255).toFixed(3)})` : hex;
+}
 
-/** Whether a widget brings colours of its own: they were chosen, and checked,
- *  on the dark panel. It keeps it, as a picture would, in the light too. */
+const looks: Record<string, Omit<Look, 'font'>> = Object.fromEntries(
+	THEMES.map((t) => {
+		const { background, angle, name, hint: _hint, bright, ...inks } = t;
+		const tokens = { ...TOKENS, ...Object.fromEntries(Object.entries(inks).map(([k, v]) => [k, rgba(v)])) };
+		tokens.bg = tokens.panel = background[0];
+		// Une encre plus discrète que `muted` ne se lirait plus sur une couleur.
+		tokens.faint = tokens.muted;
+		const css = background.length > 1 ? `linear-gradient(${angle}deg, ${background.join(', ')})` : background[0];
+		const deep = !bright && !['night', 'ink'].includes(name);
+		return [name, { tokens, background: css, bright, deep }];
+	})
+);
+
+/** The neutral block in the user's theme (Settings › Appearance). */
+function neutral(): Pick<Look, 'tokens' | 'bright'> {
+	const own = { accent: ink.accent };
+	if (!isLight()) return { tokens: { ...TOKENS, ...own } };
+	const { text, muted, faint, warn, ok, danger } = ink;
+	const soft = {
+		track: 'rgba(24, 26, 48, 0.1)',
+		surface: 'rgba(24, 26, 48, 0.04)',
+		'surface-strong': 'rgba(24, 26, 48, 0.1)',
+		line: 'rgba(24, 26, 48, 0.1)',
+		bg: 'rgb(245, 245, 248)',
+		panel: 'rgb(255, 255, 255)',
+		'accent-2': warn
+	};
+	return { tokens: { ...TOKENS, ...soft, ...own, text, muted, faint, warn, ok, danger, 'on-light': ink.onLight }, bright: true };
+}
+
+/** Whether a view brings colours of its own: they were chosen, and checked,
+ *  on a dark ground. It keeps one in a light theme. */
 export function ownColors(n: WidgetNode | undefined): boolean {
 	if (!n) return false;
-	const own = (p: unknown): boolean => (typeof p === 'string' ? p[0] === '#' || p === 'white' || p === 'black' : !!linear(p));
+	const own = (p: unknown): boolean =>
+		typeof p === 'string' ? p[0] === '#' || p === 'white' || p === 'black' : !!p && typeof p === 'object' && 'linear' in p;
 	return ['color', 'background', 'border', 'track', 'empty', 'fill', 'stroke'].some((k) => own(n[k])) || (n.children ?? []).some(ownColors);
 }
 
-/** Turns the colours of a widget into CSS. */
-export class Painter {
-	#tokens: Record<string, string>;
-	constructor(own: boolean) {
-		this.#tokens = own ? DARK : themed();
-	}
-	/** A plain colour (a gradient gives its first one). `fallback`: a token. */
-	color(p: unknown, fallback = 'text'): string {
-		if (typeof p === 'string') return this.#tokens[p] ?? (HEX.test(p) ? p : this.#tokens[fallback]);
-		const g = linear(p);
-		return g ? this.color(g.linear[0], fallback) : this.#tokens[fallback];
-	}
-	/** What fills a shape (`background`). */
-	fill(p: unknown, fallback?: string): string | undefined {
-		if (p === undefined) return fallback && this.#tokens[fallback];
-		const g = linear(p);
-		if (!g) return this.color(p);
+/** L'habillage d'un thème (`ocean`, `taxi`…), ou celui du bloc neutre. Sert
+ *  aussi aux blocs du shell qui veulent les mêmes couleurs. */
+export function lookOf(theme?: string, font?: string): Look {
+	return { ...(theme && Object.hasOwn(looks, theme) ? looks[theme] : neutral()), font };
+}
+
+/** Une couleur pleine en CSS (un dégradé donne sa première couleur). */
+// Le cœur a vérifié les couleurs ; ici, seule une couleur connue va dans
+// un style (jeton ou #hex), jamais une chaîne quelconque.
+const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+export function color(look: Look, p: unknown, fallback = 'text'): string {
+	if (typeof p === 'string') return Object.hasOwn(look.tokens, p) ? look.tokens[p] : HEX.test(p) ? rgba(p) : look.tokens[fallback];
+	if (p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear))
+		return color(look, (p as { linear: string[] }).linear[0], fallback);
+	return look.tokens[fallback];
+}
+
+/** Un remplissage en CSS (`background`). */
+export function fillStyle(look: Look, p: unknown): string | undefined {
+	if (p === undefined) return undefined;
+	if (p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear)) {
+		const g = p as { linear: string[]; angle?: number };
 		const angle = Number.isFinite(g.angle) ? g.angle : 180;
-		return `linear-gradient(${angle}deg, ${g.linear.map((c) => this.color(c)).join(', ')})`;
+		return `linear-gradient(${angle}deg, ${g.linear.map((c) => color(look, c)).join(', ')})`;
 	}
+	return color(look, p);
+}
+
+/** Les polices d'un texte et la graisse la plus forte qu'elles ont. */
+const FONTS: Record<string, { family: string; heavy: number }> = {
+	mono: { family: 'var(--hb-font-mono)', heavy: 700 },
+	rounded: { family: "'Hubio Rounded', var(--hb-font)", heavy: 800 },
+	serif: { family: "'Hubio Serif', Georgia, serif", heavy: 600 },
+	condensed: { family: "'Hubio Condensed', var(--hb-font)", heavy: 700 }
+};
+export function fontStyle(name: unknown, weight: number): string[] {
+	const f = typeof name === 'string' && Object.hasOwn(FONTS, name) ? FONTS[name] : undefined;
+	return f ? [`font-family: ${f.family}`, `font-weight: ${weight >= 700 ? f.heavy : weight}`] : [`font-weight: ${weight}`];
+}
+
+/** La courbe lisse qui passe par tous les points, sans dépasser (cubiques
+ *  monotones) : un creux inventé serait une donnée fausse. */
+export function smooth(points: [number, number][]): string {
+	const n = points.length;
+	if (n === 0) return '';
+	if (n < 3) return 'M' + points.map((p) => p.join(' ')).join(' L');
+	const dx = points[1][0] - points[0][0] || 1;
+	const slope = points.slice(1).map((p, i) => (p[1] - points[i][1]) / dx);
+	const m = points.map((_, i) => {
+		if (i === 0) return slope[0];
+		if (i === n - 1) return slope[n - 2];
+		const [a, b] = [slope[i - 1], slope[i]];
+		return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+	});
+	let d = `M${points[0].join(' ')}`;
+	for (let i = 0; i < n - 1; i++) {
+		const [x, y] = points[i];
+		const [u, v] = points[i + 1];
+		const c = [x + dx / 3, y + (m[i] * dx) / 3, u - dx / 3, v - (m[i + 1] * dx) / 3, u, v];
+		d += ` C${c.map((k) => k.toFixed(2)).join(' ')}`;
+	}
+	return d;
+}
+
+/** Où poser une couche d'une pile `z` : `place-self` (vertical, horizontal). */
+export function placeStyle(n: WidgetNode, fallback: unknown): string {
+	const p = typeof n.place === 'string' ? n.place : '';
+	const v = p.startsWith('top') ? 'start' : p.startsWith('bottom') ? 'end' : 'center';
+	const h = p.endsWith('left') ? 'start' : p.endsWith('right') ? 'end' : 'center';
+	const free = flex(fallback ?? 'center').replace('flex-', '');
+	// Une couche qui remplit la pile sur un axe s'y étire.
+	const s = [`place-self: ${n.height === 'fill' ? 'stretch' : p ? v : free} ${n.width === 'fill' ? 'stretch' : p ? h : free}`];
+	if (Array.isArray(n.offset)) s.push(`transform: translate(${Number(n.offset[0])}px, ${Number(n.offset[1])}px)`);
+	return s.join('; ');
 }
 
 const px = (v: unknown) => (v === 'fill' ? '100%' : typeof v === 'number' ? `${v}px` : undefined);
 
 /** Le style des propriétés communes à toutes les briques. */
-export function frame(paint: Painter, n: WidgetNode, fallback: { width?: string; height?: string } = {}): string {
+export function frame(look: Look, n: WidgetNode, fallback: { width?: string; height?: string } = {}): string {
 	const s: string[] = [];
 	if (typeof n.padding === 'number') s.push(`padding: ${n.padding}px`);
-	const bg = paint.fill(n.background);
+	else if (Array.isArray(n.padding)) s.push(`padding: ${Number(n.padding[0])}px ${Number(n.padding[1])}px`);
+	const bg = fillStyle(look, n.background);
 	if (bg) s.push(`background: ${bg}`);
 	if (n.radius === 'full') s.push('border-radius: 9999px');
 	else if (typeof n.radius === 'number') s.push(`border-radius: ${n.radius}px`);
@@ -114,7 +191,7 @@ export function frame(paint: Painter, n: WidgetNode, fallback: { width?: string;
 	if (h) s.push(`height: ${h}`);
 	if (typeof n.grow === 'number') s.push(`flex-grow: ${n.grow}`, 'flex-basis: 0');
 	if (typeof n.opacity === 'number') s.push(`opacity: ${n.opacity}`);
-	if (n.border !== undefined) s.push(`border: 1px solid ${paint.color(n.border)}`);
+	if (n.border !== undefined) s.push(`border: 1px solid ${color(look, n.border)}`);
 	if (typeof n.align_self === 'string') s.push(`align-self: ${flex(n.align_self)}`);
 	if (bg || n.radius !== undefined) s.push('overflow: hidden');
 	return s.join('; ');
@@ -181,11 +258,6 @@ export function viewFor(
 	const v = card.views ?? {};
 	const order: WidgetSize[] = size === 'S' ? ['M', 'L'] : size === 'M' ? ['L', 'S'] : ['M', 'S'];
 	return v[size] ?? card.view ?? v[order[0]] ?? v[order[1]];
-}
-
-/** Le widget se dessine-t-il en briques (le bloc lui laisse alors tout le cadre) ? */
-export function inBricks(card: Parameters<typeof viewFor>[0]): boolean {
-	return viewFor(card, 'M') !== undefined;
 }
 
 type CardView = import('#lib/hubs.js').PreviewCard;

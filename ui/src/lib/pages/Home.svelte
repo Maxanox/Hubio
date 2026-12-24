@@ -23,7 +23,7 @@
 	import type { FileEntry } from '#lib';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
-	import { ink } from '#lib/palette.svelte.js';
+	import { appTheme, ink, isLight } from '#lib/palette.svelte.js';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import HubIcon from '#lib/components/hub/HubIcon.svelte';
 	import ThreadsCard from '#lib/components/home/ThreadsCard.svelte';
@@ -55,7 +55,9 @@
 	import { atOf, hour, sections } from '#lib/agenda.js';
 	import Toggle from '#lib/components/home/Toggle.svelte';
 	import Widget from '#lib/components/widget/Widget.svelte';
-	import { inBricks } from '#lib/components/widget/widget.js';
+	import { dayCard } from '#lib/components/widget/system.js';
+	import { art as drawing, scene } from '#lib/components/widget/art.js';
+	import { color, lookOf, type Look } from '#lib/components/widget/widget.js';
 	import { isUnread, threadTitle } from '#lib/thread-list.js';
 
 	// Page de base : montée une fois par le layout et gardée en mémoire
@@ -88,6 +90,7 @@
 	const KINDS: Record<string, { name: string; what: string; sizes: HomeBlockSize[] }> = {
 		today: { name: 'Today', what: 'What waits for you, what moves forward', sizes: ['M', 'L'] },
 		agenda: { name: 'Agenda', what: 'What is planned and what is to do', sizes: ['S', 'M', 'L'] },
+		day: { name: 'Day', what: 'The date and its month', sizes: ['S', 'M'] },
 		pickup: { name: 'Pick up', what: 'The files, hubs and apps you had in hand', sizes: ['S', 'M'] },
 		recent: { name: 'Recent apps and tools', what: 'Icons, one click away', sizes: ['S', 'M'] },
 		game: { name: 'Game in progress', what: 'The game you played last, with Play', sizes: ['S', 'M'] },
@@ -344,6 +347,43 @@
 		if (t) openThreadId = t.id;
 		else review();
 	}
+
+	// ---- Les couleurs des blocs ----
+	// Le bloc Today suit le ciel : l'heure du brief, sinon l'heure qu'il est.
+	interface Sky {
+		theme: string;
+		scene: string;
+		art: string;
+		level?: number;
+	}
+	const SKY: Record<string, Sky> = {
+		morning: { theme: 'cobalt', scene: 'hills', art: 'cloud-sun' },
+		afternoon: { theme: 'ocean', scene: 'dunes', art: 'sun' },
+		evening: { theme: 'indigo', scene: 'hills', art: 'sun' },
+		night: { theme: 'night', scene: 'stars', art: 'moon', level: 0.3 }
+	};
+	// The same sky in a light theme, on a bright ground.
+	const BRIGHT: Record<string, string> = { morning: 'ice', afternoon: 'cream', evening: 'rose', night: 'lilac' };
+	const clock = $derived(now.getHours());
+	const moment = $derived(clock < 5 || clock >= 22 ? 'night' : clock < 12 ? 'morning' : clock < 18 ? 'afternoon' : 'evening');
+	const sky: Sky = $derived.by(() => {
+		const at = SKY[brief?.moment ?? ''] ? brief!.moment! : moment;
+		return isLight() ? { ...SKY[at], theme: BRIGHT[at] } : SKY[at];
+	});
+	/** La carte du jour ne change qu'à minuit. */
+	const dayKey = $derived(now.toDateString());
+	const day = $derived(dayCard(new Date(dayKey)));
+	/** Un bloc habillé : le fond, et les jetons --hb-* que lisent ses textes. */
+	const dress = (l: Look) =>
+		`background: ${l.background}; border-color: transparent; --hb-text: ${color(l, 'text')}; --hb-text-2: ${color(l, 'muted')}; --hb-text-3: ${color(l, 'muted')}; --hb-accent: ${color(l, 'accent')}; --hb-warn: ${color(l, 'warn')}; --hb-ok: ${color(l, 'ok')}; --hb-line: ${color(l, 'line')}; --hb-surface: ${color(l, 'surface')}; --hb-surface-strong: ${color(l, 'track')}`;
+	const dressOf = (kind: string) =>
+		kind === 'today'
+			? dress(lookOf(sky.theme))
+			: kind === 'game'
+				? dress(lookOf(isLight() ? 'lilac' : 'plum'))
+				: kind === 'continue' && last
+					? dress(lookOf(appTheme(last.id)))
+					: undefined;
 
 	// ---- Temps ----
 	function timeAgo(ms: number): string {
@@ -626,7 +666,8 @@
 				<header class="header">
 					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
 				</header>
-				<p class="empty">The game you played last will be here, ready to resume.</p>
+				<div class="pads"><GamepadIcon class="size-16" color="rgb(240, 166, 255)" strokeWidth={1.25} data-n={n()} /></div>
+				<p class="invite">Ready when you are</p>
 				<footer class="foot"><a class="hb-btn" href={resolve('/games')}>Open Games</a></footer>
 		{:else}
 			{@const image = art(lastGame)}
@@ -761,7 +802,7 @@
 		<div class={['blocks', fresh && 'fresh']}>
 			{#each blocks as b, i (b.kind)}
 				{@const w = widgetOf(b.kind)}
-				<section class={['block-item', w ? (inBricks(w.card) ? 'b-bricks' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, columns[i] === 3 && 'wide', edition && 'edition', b.pinned && 'pinned']} style:grid-column={columns[i] ? `span ${columns[i] * 3}` : undefined}>
+				<section class={['block-item', w ? 'b-widget' : `b-${b.kind}`, `t-${b.size}`, columns[i] === 3 && 'wide', edition && 'edition', b.pinned && 'pinned']} style="{dressOf(b.kind) ?? ''}{columns[i] ? `; grid-column: span ${columns[i] * 3}` : ''}">
 					<div class="content" inert={edition}>
 						{#if w}
 							<Widget
@@ -777,8 +818,15 @@
 									if (w.app) goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''));
 								}}
 							/>
-						{:else if b.kind === 'today'}{@render today(b.size)}
+						{:else if b.kind === 'day'}<Widget card={day} label="Day" size={b.size} openable={false} onopen={() => {}} />
 						{:else if b.kind === 'agenda'}{@render agendaBlock(b.size)}
+						{:else if b.kind === 'today'}
+							{#key sky}
+								{@const l = lookOf(sky.theme)}
+								<svg class="behind" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(sky.scene, l)}</svg>
+								<svg class="sky" width="132" height="132" viewBox="0 0 100 100" data-n={n()}>{@html drawing(sky.art, sky.level)}</svg>
+							{/key}
+							{@render today(b.size)}
 						{:else if b.kind === 'pickup'}{@render pickup()}
 						{:else if b.kind === 'recent'}{@render recent()}
 						{:else if b.kind === 'game'}{@render game()}
@@ -970,17 +1018,57 @@
 		padding: 1.1rem 1.2rem;
 		overflow: hidden;
 	}
-	/* Un widget en briques prend tout le bloc : son fond va jusqu'au bord. */
-	.b-bricks .content {
+	/* Un widget prend tout le bloc : son fond va jusqu'au bord. */
+	.b-day,
+	.b-widget {
+		border-color: transparent;
+	}
+	.b-day .content,
+	.b-widget .content {
 		padding: 0;
 		border-radius: inherit;
 	}
 	.b-today .content {
 		gap: 1rem;
 	}
-	.b-today {
-		background: linear-gradient(160deg, rgb(var(--hb-accent-c) / 0.08), transparent 55%), var(--hb-panel);
-		border-color: rgb(var(--hb-accent-c) / 0.2);
+	/* Le ciel du bloc Today : le décor en bas, l'astre en haut à droite. */
+	.b-today .content {
+		position: relative;
+		border-radius: inherit;
+	}
+	.b-today .content > :global(:not(svg)) {
+		position: relative;
+	}
+	.b-today .header,
+	.b-today .title,
+	.b-today > .content > .etiquette {
+		max-width: calc(100% - 9rem);
+	}
+	.behind {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: 100%;
+		height: 100%;
+	}
+	.sky {
+		position: absolute;
+		top: 1.1rem;
+		right: 1.4rem;
+	}
+	.pads {
+		position: absolute;
+		right: 1.2rem;
+		top: 1rem;
+		opacity: 0.55;
+	}
+	.invite {
+		max-width: 60%;
+		margin: 0.2rem 0 0;
+		font-size: 1.35rem;
+		font-weight: 600;
+		line-height: 1.2;
+		letter-spacing: -0.02em;
 	}
 
 	/* Ce que Hubio fait du Home */

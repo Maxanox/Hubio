@@ -21,7 +21,8 @@ gardent la taille choisie. Sous 1000 px de large, les blocs passent sur deux col
 | Recent apps and tools | Icônes des apps, apps Linux et outils du système (Settings, Agents, Components) ouverts dernièrement |
 | Games | Le jeu lancé en dernier dans Steam, avec **Play** (absent sans Steam) |
 | Hubs | Les hubs, du dernier ouvert au plus ancien, avec leurs threads faits sur le total |
-| Continue | La dernière app ouverte, en grand |
+| Day | Le jour, en grand (carte `cream`, à ajouter dans Edit Home) |
+| Continue | La dernière app ouverte, en grand (à ajouter dans Edit Home) |
 | Threads | Carte fixe : **Waiting for you** (l'accord se donne sur place), **Working** (étape en cours, `n/N`, jauge en segments), **Queued**, **Done** |
 
 ## La journée dessinée
@@ -30,6 +31,9 @@ En grand (taille L), Today montre la journée de gauche à droite
 (`DayStrip.svelte`, calcul dans `ui/src/lib/day-strip.ts`) : trois choses au
 plus l'une sur l'autre, l'heure qu'il est, et une heure de ce qui est passé. La
 place gagnée va à ce qui vient. Sans rien à venir aujourd'hui, elle disparaît.
+Chaque bloc a sa couleur, prise dans les thèmes des widgets
+([widgets.md](widgets.md)) : Today suit le ciel (matin, journée, soir,
+nuit), Games est `plum`, un hub garde la sienne, une app celle de son icône.
 
 ## Ce qu'on a ouvert dernièrement
 

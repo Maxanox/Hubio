@@ -1,0 +1,32 @@
+/* Les polices des widgets (licence OFL, fonts/LICENSE-*.txt), embarquées :
+   ronde (Nunito), à empattements (Fraunces), étroite (Barlow Condensed). */
+@font-face {
+	font-family: 'Hubio Rounded';
+	font-weight: 600;
+	font-display: swap;
+	src: url('./fonts/nunito-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+	font-family: 'Hubio Rounded';
+	font-weight: 800;
+	font-display: swap;
+	src: url('./fonts/nunito-latin-800-normal.woff2') format('woff2');
+}
+@font-face {
+	font-family: 'Hubio Serif';
+	font-weight: 600;
+	font-display: swap;
+	src: url('./fonts/fraunces-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+	font-family: 'Hubio Condensed';
+	font-weight: 600;
+	font-display: swap;
+	src: url('./fonts/barlow-condensed-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+	font-family: 'Hubio Condensed';
+	font-weight: 700;
+	font-display: swap;
+	src: url('./fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
+}

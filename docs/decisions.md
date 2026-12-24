@@ -860,13 +860,21 @@ avant le prototype ».
     rejeu ni pour les étiquettes. L'agent reprend une liste par son
     identifiant, plutôt que par son titre, qu'un modèle reformule. Complète
     la décision 25. Voir [evenements-agents.md](evenements-agents.md).
-72. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+72. **Un widget a l'air de son sujet.** Maxence trouvait les widgets bien
+    moins beaux que ceux de Claude (24 décembre 2026). Une carte choisit un
+    thème (une couleur franche en aplat), un décor, une police et des
+    illustrations dans des listes fermées : toujours des données, jamais du
+    code. Le cœur vérifie le contraste sur la couleur choisie et conseille
+    l'agent quand la carte est terne. Écarté : des couleurs libres seules
+    (essai : des gradients sombres qui se ressemblent) et des images
+    envoyées par l'app. Voir [widgets.md](widgets.md).
+73. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
     `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
     chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
     si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
     ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
     Voir [files.md](files.md).
-73. **Le profil de développement optimise les dépendances.** Même branche. La
+74. **Le profil de développement optimise les dépendances.** Même branche. La
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.

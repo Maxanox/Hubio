@@ -7,9 +7,13 @@
 	// cœur : jamais de HTML ni de code.
 	import type { PreviewCard } from '#lib/hubs.js';
 	import { core } from '#lib/core.js';
+	import { appTheme, isLight } from '#lib/palette.svelte.js';
+	import { scene } from './art.js';
+	import './fonts.css';
 	import Brick from './Brick.svelte';
 	import { ICONS } from './icons.js';
-	import { cardFor, ownColors, Painter, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
+	import { n as number } from '#lib/svg-number.js';
+	import { cardFor, color, fontStyle, lookOf, ownColors, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
 
 	let {
 		card: rawCard,
@@ -147,10 +151,21 @@
 	});
 
 	// Sans padding à la racine, le cadre en donne un.
-	const own = $derived(ownColors(view));
-	const paint = $derived(new Painter(own));
-	const root = $derived(view && typeof view.padding !== 'number' ? { ...view, padding: 16 } : view);
+	const root = $derived(view && view.padding === undefined ? { ...view, padding: 16 } : view);
 	const rows = $derived(size === 'L' ? 6 : size === 'M' ? 3 : 2);
+	// Les couleurs : le thème de la carte ; sans thème, une carte simple
+	// prend la teinte de son app, une vue en briques garde le fond du bloc.
+	const look = $derived(
+		card?.theme || root || !card ? lookOf(card?.theme ?? (isLight() && ownColors(root) ? 'ink' : undefined), card?.font) : lookOf(appTheme(app ?? label), card.font ?? 'rounded')
+	);
+	const back = $derived(card?.scene ? scene(card.scene, look) : '');
+	const vars = $derived(
+		['text', 'muted', 'accent', 'track', 'surface', 'line', 'warn', 'ok'].map((t) => `--w-${t}: ${color(look, t)}`).join('; ')
+	);
+	const id = number();
+	// Sous Servo, un SVG garde sa première couleur : un changement de thème
+	// redessine le widget.
+	const dress = $derived([card?.theme, card?.scene, card?.font, isLight(), look.tokens.accent].join('/'));
 	// Les actions qu'aucune brique ne nomme deviennent des boutons en bas.
 	function named(n: WidgetNode | undefined, out = new Set<string>()): Set<string> {
 		if (!n) return out;
@@ -171,38 +186,45 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (tabindex seulement quand role=button) -->
-<div class={['widget', root ? 'bricks' : 'card', status && 'pale', openable && 'openable']} role={openable ? 'button' : undefined} tabindex={openable ? 0 : undefined} onclick={onClick} onkeydown={onKeyboard} title={openable ? 'Open' : undefined}>
-	{#if root}
-		<span class={['root', own && 'own']}><Brick node={{ ...root, width: 'fill', height: 'fill' }} {now} {paint} /></span>
-	{:else}
-		<span class="title">{card?.title ?? label}</span>
-		{#if !card}
-			<span class="hb-hint">{openable ? 'Nothing yet: the app shows it here once it has run.' : 'Nothing to show yet.'}</span>
-		{:else}
-			{#if card.value}
-				<span class="value">{card.value}</span>
-			{/if}
-			{#if card.caption}
-				<span class="hb-hint">{card.caption}</span>
-			{/if}
-			{#if typeof card.progress === 'number'}
-				<span class="bar"><span style="width: {Math.round(card.progress * 100)}%"></span></span>
-			{/if}
-			{#if (card.items ?? []).length > 0}
-				<span class="rows">
-					{#each (card.items ?? []).slice(0, rows) as l, i (i)}
-						<span class={['row', l.item && 'touchable']} data-hit={l.item ? 'i:' + l.item : undefined}>
-							<span class="name">{l.label}</span>
-							{#if l.value}<span class="when">{l.value}</span>{/if}
-						</span>
-					{/each}
-					{#if (card.items ?? []).length > rows}
-						<span class="hb-hint">+{(card.items ?? []).length - rows} more</span>
-					{/if}
-				</span>
-			{/if}
-		{/if}
+<div style="{vars}; {look.background ? `background: ${look.background}` : ''}" class={['widget', status && 'pale', openable && 'openable']} role={openable ? 'button' : undefined} tabindex={openable ? 0 : undefined} onclick={onClick} onkeydown={onKeyboard} title={openable ? 'Open' : undefined}>
+	{#key dress}
+	{#if back}
+		<svg class="scene" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={id}>{@html back}</svg>
 	{/if}
+	{#if root}
+		<span class="root"><Brick node={{ ...root, width: 'fill', height: 'fill' }} {now} {look} /></span>
+	{:else}
+		<span class="simple">
+			<span class="title">{card?.title ?? label}</span>
+			{#if !card}
+				<span class="caption">{openable ? 'Nothing yet: the app shows it here once it has run.' : 'Nothing to show yet.'}</span>
+			{:else}
+				{#if card.value}
+					<span class="value" style={fontStyle(look.font, 700).join('; ')}>{card.value}</span>
+				{/if}
+				{#if card.caption}
+					<span class="caption">{card.caption}</span>
+				{/if}
+				{#if typeof card.progress === 'number'}
+					<span class="bar"><span style="width: {Math.round(card.progress * 100)}%"></span></span>
+				{/if}
+				{#if (card.items ?? []).length > 0}
+					<span class="rows">
+						{#each (card.items ?? []).slice(0, rows) as l, i (i)}
+							<span class={['row', l.item && 'touchable']} data-hit={l.item ? 'i:' + l.item : undefined}>
+								<span class="name">{l.label}</span>
+								{#if l.value}<span class="when">{l.value}</span>{/if}
+							</span>
+						{/each}
+						{#if (card.items ?? []).length > rows}
+							<span class="caption">+{(card.items ?? []).length - rows} more</span>
+						{/if}
+					</span>
+				{/if}
+			{/if}
+		</span>
+	{/if}
+	{/key}
 	{#if buttons.length > 0}
 		<span class="actions">
 			{#each buttons as a (a.id)}
@@ -242,16 +264,37 @@
 		margin: 0;
 		padding: 0;
 		border: 0;
-		background: none;
-		color: inherit;
+		position: relative;
+		height: 100%;
+		border-radius: inherit;
+		overflow: hidden;
+		color: var(--w-text);
 		font: inherit;
 		text-align: left;
 	}
 	.openable {
 		cursor: pointer;
 	}
-	.card {
+	/* Le décor : derrière tout, sans toucher à la mise en page. */
+	.scene {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+	}
+	.widget > :not(.scene) {
+		position: relative;
+	}
+	/* La carte simple : titre, valeur, légende, lignes. */
+	.simple {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
 		gap: 0.35rem;
+		min-height: 0;
+		padding: 1.1rem 1.2rem;
 	}
 	.touchable {
 		cursor: pointer;
@@ -263,36 +306,33 @@
 	.actions {
 		display: flex;
 		gap: 0.4rem;
-		padding: 0.4rem 0.75rem 0.6rem;
+		padding: 0.2rem 1.1rem 0.9rem;
 		flex-wrap: wrap;
-	}
-	.card .actions {
-		padding: 0.35rem 0 0;
 	}
 	.action {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
 		padding: 0.3rem 0.65rem;
-		border: 1px solid var(--hb-line);
+		border: 1px solid var(--w-line);
 		border-radius: 9999px;
-		background: var(--hb-surface);
-		color: var(--hb-text);
+		background: var(--w-surface);
+		color: var(--w-text);
 		font: inherit;
 		font-size: var(--hb-text-xs);
 		cursor: pointer;
 		transition: background-color 160ms, border-color 160ms, color 160ms;
 	}
 	.action:hover {
-		background: var(--hb-surface-strong);
+		background: var(--w-track);
 	}
 	.action.confirm {
-		border-color: var(--hb-warn);
-		color: var(--hb-warn);
+		border-color: var(--w-warn);
+		color: var(--w-warn);
 	}
 	.action.done {
-		border-color: var(--hb-ok);
-		color: var(--hb-ok);
+		border-color: var(--w-ok);
+		color: var(--w-ok);
 	}
 	/* Périmée ou en erreur : la carte d'avant reste, pâlie, avec une ligne
 	   qui dit pourquoi (la ligne, elle, reste nette). */
@@ -303,21 +343,13 @@
 		display: block;
 		padding: 0.3rem 0.75rem 0.4rem;
 		font-size: var(--hb-text-xs);
-		color: var(--hb-text-3);
+		color: var(--w-muted);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.card .status {
-		padding: 0.2rem 0 0;
-	}
 	.status.error {
-		color: var(--hb-warn);
-	}
-	.bricks {
-		height: 100%;
-		border-radius: inherit;
-		overflow: hidden;
+		color: var(--w-warn);
 	}
 	.root {
 		display: flex;
@@ -325,33 +357,34 @@
 		min-height: 0;
 		border-radius: inherit;
 	}
-	/* The panel its colours were chosen on. */
-	.root.own {
-		background: rgb(17 18 23);
-	}
 	.title {
-		font-size: var(--hb-text-xs);
-		color: var(--hb-text-3);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		color: var(--w-muted);
+	}
+	.caption {
+		font-size: var(--hb-text-sm);
+		color: var(--w-muted);
 	}
 	.value {
-		font-size: 1.75rem;
-		font-weight: 600;
-		line-height: 1.1;
+		font-size: 2.5rem;
+		line-height: 1.05;
+		letter-spacing: -0.02em;
 	}
 	.bar {
+		flex: none;
 		display: block;
-		height: 0.35rem;
+		height: 0.6rem;
+		margin: 0.2rem 0;
 		border-radius: 9999px;
-		background: var(--hb-surface-strong);
+		background: var(--w-track);
 		overflow: hidden;
 	}
 	.bar span {
 		display: block;
 		height: 100%;
 		border-radius: 9999px;
-		background: var(--hb-accent);
+		background: var(--w-accent);
 	}
 	.rows {
 		display: flex;
@@ -372,7 +405,7 @@
 		text-overflow: ellipsis;
 	}
 	.when {
-		color: var(--hb-text-2);
+		color: var(--w-muted);
 		font-variant-numeric: tabular-nums;
 	}
 </style>

@@ -5,7 +5,8 @@
 	import { resolve } from '$app/paths';
 	import { plainWords, type HubGlance } from '#lib/board.js';
 	import type { HubSummary } from '#lib/hubs.js';
-	import { ink, tint } from '#lib/palette.svelte.js';
+	import { hubTheme, hubTint, ink } from '#lib/palette.svelte.js';
+	import { lookOf } from '../widget/widget.js';
 	import HubIcon from '../hub/HubIcon.svelte';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { n } from '#lib/svg-number.js';
@@ -18,6 +19,11 @@
 	const telling = $derived(known.filter(says).slice(0, columns > 1 ? columns : 2));
 	const quiet = $derived(hubs.filter((h) => !telling.some((g) => g.hub === h.id)).slice(0, telling.length ? 5 : 8));
 	const href = (id: string) => resolve('/hub') + '?id=' + encodeURIComponent(id);
+	/** The hub's colour, flat, and the inks that read on it. */
+	function dress(id: string): string {
+		const { tokens: t, background } = lookOf(hubTheme(id));
+		return `background: ${background}; --hub: ${hubTint(id).join(' ')}; --hb-text: ${t.text}; --hb-text-strong: ${t.text}; --hb-text-2: ${t.muted}; --hb-surface-strong: ${t.track}; --hb-danger: ${t.danger}; --hb-danger-soft: ${t.track}`;
+	}
 	/** One line: what to do first there. */
 	const line = (g: HubGlance) =>
 		g.first ? plainWords(g.first.text) : g.call.length ? `No answer yet from ${g.call.join(', ')}` : g.day ? g.day.title : '';
@@ -30,7 +36,7 @@
 {#if telling.length}
 	<div class={['cards', columns > 1 && 'side']} style:--columns={Math.min(columns, telling.length)}>
 		{#each telling as g (g.hub)}
-			<a class={['card', columns === 1 && telling.length > 1 && 'small']} href={href(g.hub)} style:--hub={tint(g.hub, 7).join(' ')}>
+			<a class={['card', columns === 1 && telling.length > 1 && 'small']} href={href(g.hub)} style={dress(g.hub)}>
 				<span class="top">
 					<HubIcon id={g.hub} name={g.name} size="sm" />
 					<span class="name">{g.name}</span>
@@ -98,8 +104,7 @@
 		min-width: 0;
 		padding: 0.75rem 0.875rem;
 		border-radius: 0.8rem;
-		border: 1px solid rgb(var(--hub) / 0.24);
-		background: linear-gradient(150deg, rgb(var(--hub) / 0.28), rgb(var(--hub) / 0.06) 75%);
+		border: 1px solid transparent;
 		color: var(--hb-text);
 	}
 	.card:hover {
@@ -166,7 +171,7 @@
 	.bar {
 		height: 0.25rem;
 		border-radius: 0.125rem;
-		background: rgb(var(--hub) / 0.18);
+		background: var(--hb-surface-strong);
 		overflow: hidden;
 	}
 	.bar i {

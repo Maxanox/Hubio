@@ -48,7 +48,7 @@ pub struct TileArgs {
 pub struct CardArgs {
     /// A few words: what it shows.
     pub name: String,
-    /// The card, as JSON text: {"title","value","caption","items":[{"label","value"}],"progress":0..1}. Numbers that change are written as tokens, e.g. {"title":"Boxes","value":"{steps.done} of {steps.all}","progress":"{steps.share}"}.
+    /// The card, as JSON text: {"title","theme","font","view": a tree of bricks}, as in your guide. Numbers that change are written as tokens: a text "{steps.left}", a level "value":"{steps.share}".
     pub card: String,
     /// "small" or "wide".
     #[serde(default)]

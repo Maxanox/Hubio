@@ -858,12 +858,14 @@ fn fill_card(card: &Value, tokens: &Tokens) -> Result<Value, String> {
                 .collect::<Result<Vec<_>, _>>()?
         ),
         Value::Object(o) => {
+            // A brick: its `value` is a level, not a text.
+            let brick = o.contains_key("type");
             let mut out = serde_json::Map::new();
             for (k, v) in o {
                 let only = v
                     .as_str()
                     .and_then(|t| t.trim().strip_prefix('{')?.strip_suffix('}'))
-                    .filter(|_| NUMBERS.contains(&k.as_str()));
+                    .filter(|_| NUMBERS.contains(&k.as_str()) || (brick && k == "value"));
                 let filled = match only {
                     Some(name) => {
                         json!(tokens.get(name.trim()).ok_or_else(|| name.to_owned())?.1)

@@ -3,7 +3,7 @@
 	// icône Lucide de la même teinte, tirée de l'identifiant (stable d'un
 	// démarrage à l'autre). Les SVG reçoivent leur couleur à la création (Servo).
 	import { memo } from '#lib/memo.js';
-	import { tint } from '#lib/palette.svelte.js';
+	import { appTint } from '#lib/palette.svelte.js';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import HandIcon from '@lucide/svelte/icons/hand';
@@ -51,7 +51,7 @@
 	/** The icon the app comes with (in an <img>: its SVG never runs). */
 	const own = $derived(kind === 'app' ? memo.apps.find((a) => a.id === id)?.icon : undefined);
 	// It only changes with the theme (Settings › Appearance).
-	const rgb = $derived(tint(id).join(', '));
+	const rgb = $derived(appTint(id).join(', '));
 	// Chaque exemplaire porte un numéro : sous Servo, de deux SVG au contenu
 	// identique, un seul s'affiche.
 	const n = ++number;
