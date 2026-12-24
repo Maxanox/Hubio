@@ -190,6 +190,11 @@ de la page une fois qu'on l'a quittée.
   replie dans une petite fenêtre.
 - Un agent qui nomme un hub inventé se l'entend dire tout de suite, au lieu de
   te demander un accord pour rien ; et une demande d'accord nomme le hub.
+- « Ajoute la gym demain à 11 h 30 » : si l'heure est prise, Hubio le dit et
+  propose un autre moment, calendriers reliés compris.
+- Avec un calendrier relié, chaque question sur la journée redemandait
+  l'accord pour le modèle du nuage. « Never ask » règle la question pour de
+  bon ; Settings › Safety revient en arrière.
 - « Go anywhere » accepte une adresse : la page s'ouvre en visite.
 
 - Un minuteur depuis la recherche : `timer 8 min pasta`. La barre compte, dit

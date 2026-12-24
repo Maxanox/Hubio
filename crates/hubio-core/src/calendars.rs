@@ -609,6 +609,27 @@ impl Core {
             .then(|| self.calendar_times(now, until).len())
     }
 
+    /// The times already taken between two others, without a word of theirs.
+    /// Whole days take none.
+    pub(crate) fn calendar_taken(
+        &self,
+        from: u64,
+        until: u64,
+        when: impl Fn(u64, bool) -> String,
+    ) -> Vec<Value> {
+        self.calendar_times(from, until)
+            .into_iter()
+            .filter(|(_, t)| !t.all_day)
+            .map(|(_, t)| {
+                json!({
+                    "when": when(t.at_ms, false),
+                    "end": when(t.end_ms, false),
+                    "title": "(in a calendar the user keeps elsewhere)",
+                })
+            })
+            .collect()
+    }
+
     /// The events themselves, words of others.
     pub(crate) fn calendar_facts(
         &self,

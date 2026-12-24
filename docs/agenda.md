@@ -63,3 +63,10 @@ off (with Undo).
 The core keeps it all in `<state>/agenda.json`
 (`crates/hubio-core/src/agenda.rs`); Pulse rings
 (`crates/hubio-core/src/pulse.rs`).
+
+## Quand deux choses tombent en même temps
+
+Un événement que Hubio écrit (ou déplace) à une heure déjà prise est gardé,
+mais la réponse de l'outil le dit (`same_time`) : les événements de l'agenda
+avec leur titre, ceux des calendriers reliés avec leurs heures seulement (leurs
+mots viennent de dehors). Hubio le signale et propose un autre moment.

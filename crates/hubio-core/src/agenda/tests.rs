@@ -353,6 +353,27 @@ fn hubio_adds_changes_and_undoes() {
 }
 
 #[test]
+fn an_event_says_what_already_takes_its_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    let day = local(now_ms() + 24 * HOUR).format("%Y-%m-%d").to_string();
+    let mut add = |op: &str, title: &str, from: &str, to: Option<&str>| {
+        let mut args = json!({"kind": "event", "title": title, "when": format!("{day} {from}")});
+        if let Some(to) = to {
+            args["end"] = json!(format!("{day} {to}"));
+        }
+        content(&tool(&mut core, task, op, "agenda_add", args))
+    };
+    assert!(add("a", "Review", "14:00", Some("15:00"))["same_time"].is_null());
+    // One after the other is not at the same time.
+    assert!(add("b", "Break", "15:00", Some("15:15"))["same_time"].is_null());
+    let taken = add("c", "Deep work", "13:30", None);
+    assert_eq!(taken["same_time"].as_array().unwrap().len(), 1, "{taken}");
+    assert_eq!(taken["same_time"][0]["title"], "Review");
+}
+
+#[test]
 fn a_routine_of_hubio_waits_for_the_user() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());

@@ -1091,13 +1091,55 @@ impl Core {
         let mut labels = self.agenda.item(&id).map_or(labels, |i| i.labels);
         labels.private |= connected;
         let item = self.agenda.item(&id).map(|i| self.agenda_fact(i));
+        let mut output = json!({"ok": true, "id": id, "item": item,
+                                "note": "The user sees it in their agenda and can undo it."});
+        let (same_time, theirs) = self.same_time(&id, connected);
+        if !same_time.is_empty() {
+            labels = labels.union(theirs);
+            output["same_time"] = json!(same_time);
+            output["note"] = json!(
+                "Written, and the user can undo it. But they are already taken then (`same_time`): say so, and offer another time."
+            );
+        }
         Ok(ToolRun {
-            output: json!({"ok": true, "id": id, "item": item,
-                           "note": "The user sees it in their agenda and can undo it."})
-            .to_string(),
+            output: output.to_string(),
             labels,
             undo: Some(undo),
         })
+    }
+
+    /// What already takes the time of this event: the user's own events, and
+    /// those of the calendars kept elsewhere, of which only the times are
+    /// said (their words come from outside).
+    fn same_time(&self, id: &str, connected: bool) -> (Vec<Value>, Labels) {
+        // An event with no end takes an hour.
+        let span = |i: &Item| {
+            let at = i.at_ms.filter(|_| !i.all_day && i.done_ms.is_none())?;
+            (i.kind == Kind::Event).then(|| (at, i.end_ms.unwrap_or(at + HOUR)))
+        };
+        let Some((from, until)) = self.agenda.item(id).and_then(span) else {
+            return (Vec::new(), Labels::default());
+        };
+        let mut labels = Labels::default();
+        let mut found = Vec::new();
+        for i in &self.agenda.items {
+            if i.id == id || !span(i).is_some_and(|(a, b)| a < until && b > from) {
+                continue;
+            }
+            let mut v = json!({
+                "when": i.at_ms.map(|at| write_when(at, false)),
+                "end": i.end_ms.map(|end| write_when(end, false)),
+            });
+            // An agent of elsewhere may not know all the hubs.
+            if !connected {
+                labels = labels.union(i.labels);
+                v["title"] = json!(i.title);
+            }
+            found.push(v);
+        }
+        found.extend(self.calendar_taken(from, until, write_when));
+        found.truncate(8);
+        (found, labels)
     }
 
     /// Why a change to the agenda can't be undone now.
