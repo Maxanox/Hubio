@@ -929,11 +929,17 @@ impl Core {
     /// make a hub and put it in my agenda"): the only one this task made, if
     /// the title is about it. The model gives both calls at once, without
     /// the hub's id.
-    fn hub_just_made_for(&self, task: TaskId, title: &str) -> Option<String> {
+    /// Said before the approval is asked, which names it. Not for a routine:
+    /// it would run there, with what the hub allows.
+    pub(crate) fn hub_just_made_for(&self, task: TaskId, args: &Value) -> Option<String> {
+        if !args["hub"].is_null() || args["kind"] == "routine" {
+            return None;
+        }
         let t = self.tasks.get(&task).filter(|t| !t.labels.untrusted)?;
         let [hub] = &t.made_hubs[..] else { return None };
-        let name = self.hub(hub).ok()?.name.as_str();
-        crate::catalog::same_subject(title, name).then(|| hub.clone())
+        let made = self.hub(hub).ok().filter(|h| !h.archived)?;
+        let title = args["title"].as_str()?;
+        crate::catalog::same_subject(title, &made.name).then(|| hub.clone())
     }
 
     pub(crate) fn run_agenda_tool(
@@ -1042,12 +1048,11 @@ impl Core {
                 .map(|m| (now + (m * MINUTE as f64) as u64, false));
             let at = a.when.as_deref().map(when).transpose()?.or(timer);
             let end = a.end.as_deref().map(when).transpose()?;
-            let hub = a.hub.or_else(|| self.hub_just_made_for(task, &a.title));
             let draft = AgendaDraft {
                 kind: a.kind,
                 title: a.title,
                 note: a.note.unwrap_or_default(),
-                hub,
+                hub: a.hub,
                 at_ms: at.map(|w| w.0),
                 all_day: at.is_some_and(|w| w.1),
                 end_ms: end.map(end_of),

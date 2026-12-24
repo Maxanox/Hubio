@@ -1179,7 +1179,18 @@ impl Core {
                         ];
                     }
                     (Some(hubio_tools::hub::ATTACH_TOOL), _) => {
-                        what = vec![t("Put a thread and its files in "), hub, t("?")];
+                        let task = args["task"].as_u64().unwrap_or_default();
+                        let files = self.files_written(task);
+                        what = vec![t("Put a thread")];
+                        for (i, f) in files.iter().take(3).enumerate() {
+                            let last = i + 1 == files.len();
+                            what.push(t(if last { " and " } else { ", " }));
+                            what.push(d(file_name(f), 40));
+                        }
+                        if files.len() > 3 {
+                            what.push(t(format!(" and {} more files", files.len() - 3)));
+                        }
+                        what.extend([t(" in "), hub, t("?")]);
                     }
                     (Some(hubio_tools::hub::UPDATE_TOOL), _) => {
                         what = vec![t("Change "), hub, t("?")];
@@ -1631,7 +1642,7 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
         Some("agenda_change") => vec![t("Change a routine?")],
         Some("hub_remove") => vec![t("Take something out of a hub?")],
         Some("hub_update") => vec![t("Change a hub?")],
-        Some("hub_attach_task") => vec![t("Put a thread and its files in a hub?")],
+        Some("hub_attach_task") => vec![t("Put a thread and the files it made in a hub?")],
         Some("sheet_create") if some("path") => {
             vec![t("Create the table "), name("path"), t("?")]
         }

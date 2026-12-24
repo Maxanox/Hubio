@@ -378,7 +378,15 @@ fn a_date_goes_in_the_hub_just_made_for_it() {
         add("b", "Jour du déménagement").as_deref(),
         Some("demenagement-a-lyon")
     );
+    // The same call again is the same one.
+    assert_eq!(
+        add("b", "Jour du déménagement").as_deref(),
+        Some("demenagement-a-lyon")
+    );
     assert_eq!(add("c", "Buy milk"), None);
+    // A routine would run there, with what the hub allows: only if it is said.
+    let routine = json!({"kind": "routine", "title": "Jour du déménagement"});
+    assert_eq!(core.hub_just_made_for(task, &routine), None);
 }
 
 #[test]

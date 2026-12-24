@@ -562,9 +562,11 @@ impl Book {
         for (r, _) in &cells {
             *per_row.entry(*r).or_default() += 1;
         }
+        // One column of words: a list, not titles.
+        let list = per_row.values().all(|n| *n == 1);
         let mut widest: BTreeMap<i32, usize> = BTreeMap::new();
         for (r, c) in cells {
-            if !columns.contains(&c) || per_row[&r] < 2 {
+            if !columns.contains(&c) || (per_row[&r] < 2 && !list) {
                 continue;
             }
             let shown = self
@@ -1915,7 +1917,8 @@ pub fn is_table(path: &HomePath) -> bool {
 /// columns are not there. `None`: not a table, or not one that can be read.
 pub fn peek(ctx: &ToolContext, path: &HomePath) -> Option<Value> {
     use std::sync::Mutex;
-    static KEPT: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+    // What can't be read is kept too: it would be tried again each time.
+    static KEPT: Mutex<Vec<(String, Option<Value>)>> = Mutex::new(Vec::new());
 
     kind_of(path).ok()?;
     let meta = ctx.home().symlink_metadata(path.relative()).ok()?;
@@ -1925,9 +1928,20 @@ pub fn peek(ctx: &ToolContext, path: &HomePath) -> Option<Value> {
     let key = format!("{} {}", path.tilde(), stamp_of(ctx, path)?);
     let kept = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, v)) = kept().iter().find(|(k, _)| *k == key) {
-        return Some(v.clone());
+        return v.clone();
     }
-    let book = open(ctx, path).ok()?;
+    let corner = open(ctx, path).ok().and_then(|book| corner_of(&book));
+    let mut kept = kept();
+    let same = format!("{} ", path.tilde());
+    kept.retain(|(k, _)| !k.starts_with(&same));
+    if kept.len() >= PEEKS {
+        kept.remove(0);
+    }
+    kept.push((key, corner.clone()));
+    corner
+}
+
+fn corner_of(book: &Book) -> Option<Value> {
     let sheet = 0;
     let filled = book.filled(sheet);
     let ((_, c1), (_, c2)) = book.filled_range(sheet)?;
@@ -1964,19 +1978,11 @@ pub fn peek(ctx: &ToolContext, path: &HomePath) -> Option<Value> {
                 .collect()
         })
         .collect();
-    let v = json!({
+    Some(json!({
         "rows": rows,
         "more_rows": lines.len().saturating_sub(PEEK_ROWS),
         "more_columns": c2 - last,
-    });
-    let mut kept = kept();
-    let same = format!("{} ", path.tilde());
-    kept.retain(|(k, _)| !k.starts_with(&same));
-    if kept.len() >= PEEKS {
-        kept.remove(0);
-    }
-    kept.push((key, v.clone()));
-    Some(v)
+    }))
 }
 
 struct SheetView;

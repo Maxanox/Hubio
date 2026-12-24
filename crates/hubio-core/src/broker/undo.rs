@@ -143,13 +143,13 @@ impl Core {
         ))
     }
 
-    /// The files a task made, and those it changed if `edited`.
-    pub(crate) fn files_of(&self, task: TaskId, edited: bool) -> Vec<String> {
+    /// The files a task made or changed.
+    fn files_of(&self, task: TaskId) -> Vec<String> {
         let mut paths: Vec<String> = Vec::new();
         for change in self.changes_of(task, false) {
             let path = match change.undo {
                 Some(UndoEntry::Remove { path }) => path,
-                Some(UndoEntry::Revert { path, .. }) if edited => path,
+                Some(UndoEntry::Revert { path, .. }) => path,
                 _ => continue,
             };
             if !change.undone && !paths.contains(&path) {
@@ -159,11 +159,32 @@ impl Core {
         paths
     }
 
+    /// The docs, tables and other files a thread (and those it started) wrote
+    /// itself, and that are still there: what comes with it in a hub. Not its
+    /// folders: what the user puts there since is not its work.
+    pub(crate) fn files_written(&self, task: TaskId) -> Vec<String> {
+        const WRITE: [&str; 2] = ["fs_write", hubio_tools::sheet::CREATE_TOOL];
+        let mut paths: Vec<String> = Vec::new();
+        for id in self.with_threads(task) {
+            for change in self.changes_of(id, false) {
+                if let Some(UndoEntry::Remove { path }) = change.undo
+                    && !change.undone
+                    && change.tool.is_some_and(|t| WRITE.contains(&t.as_str()))
+                    && !paths.contains(&path)
+                    && self.file_digest(&path).is_some()
+                {
+                    paths.push(path);
+                }
+            }
+        }
+        paths
+    }
+
     /// The files a thread made or changed, with the tag that shows each: who
     /// reads its result can point at the doc, not only say where docs are.
     pub(crate) fn files_made(&self, task: TaskId) -> String {
         const MAX: usize = 6;
-        let paths = self.files_of(task, true);
+        let paths = self.files_of(task);
         if paths.is_empty() {
             return String::new();
         }

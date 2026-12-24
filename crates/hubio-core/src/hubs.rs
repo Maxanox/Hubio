@@ -1469,7 +1469,7 @@ impl Core {
     }
 
     /// La tâche et tous ses threads (descendants), elle d'abord.
-    fn with_threads(&self, task: TaskId) -> Vec<TaskId> {
+    pub(crate) fn with_threads(&self, task: TaskId) -> Vec<TaskId> {
         let mut out = vec![task];
         let mut i = 0;
         while i < out.len() {
@@ -2245,6 +2245,7 @@ impl Core {
                     )));
                 }
                 self.hub(&a.hub).map_err(invalid)?;
+                let made = self.files_written(a.task);
                 // Les threads déjà placés ailleurs, par l'utilisateur, ne
                 // suivent pas sans lui.
                 if let Some(other) = self.with_threads(a.task).into_iter().find(|id| {
@@ -2261,11 +2262,11 @@ impl Core {
                     .set_task_hub(&actor, a.task, Some(hub.clone()))
                     .map_err(invalid)?;
                 // Its work comes with it, as if it had been there all along.
-                let made = self.files_of(a.task, false);
                 if !made.is_empty() {
                     self.mark_untrusted_words(caller, task, &hub)
                         .map_err(invalid)?;
-                    if self.task(a.task).is_ok_and(|t| t.labels.untrusted) {
+                    let read_outside = |id| self.task(id).is_ok_and(|t| t.labels.untrusted);
+                    if self.with_threads(a.task).into_iter().any(read_outside) {
                         self.change_hub(&hub, |c| {
                             c.untrusted_words = Some(true);
                             Ok(())
@@ -2275,9 +2276,10 @@ impl Core {
                 }
                 let mut added = Vec::new();
                 for path in made {
+                    // The thread is there: one file that can't be is not a failure.
                     if self
                         .add_written_to_hub(caller, &hub, &path)
-                        .map_err(invalid)?
+                        .unwrap_or(false)
                     {
                         added.push(path);
                     }

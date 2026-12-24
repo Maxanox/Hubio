@@ -655,7 +655,7 @@ impl Core {
         (kept && file.contains('_') && !file.contains(' ')).then(|| {
             format!(
                 "not written yet: name it as the user would, with spaces and accents rather than “_”, for example “{folder}/{}”. If the user asked for this exact name, call again with the same arguments.",
-                file.replace('_', " ")
+                file.replace('_', " ").trim_start()
             )
         })
     }
@@ -686,6 +686,18 @@ impl Core {
         }
         let tools = self.task_tools(component, task)?;
         let key = (task, op.clone());
+        if name == hubio_tools::agenda::ADD_TOOL {
+            let hub = match self.broker.ops.get(&key) {
+                Some(seen) if arguments["hub"].is_null() => {
+                    seen.arguments["hub"].as_str().map(str::to_owned)
+                }
+                Some(_) => None,
+                None => self.hub_just_made_for(task, &arguments),
+            };
+            if let (Some(hub), Some(args)) = (hub, arguments.as_object_mut()) {
+                args.insert("hub".into(), hub.into());
+            }
+        }
 
         // Une opération déjà vue : jamais refaite.
         if let Some(rec) = self.broker.ops.get(&key) {
@@ -1617,9 +1629,14 @@ impl Core {
     /// making it. An edit of a file somebody else changed since drops it.
     fn note_own_file(&mut self, task: TaskId, undo: Option<&hubio_tools::UndoEntry>) {
         use hubio_tools::UndoEntry;
-        let path = match undo {
-            Some(UndoEntry::Remove { path }) => path,
-            Some(UndoEntry::Revert { path, before, .. }) => {
+        let (path, digest) = match undo {
+            Some(UndoEntry::Remove { path }) => (path, self.file_digest(path)),
+            // What it wrote, even if somebody saved just after.
+            Some(UndoEntry::Revert {
+                path,
+                before,
+                after,
+            }) => {
                 let Some(t) = self.tasks.get_mut(&task) else {
                     return;
                 };
@@ -1627,11 +1644,10 @@ impl Core {
                     t.own_files.remove(path);
                     return;
                 }
-                path
+                (path, Some(after.clone()))
             }
             _ => return,
         };
-        let digest = self.file_digest(path);
         if let Some(t) = self.tasks.get_mut(&task) {
             match digest {
                 Some(d) => t.own_files.insert(path.clone(), d),
@@ -3727,6 +3743,12 @@ mod tests {
         let gauss = json!({"path": "~/Documents/Docs/Gauss.md", "content": "# Gauss"});
         let r = call(&mut core, &general, late, "w", "fs_write", gauss);
         assert_eq!(r["status"], "done", "{r}");
+        // Not a file the user threw away since.
+        let gone = json!({"path": "~/Documents/Docs/Euler.md", "content": "# Euler"});
+        let r = call(&mut core, &general, late, "x", "fs_write", gone);
+        assert_eq!(r["status"], "done", "{r}");
+        std::fs::remove_file(f.home.join("Documents/Docs/Euler.md")).unwrap();
+        assert_eq!(core.files_written(late), ["~/Documents/Docs/Gauss.md"]);
         assert!(core.hub("maths-courses").unwrap().docs.is_empty());
         let attach = json!({"hub": "maths-courses", "task": late});
         let r = call(
