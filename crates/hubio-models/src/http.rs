@@ -5,6 +5,7 @@
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
+use hyper::body::Incoming;
 use hyper::header::{CONTENT_TYPE, HOST, HeaderMap, HeaderValue};
 use hyper::{Request, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -146,18 +147,8 @@ fn extra_roots(roots: &mut rustls::RootCertStore, path: &std::path::Path) -> any
 }
 
 /// One POST of a JSON body, and the whole answer. `who` names the provider
-/// in errors. Never follows a redirect: a key only goes to `endpoint`.
-pub(crate) async fn post(
-    endpoint: &Endpoint,
-    who: &str,
-    path: &str,
-    headers: HeaderMap,
-    body: Vec<u8>,
-) -> Result<(StatusCode, HeaderMap, Bytes), ModelError> {
-    post_live(endpoint, who, path, headers, body, &mut |_| {}).await
-}
-
-/// The same; `on_data` sees the body of a success as it arrives.
+/// in errors; `on_data` sees the body of a success as it arrives. Never
+/// follows a redirect: a key only goes to `endpoint`.
 pub(crate) async fn post_live(
     endpoint: &Endpoint,
     who: &str,
@@ -166,6 +157,36 @@ pub(crate) async fn post_live(
     body: Vec<u8>,
     on_data: &mut (dyn FnMut(&[u8]) + Send),
 ) -> Result<(StatusCode, HeaderMap, Bytes), ModelError> {
+    let response = open(endpoint, who, path, headers, body).await?;
+    let (head, mut body) = response.into_parts();
+    let mut bytes = Vec::new();
+    while let Some(frame) = body.frame().await {
+        if let Some(data) = frame.map_err(lost)?.data_ref() {
+            if head.status.is_success() {
+                on_data(data);
+            }
+            bytes.extend_from_slice(data);
+        }
+    }
+    Ok((head.status, head.headers, Bytes::from(bytes)))
+}
+
+fn lost(e: hyper::Error) -> ModelError {
+    ModelError {
+        retryable: true,
+        sent: true,
+        ..ModelError::before_send(format!("exchange interrupted: {e}"))
+    }
+}
+
+/// The same, with the body still to be read. Dropping it ends the exchange.
+pub(crate) async fn open(
+    endpoint: &Endpoint,
+    who: &str,
+    path: &str,
+    headers: HeaderMap,
+    body: Vec<u8>,
+) -> Result<hyper::Response<Incoming>, ModelError> {
     let unreachable = |e: std::io::Error| ModelError {
         retryable: true,
         detail: format!("{} ({}) unreachable: {e}", who, endpoint.host()),
@@ -185,15 +206,6 @@ pub(crate) async fn post_live(
     request
         .headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    let lost = |e: hyper::Error| ModelError {
-        retryable: true,
-        detail: format!("exchange interrupted: {e}"),
-        sent: true,
-        usage: None,
-        context_exceeded: false,
-        quota: false,
-        fallback: false,
-    };
     macro_rules! send {
         ($stream:expr) => {{
             let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new($stream))
@@ -208,20 +220,7 @@ pub(crate) async fn post_live(
                     fallback: false,
                 })?;
             tokio::spawn(conn);
-            let response = sender.send_request(request).await.map_err(lost)?;
-            let status = response.status();
-            let headers = response.headers().clone();
-            let mut body = response.into_body();
-            let mut bytes = Vec::new();
-            while let Some(frame) = body.frame().await {
-                if let Some(data) = frame.map_err(lost)?.data_ref() {
-                    if status.is_success() {
-                        on_data(data);
-                    }
-                    bytes.extend_from_slice(data);
-                }
-            }
-            (status, headers, Bytes::from(bytes))
+            sender.send_request(request).await.map_err(lost)?
         }};
     }
     Ok(match endpoint {

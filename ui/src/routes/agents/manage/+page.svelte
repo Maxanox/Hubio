@@ -8,6 +8,7 @@
 	import { onMount } from 'svelte';
 	import {
 		core,
+		isConnected,
 		type AgentDraft,
 		type ComponentDetails,
 		type ComponentView,
@@ -78,7 +79,7 @@
 	async function load() {
 		const o = await core.componentsOverview();
 		agents = o.components
-			.filter((c) => c.kind === 'agent')
+			.filter((c) => c.kind === 'agent' && !isConnected(c.id))
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 

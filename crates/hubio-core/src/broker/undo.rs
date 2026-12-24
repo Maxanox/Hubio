@@ -493,7 +493,7 @@ impl Core {
         let t = self.tasks.get(&root);
         let agent = t.and_then(|t| t.agent.clone());
         let mine = agent.as_ref() == Some(caller) && self.thread_ids(own).contains(&task);
-        let is_thread = t.is_some_and(|t| t.parent.is_some());
+        let is_thread = t.is_some_and(|t| self.is_thread(t));
         let state = self.current_turn(root).map(|c| {
             if c.state.is_terminal() || c.paused {
                 "finished"
@@ -577,7 +577,7 @@ impl Core {
         let mut groups: Vec<(TaskId, Value, Vec<Value>, Vec<Value>)> = Vec::new();
         for c in &changes {
             let root = self.thread_root(c.task).unwrap_or(c.task);
-            let key = if self.tasks.get(&root).is_some_and(|t| t.parent.is_some()) {
+            let key = if self.tasks.get(&root).is_some_and(|t| self.is_thread(t)) {
                 root
             } else {
                 c.task

@@ -61,9 +61,9 @@ pub struct Broker {
     pub(crate) app_registry: Arc<Registry>,
     pub(crate) ctx: Option<Arc<ToolContext>>,
     /// Les opérations connues, par tâche et clé d'idempotence.
-    ops: BTreeMap<(TaskId, String), Op>,
+    pub(crate) ops: BTreeMap<(TaskId, String), Op>,
     /// Les opérations en cours d'exécution (hors verrou).
-    in_flight: BTreeSet<(TaskId, String)>,
+    pub(crate) in_flight: BTreeSet<(TaskId, String)>,
     /// Les écritures déjà défaites (`undo_task`).
     undone: BTreeSet<(TaskId, String)>,
 }
@@ -81,12 +81,12 @@ impl Default for Broker {
     }
 }
 
-struct Op {
-    tool: String,
-    arguments: Value,
-    request: RequestId,
-    started: bool,
-    output: Option<ToolOutput>,
+pub(crate) struct Op {
+    pub(crate) tool: String,
+    pub(crate) arguments: Value,
+    pub(crate) request: RequestId,
+    pub(crate) started: bool,
+    pub(crate) output: Option<ToolOutput>,
 }
 
 /// Une exécution autorisée, à faire hors verrou.
@@ -407,7 +407,7 @@ impl Core {
     /// dont l'outil peut avoir besoin sont déclarées dans le manifeste, et,
     /// pour un agent déclaratif, l'outil est dans `[agent] tools` (si la
     /// liste n'est pas vide). La liste ne donne aucun droit.
-    fn visible_tools(&self, manifest: &Manifest) -> Vec<String> {
+    pub(crate) fn visible_tools(&self, manifest: &Manifest) -> Vec<String> {
         let mut wanted = manifest
             .agent
             .as_ref()
@@ -416,8 +416,9 @@ impl Core {
         if !wanted.is_empty() && manifest.agent.as_ref().is_some_and(|a| a.plan != "never") {
             wanted.push(PLAN_TOOL.to_owned());
         }
-        // Dire où l'on en est : offert à tout agent.
-        if !wanted.is_empty() {
+        // Dire où l'on en est : offert à tout agent. A connected agent talks
+        // to the user in its own app: only what its access level lists.
+        if !wanted.is_empty() && !self.is_connected(&manifest.id) {
             wanted.push(TODO_TOOL.to_owned());
             wanted.push(ASK_TOOL.to_owned());
             wanted.push(SKIP_TOOL.to_owned());
@@ -827,8 +828,27 @@ impl Core {
                 .expect("validé")
                 .required(&arguments)
         };
+        if self.is_connected(component)
+            && let Ok(required) = &required
+            && let Some(hub) = self.kept_hub(&name, &arguments, required)
+        {
+            return reply(ToolState::Invalid {
+                message: format!(
+                    "the hub “{hub}” is kept on this machine (Settings › Safety › Model sources): it is out of reach of an agent connected from outside"
+                ),
+            });
+        }
         let t = self.task(task)?;
         let required = match required {
+            Ok(required)
+                if self.is_connected(component)
+                    && (required.iter().any(crate::connections::is_hidden)
+                        || crate::connections::asks_for_hidden(&arguments)) =>
+            {
+                return reply(ToolState::Invalid {
+                    message: "hidden files and folders (their name starts with a dot) hold keys and settings: they are out of reach of an agent connected from outside".into(),
+                });
+            }
             Ok(required) if !required.is_empty() => required,
             Ok(_) => anyhow::bail!("tool {name} requires no capability"),
             Err(e) => {
@@ -955,7 +975,7 @@ impl Core {
         )?;
         // Un thread attend l'utilisateur : le brief du Home doit le dire.
         if matches!(state, RequestState::Pending { .. })
-            && self.tasks.get(&task).is_some_and(|t| t.parent.is_some())
+            && self.tasks.get(&task).is_some_and(|t| self.is_thread(t))
         {
             self.home_note_event("a thread is waiting for the user's approval");
         }
@@ -1331,10 +1351,26 @@ impl Core {
         self.broker
             .in_flight
             .remove(&(ticket.task, ticket.op.clone()));
-        let response = match self.record_result(&ticket, outcome) {
+        let mut response = match self.record_result(&ticket, outcome) {
             Ok(state) => Response::ok(state),
             Err(e) => Response::err(e),
         };
+        // A connected agent sends what it gets to its own provider: held
+        // back here when Settings › Safety says so.
+        if let Some(agent) = self
+            .tasks
+            .get(&ticket.task)
+            .and_then(|t| t.agent.clone())
+            .filter(|_| {
+                self.tasks
+                    .get(&ticket.task)
+                    .is_some_and(|t| self.is_connected_work(t))
+            })
+        {
+            response = self
+                .connector_response(&agent, ticket.task, &ticket.op, response)
+                .unwrap_or_else(Response::err);
+        }
         self.settle_hub_messages();
         response
     }
@@ -1830,6 +1866,8 @@ impl Core {
             m.kind == hubio_manifest::Kind::Agent
                 && &m.id != caller
                 && !m.is_orchestrator()
+                // It runs elsewhere: nobody would pick the task up.
+                && !self.is_connected(&m.id)
                 // Hubio sur le Home : lancé par le cœur seulement.
                 && m.id.as_str() != crate::home::HOME_AGENT
                 && m.id.as_str() != crate::web_pages::WEB_PAGES_AGENT

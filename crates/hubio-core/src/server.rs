@@ -129,7 +129,9 @@ pub fn serve_listener(
                 if let Err(e) = &agenda {
                     eprintln!("hubiod: agenda not kept: {e:#}");
                 }
+                let idle = lock(&core).close_idle_works(crate::core::now_ms());
                 if !stopped.is_empty()
+                    || !idle.is_empty()
                     || matches!(agenda, Ok(true))
                     || matches!(home, Ok(Some(_)))
                     || matches!(pages, Ok(Some(_)))

@@ -5,12 +5,52 @@
 
 use serde_json::{Value, json};
 
+/// The JSON of the `data:` lines of a stream.
 #[derive(Default)]
-pub struct StreamedReply {
+pub struct Lines {
     /// The bytes of a line not finished yet.
     pending: Vec<u8>,
     /// At least one `data:` line: this is a stream.
     streamed: bool,
+}
+
+impl Lines {
+    /// Reads the next bytes; returns the events they complete.
+    pub fn push(&mut self, data: &[u8]) -> Vec<Value> {
+        self.pending.extend_from_slice(data);
+        let Some(end) = self.pending.iter().rposition(|b| *b == b'\n') else {
+            return Vec::new();
+        };
+        let rest = self.pending.split_off(end + 1);
+        let whole = std::mem::replace(&mut self.pending, rest);
+        whole
+            .split(|b| *b == b'\n')
+            .filter_map(|line| self.line(line))
+            .collect()
+    }
+
+    /// The last line, when nothing ended it.
+    fn rest(&mut self) -> Option<Value> {
+        let line = std::mem::take(&mut self.pending);
+        self.line(&line)
+    }
+
+    fn line(&mut self, line: &[u8]) -> Option<Value> {
+        let line = String::from_utf8_lossy(line);
+        let data = line.trim().strip_prefix("data:")?;
+        self.streamed = true;
+        // `[DONE]`, or a line that is not JSON: nothing to read.
+        serde_json::from_str(data.trim()).ok()
+    }
+
+    pub fn streamed(&self) -> bool {
+        self.streamed
+    }
+}
+
+#[derive(Default)]
+pub struct StreamedReply {
+    lines: Lines,
     text: String,
     reasoning: String,
     calls: Vec<Value>,
@@ -25,25 +65,14 @@ pub struct StreamedReply {
 impl StreamedReply {
     /// Reads the next bytes; returns the text they add.
     pub fn push(&mut self, data: &[u8]) -> String {
-        self.pending.extend_from_slice(data);
         let mut added = String::new();
-        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=end).collect();
-            self.line(&line, &mut added);
+        for chunk in self.lines.push(data) {
+            self.chunk(&chunk, &mut added);
         }
         added
     }
 
-    fn line(&mut self, line: &[u8], added: &mut String) {
-        let line = String::from_utf8_lossy(line);
-        let Some(data) = line.trim().strip_prefix("data:") else {
-            return;
-        };
-        self.streamed = true;
-        // `[DONE]`, or a line that is not JSON: nothing to read.
-        let Ok(chunk) = serde_json::from_str::<Value>(data.trim()) else {
-            return;
-        };
+    fn chunk(&mut self, chunk: &Value, added: &mut String) {
         if let Some(e) = chunk.get("error").filter(|e| !e.is_null()) {
             self.error = Some(e.clone());
         }
@@ -151,9 +180,10 @@ impl StreamedReply {
     /// The whole reply, as if it had come at once; `None` when what came was
     /// not a stream.
     pub fn finish(mut self) -> Option<Value> {
-        let rest = std::mem::take(&mut self.pending);
-        self.line(&rest, &mut String::new());
-        if !self.streamed {
+        if let Some(chunk) = self.lines.rest() {
+            self.chunk(&chunk, &mut String::new());
+        }
+        if !self.lines.streamed() {
             return None;
         }
         if let Some(error) = self.error {

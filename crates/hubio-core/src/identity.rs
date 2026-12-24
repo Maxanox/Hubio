@@ -42,6 +42,8 @@ const AGENT_UNIT_PREFIX: &str = "hubio-agent@";
 const UNIT_SUFFIX: &str = ".service";
 /// L'unité du shell, qui parle au nom de l'utilisateur.
 const SHELL_UNIT: &str = "hubio-shell.service";
+/// The unit that speaks MCP for connected agents.
+const CONNECTOR_UNIT: &str = "hubio-mcpd.service";
 /// Le compte du shell (`os/files/usr/lib/sysusers.d/hubio.conf`).
 const SHELL_ACCOUNT: &str = "hubio-shell";
 
@@ -56,6 +58,9 @@ pub enum Peer {
     User,
     /// Un agent, identifié par son unité.
     Agent(ComponentId),
+    /// `hubio-mcpd`: relays agents that run elsewhere. No right of its own,
+    /// each request carries the token of a connection (`connections.rs`).
+    Connector,
 }
 
 /// Comment le serveur établit l'identité des connexions.
@@ -154,6 +159,9 @@ pub fn peer_from_cgroup(cgroup: &str) -> anyhow::Result<Peer> {
     if unit == SHELL_UNIT {
         return Ok(Peer::User);
     }
+    if unit == CONNECTOR_UNIT {
+        return Ok(Peer::Connector);
+    }
     if let Some(id) = unit
         .strip_prefix(AGENT_UNIT_PREFIX)
         .and_then(|rest| rest.strip_suffix(UNIT_SUFFIX))
@@ -180,6 +188,10 @@ mod tests {
         assert_eq!(
             peer_from_cgroup("0::/system.slice/hubio-shell.service").unwrap(),
             Peer::User
+        );
+        assert_eq!(
+            peer_from_cgroup("0::/system.slice/hubio-mcpd.service").unwrap(),
+            Peer::Connector
         );
     }
 

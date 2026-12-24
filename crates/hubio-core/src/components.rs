@@ -212,6 +212,10 @@ impl Core {
             enabled || id.as_str() != NATIVE_AGENT,
             "Hubio, the native agent, can't be disabled: it runs the home screen"
         );
+        anyhow::ensure!(
+            !self.is_connected(&id) || matches!(peer, Peer::User | Peer::Declared),
+            "only the user turns a connected agent on or off (Settings › Connected agents)"
+        );
         let changed = if enabled {
             self.disabled.remove(&id)
         } else {
@@ -251,6 +255,9 @@ impl Core {
     /// La provenance : système (hors des dossiers de l'utilisateur), externe
     /// (marque d'installation), sinon créé par l'utilisateur.
     pub(crate) fn origin_of(&self, id: &ComponentId) -> Origin {
+        if self.is_connected(id) {
+            return Origin::External;
+        }
         let user_dirs = [&self.user_agents, &self.user_apps, &self.user_services];
         match self.component_dirs.get(id) {
             Some(d)
@@ -299,6 +306,8 @@ impl Core {
             "origin": origin,
             "enabled": enabled,
             "essential": id.as_str() == NATIVE_AGENT,
+            // An agent that runs elsewhere (Settings › Connected agents).
+            "connected": self.is_connected(id),
             "capabilities": m.capabilities,
             "provides": m.provides,
             "entry": m.entry,
@@ -527,6 +536,11 @@ impl Core {
             );
         }
         let id = manifest.id.clone();
+        anyhow::ensure!(
+            !id.as_str().starts_with(crate::connections::ID_PREFIX),
+            "{id}: identifiers in “{}” are for the agents connected from outside",
+            crate::connections::ID_PREFIX
+        );
         let dir = self.user_dir_for(manifest.kind)?;
         anyhow::ensure!(
             !dir.starts_with(&src),
@@ -795,6 +809,9 @@ impl Core {
         peer: &Peer,
         id: ComponentId,
     ) -> anyhow::Result<Value> {
+        if self.is_connected(&id) {
+            return self.delete_connection(peer, &id);
+        }
         let m = self
             .components
             .get(&id)

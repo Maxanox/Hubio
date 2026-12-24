@@ -1919,11 +1919,15 @@ impl Core {
                     .hubs
                     .values()
                     .any(|c| !c.archived && c.agent_named.unwrap_or(c.agent_written));
+                labels.private = self.is_connected(caller);
                 self.list_hubs(false)
             }
             tools::GET_TOOL => {
                 let r = tools::HubRef::parse(args)?;
                 labels.untrusted = self.hub(&r.hub).map_err(invalid)?.agent_written;
+                // The names of what it holds go to the provider of an agent
+                // that runs elsewhere: private, like `fs_list`.
+                labels.private = self.is_connected(caller);
                 self.get_hub(&r.hub).map_err(invalid)?
             }
             tools::CREATE_TOOL => {

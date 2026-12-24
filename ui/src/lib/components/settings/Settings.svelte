@@ -29,6 +29,8 @@
 	import PulseSettings from './PulseSettings.svelte';
 	import WebPageSettings from './WebPageSettings.svelte';
 	import UpdateSettings from './UpdateSettings.svelte';
+	import ConnectedAgentSettings from './ConnectedAgentSettings.svelte';
+	import PlugIcon from '@lucide/svelte/icons/plug';
 	import RefreshIcon from '@lucide/svelte/icons/refresh-cw';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
@@ -55,6 +57,7 @@
 	const SECTIONS = [
 		['models', 'Models', CpuIcon],
 		['safety', 'Safety', ShieldCheckIcon],
+		['connected', 'Connected agents', PlugIcon],
 		['limits', 'Limits', GaugeIcon],
 		['memory', 'Memory', BrainIcon],
 		['web', 'Web search', GlobeIcon],
@@ -1240,6 +1243,16 @@
 						</p>
 					</header>
 					<WebPageSettings />
+				{:else if section === 'connected'}
+					<header>
+						<h1 class="hb-title">Connected agents</h1>
+						<p class="hb-text">
+							Let an agent that runs elsewhere, like Claude, drive Hubio for you. It uses the same
+							tools as Hubio's own agents, follows Settings › Safety, and its work shows up as a
+							thread. What it reads goes to its provider.
+						</p>
+					</header>
+					<ConnectedAgentSettings />
 				{:else if section === 'updates'}
 					<header>
 						<h1 class="hb-title">Updates</h1>

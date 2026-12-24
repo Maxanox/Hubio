@@ -18,13 +18,13 @@ use std::collections::BTreeSet;
 
 use anthropic::transport::{AttemptOptions, Body, HttpClient, TransportError};
 use anthropic::types::beta::messages::{BetaMessageParam, MessageCreateParams};
-use anthropic::{CallError, Client};
+use anthropic::{CallError, Client, StreamError};
 use serde_json::{Value, json};
 
 use crate::http::{self, Endpoint};
 use crate::price::{Price, Tokens};
 use crate::{
-    BoxFuture, ChatReply, ChatRequest, ContextLimits, Message, ModelError, ModelInfo,
+    BoxFuture, ChatReply, ChatRequest, ContextLimits, Deltas, Message, ModelError, ModelInfo,
     ModelProvider, Part, Role, StopReason, Usage,
 };
 
@@ -76,20 +76,16 @@ impl HttpClient for Transport {
             .map_or("/", |p| p.as_str())
             .to_owned();
         // Always to our endpoint, whatever address the request carries.
-        let (status, headers, bytes) =
-            http::post(&self.0, "anthropic", &path, parts.headers, body.to_vec())
-                .await
-                .map_err(|e| {
-                    if e.sent {
-                        TransportError::io(e)
-                    } else {
-                        TransportError::connect(e)
-                    }
-                })?;
-        let mut response = hyper::Response::new(Body::from(bytes));
-        *response.status_mut() = status;
-        *response.headers_mut() = headers;
-        Ok(response)
+        let response = http::open(&self.0, "anthropic", &path, parts.headers, body.to_vec())
+            .await
+            .map_err(|e| {
+                if e.sent {
+                    TransportError::io(e)
+                } else {
+                    TransportError::connect(e)
+                }
+            })?;
+        Ok(response.map(Body::new))
     }
 }
 
@@ -207,9 +203,9 @@ impl Claude {
         body
     }
 
-    async fn send(&self, request: &ChatRequest) -> Result<Value, ModelError> {
+    /// The typed parameters carry the beta headers; the body is ours.
+    fn params(&self, request: &ChatRequest) -> MessageCreateParams {
         let info = &self.info[0];
-        // The typed parameters carry the beta headers; the body is ours.
         let mut params = MessageCreateParams::new(
             info.id.as_str(),
             Vec::<BetaMessageParam>::new(),
@@ -221,11 +217,15 @@ impl Claude {
                 params = params.add_beta(FALLBACK);
             }
         }
+        params
+    }
+
+    async fn send(&self, request: &ChatRequest) -> Result<Value, ModelError> {
         let reply = self
             .client
             .beta()
             .messages()
-            .create(params)
+            .create(self.params(request))
             .json_body(&self.body(request))
             .unvalidated()
             .await
@@ -234,6 +234,57 @@ impl Claude {
             sent: true,
             ..ModelError::before_send(format!("unreadable provider reply: {e}"))
         })
+    }
+
+    /// The same, its text sent to `deltas` as it arrives.
+    async fn stream(&self, request: &ChatRequest, deltas: &Deltas) -> Result<Value, ModelError> {
+        let mut body = self.body(request);
+        body["stream"] = json!(true);
+        let mut events = self
+            .client
+            .beta()
+            .messages()
+            .create_stream(self.params(request))
+            .json_body(&body)
+            .accumulate()
+            .await
+            .map_err(|e| self.error(&e))?;
+        while let Some(event) = events.try_next().await.map_err(|e| self.cut(&e))? {
+            if let Some(text) = event.text_delta() {
+                let _ = deltas.send(text.to_owned());
+            }
+        }
+        let message = events.final_message().await.map_err(|e| self.cut(&e))?;
+        serde_json::to_value(&message).map_err(|e| ModelError {
+            sent: true,
+            ..ModelError::before_send(format!("unreadable provider reply: {e}"))
+        })
+    }
+
+    /// What ended a reply that had started well.
+    fn cut(&self, error: &StreamError) -> ModelError {
+        let info = &self.info[0];
+        match error {
+            StreamError::Event(e) => {
+                let raw = e.raw_body();
+                // The status an overloaded API answers with at once.
+                let status = if e.is_client_error() { 400 } else { 529 };
+                let mut error = http::refusal(
+                    &info.provider,
+                    &info.id,
+                    status,
+                    &serde_json::from_str(raw).unwrap_or(Value::Null),
+                    raw.as_bytes(),
+                );
+                error.retryable = e.is_retryable();
+                error
+            }
+            other => ModelError {
+                retryable: other.is_retryable(),
+                sent: true,
+                ..ModelError::before_send(format!("exchange interrupted: {other}"))
+            },
+        }
     }
 
     fn error(&self, error: &CallError) -> ModelError {
@@ -471,6 +522,17 @@ impl ModelProvider for Claude {
     ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
         Box::pin(async move {
             let body = self.send(request).await?;
+            read_reply(&body, &self.info[0], &self.price)
+        })
+    }
+
+    fn chat_stream<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+        deltas: Deltas,
+    ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
+        Box::pin(async move {
+            let body = self.stream(request, &deltas).await?;
             read_reply(&body, &self.info[0], &self.price)
         })
     }

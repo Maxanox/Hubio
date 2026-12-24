@@ -11,7 +11,7 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import type { QuotedReply } from './quotes.js';
-import { core, type Component, type PendingRequest, type Resolution, type Settings, type Task } from './core.js';
+import { core, isConnected, type Component, type PendingRequest, type Resolution, type Settings, type Task } from './core.js';
 import { applyEvent, newThread, type Thread } from './agent-events.js';
 import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
@@ -339,7 +339,8 @@ class Session {
 			.sort((a, b) => a.id - b.id)
 			.map((t) => ({
 				task: t,
-				reply: this.#text(t),
+				// An agent that runs elsewhere streams nothing here: its summary is the reply.
+				reply: this.#text(t) || (isConnected(t.agent) && t.state === 'done' ? (t.outcome ?? '') : ''),
 				writing: !!this.texts[t.id],
 				working: liveList(t),
 				activity: liveList(t) ? activity(this.feeds[t.id]) : undefined,

@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 use crate::http::{self, Endpoint};
 use crate::openai::{bearer, output_cap};
 use crate::price::{Price, Tokens};
+use crate::sse;
 use crate::{
-    BoxFuture, ChatReply, ChatRequest, ContextLimits, Message, ModelError, ModelInfo,
+    BoxFuture, ChatReply, ChatRequest, ContextLimits, Deltas, Message, ModelError, ModelInfo,
     ModelProvider, Part, Role, StopReason, Usage,
 };
 
@@ -85,6 +86,67 @@ impl OpenAiResponses {
                 .collect();
         }
         body
+    }
+
+    async fn answer(&self, body: Value, deltas: Option<Deltas>) -> Result<ChatReply, ModelError> {
+        let info = &self.info[0];
+        let body = serde_json::to_vec(&body).map_err(|e| ModelError::before_send(e.to_string()))?;
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, bearer(&self.key)?);
+        let mut events = sse::Lines::default();
+        // The events of the end carry the whole reply; an `error` event
+        // has the shape of one.
+        let mut whole = None;
+        let (status, _, bytes) = http::post_live(
+            &self.endpoint,
+            &info.provider,
+            PATH,
+            headers,
+            body,
+            &mut |data| {
+                for mut event in events.push(data) {
+                    match event["type"].as_str().unwrap_or_default() {
+                        "response.output_text.delta" | "response.refusal.delta" => {
+                            if let (Some(deltas), Some(text)) = (&deltas, event["delta"].as_str()) {
+                                let _ = deltas.send(text.to_owned());
+                            }
+                        }
+                        "response.completed" | "response.incomplete" | "response.failed" => {
+                            whole = Some(event["response"].take());
+                        }
+                        "error" => {
+                            let said = event["message"]
+                                .as_str()
+                                .or_else(|| event["error"]["message"].as_str());
+                            whole = Some(json!({"status": "failed", "error": {"message": said}}));
+                        }
+                        _ => {}
+                    }
+                }
+            },
+        )
+        .await?;
+        let value: Value = match whole {
+            Some(whole) => whole,
+            None if events.streamed() => {
+                return Err(ModelError {
+                    retryable: true,
+                    sent: true,
+                    ..ModelError::before_send("the reply stopped before its end")
+                });
+            }
+            None => serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        };
+        if !status.is_success() {
+            return Err(http::refusal(
+                &info.provider,
+                &info.id,
+                status.as_u16(),
+                &value,
+                &bytes,
+            ));
+        }
+        read_reply(&value, info, &self.price)
     }
 }
 
@@ -268,26 +330,17 @@ impl ModelProvider for OpenAiResponses {
         &'a self,
         request: &'a ChatRequest,
     ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
-        Box::pin(async move {
-            let info = &self.info[0];
-            let body = serde_json::to_vec(&self.body(request))
-                .map_err(|e| ModelError::before_send(e.to_string()))?;
-            let mut headers = HeaderMap::new();
-            headers.insert(AUTHORIZATION, bearer(&self.key)?);
-            let (status, _, bytes) =
-                http::post(&self.endpoint, &info.provider, PATH, headers, body).await?;
-            let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-            if !status.is_success() {
-                return Err(http::refusal(
-                    &info.provider,
-                    &info.id,
-                    status.as_u16(),
-                    &value,
-                    &bytes,
-                ));
-            }
-            read_reply(&value, info, &self.price)
-        })
+        Box::pin(self.answer(self.body(request), None))
+    }
+
+    fn chat_stream<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+        deltas: Deltas,
+    ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
+        let mut body = self.body(request);
+        body["stream"] = json!(true);
+        Box::pin(self.answer(body, Some(deltas)))
     }
 }
 
