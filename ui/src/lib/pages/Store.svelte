@@ -126,9 +126,7 @@
 					link: 'Review in Components'
 				};
 			} else if (v.kind === 'app') {
-				notes[p.id] = v.approved
-					? { text: 'Installed.', href: resolve('/apps'), link: 'Open in Apps' }
-					: { text: 'Installed. Approve its rights before you open it.', href: resolve('/apps'), link: 'Go to Apps' };
+				notes[p.id] = { text: v.approved ? 'Installed.' : 'Installed. It says what it asks for when you first open it.' };
 			} else {
 				notes[p.id] = {
 					text: `Installed and turned off: check what it can do, then turn it on.`,
@@ -275,7 +273,12 @@
 												{running === p.id ? 'Updating…' : 'Update'}
 											</button>
 										{:else if p.installed}
-											<span class="status-text">Installed</span>
+											{#if p.kind === 'app'}
+												<!-- Its rights, if it still waits for them, are asked there. -->
+												<a class="hb-btn" href={resolve('/app') + '?id=' + encodeURIComponent(p.id)}>Open</a>
+											{:else}
+												<span class="status-text">Installed</span>
+											{/if}
 										{:else}
 											<button class="hb-btn" disabled={!!running || !catalog.connected || catalog.expired} onclick={() => install(p)}>
 												{running === p.id ? 'Installing…' : 'Install'}

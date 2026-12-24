@@ -576,3 +576,105 @@ slot {
 ::-moz-progress-bar {
   writing-mode: inherit !important;
 }
+
+/* Hubio (see HUBIO.md). The arrow of a <select>: the engine paints it black, whatever the colour of
+   the text, and it was lost on a dark page. It is a box of its own shadow
+   tree, known by its image. */
+div[style*='M10 50h160L90 130z'] {
+	background-image: none !important;
+	box-sizing: border-box !important;
+	width: 0.45em !important;
+	height: 0.45em !important;
+	margin: -0.2em 0.2em 0 0.15em !important;
+	border: solid currentcolor !important;
+	border-width: 0 1.5px 1.5px 0 !important;
+	transform: rotate(45deg) !important;
+	opacity: 0.7 !important;
+}
+
+/* Hubio: a site that styles nothing still looks of its time, in the dark too
+   (a hovered button was light grey under light text), and the keyboard shows
+   where it is (buttons had no outline at all). A site's own rules win. */
+input:not([type="file"], [type="image"], [type="radio"], [type="range"], [type="checkbox"], [type="color"], [type="button"], [type="submit"], [type="reset"]),
+textarea {
+	border-color: light-dark(#b9bec8, #4c505a);
+}
+input[type="checkbox"] {
+	border-color: light-dark(#8d929d, #7d828e);
+	border-radius: 3px;
+}
+button,
+select,
+input[type="button"],
+input[type="submit"],
+input[type="reset"],
+input[type="color"],
+input[type="file"]::file-selector-button {
+	background: light-dark(#f1f2f5, #34373f);
+	border-color: light-dark(#c3c7d0, #555a66);
+	border-radius: 4px;
+	padding: 3px 8px;
+	color: light-dark(#16181d, #ececf0);
+}
+select {
+	padding: 3px 5px 3px 7px;
+}
+input[type="color"] {
+	padding: 3px;
+}
+button:hover,
+select:hover,
+input[type="button"]:hover,
+input[type="submit"]:hover,
+input[type="reset"]:hover,
+input[type="color"]:hover,
+input[type="file"]:hover::file-selector-button {
+	background: light-dark(#e6e8ed, #3f434d);
+}
+button:active,
+select:active,
+input[type="button"]:active,
+input[type="submit"]:active,
+input[type="reset"]:active,
+input[type="color"]:active,
+input[type="file"]:active::file-selector-button {
+	background: light-dark(#dadde4, #494e59);
+	border-color: light-dark(#a9aebb, #6a707e);
+}
+button:disabled,
+select:disabled,
+input[type="button"]:disabled,
+input[type="submit"]:disabled,
+input[type="reset"]:disabled,
+input[type="color"]:disabled,
+input[type="file"]:disabled::file-selector-button {
+	background: light-dark(#f5f6f8, #26282e);
+	border-color: light-dark(#dfe2e7, #3a3d45);
+	color: grey;
+}
+button:focus-visible,
+select:focus-visible,
+input[type="button"]:focus-visible,
+input[type="color"]:focus-visible,
+input[type="range"]:focus-visible,
+input[type="reset"]:focus-visible,
+input[type="submit"]:focus-visible,
+input[type="radio"]:focus-visible {
+	outline: 2px solid light-dark(#1f6feb, #6aa7ff);
+	outline-offset: 1px;
+}
+input[type="checkbox"]:checked:not(:disabled),
+input[type="checkbox"]:indeterminate:not(:disabled) {
+	background: #1f6feb;
+	border-color: #1f6feb;
+}
+input[type="checkbox"]:checked:not(:disabled)::before,
+input[type="checkbox"]:indeterminate:not(:disabled)::before {
+	color: white;
+}
+input[type="radio"]:checked:not(:disabled)::before {
+	border-color: light-dark(#1f6feb, #6aa7ff);
+}
+input[type="radio"]:checked:not(:disabled)::after {
+	background: light-dark(#1f6feb, #6aa7ff);
+}

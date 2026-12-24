@@ -1,7 +1,7 @@
 # servo-layout 0.9.0, patched for Hubio
 
-A copy of the published crate `servo-layout` 0.9.0 (crates.io), with one
-change, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
+A copy of the published crate `servo-layout` 0.9.0 (crates.io), with two
+changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
 
 - `text-overflow` is painted. Servo's styles know the property but keep it
   behind a preference, because its layout does nothing with it: a text too
@@ -16,7 +16,13 @@ change, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   Nothing else moves: the size of the fragments, `scrollWidth`, the selection
   and the clicks are those of the whole text.
 
-What it does not do: lines from right to left or vertical, the first side of
+- `stylesheets/servo.css` (its end): how the fields and buttons of a page that
+  styles nothing look, in the light and in the dark, and where the keyboard
+  is. The arrow of a `<select>` was black on any page: it takes the colour of
+  the text. It can't be done from outside: a sheet of the user does not reach
+  the engine's own shadow trees.
+
+What the first does not do: lines from right to left or vertical, the first side of
 the two-value form, boxes scrolled sideways (the ellipsis scrolls with the
 text), an image or an inline block that crosses the edge (cut as before).
 
