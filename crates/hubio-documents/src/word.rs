@@ -70,7 +70,7 @@ struct Writer<'a> {
     picture: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
     picture_bytes: usize,
     /// Inside a picture: its description, which Word keeps for who can't see.
-    alt: Option<(String, String)>,
+    alt: Vec<(String, String)>,
     left_out: usize,
     columns: Vec<Alignment>,
     cell: Option<usize>,
@@ -346,7 +346,7 @@ impl Writer<'_> {
                 }
             }
             Tag::Image { dest_url, .. } => {
-                self.alt = Some((dest_url.into_string(), String::new()));
+                self.alt.push((dest_url.into_string(), String::new()));
             }
             _ => {}
         }
@@ -406,7 +406,7 @@ impl Writer<'_> {
             TagEnd::Strikethrough => self.look.strike = self.look.strike.saturating_sub(1),
             TagEnd::Link => self.look.link = None,
             TagEnd::Image => {
-                if let Some((to, alt)) = self.alt.take() {
+                if let Some((to, alt)) = self.alt.pop() {
                     self.put_picture(&to, &alt);
                 }
             }
@@ -415,7 +415,7 @@ impl Writer<'_> {
     }
 
     fn event(&mut self, event: Event) {
-        if let Some((_, alt)) = &mut self.alt
+        if let Some((_, alt)) = self.alt.last_mut()
             && let Event::Text(t) | Event::Code(t) = &event
         {
             alt.push_str(t);
@@ -455,9 +455,12 @@ impl Writer<'_> {
                 self.words(if done { "☑ " } else { "☐ " }, r#"<w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol" w:eastAsia="Segoe UI Symbol"/>"#);
             }
             // Never run, nor shown as if it meant something: its text.
-            Event::Html(t) | Event::InlineHtml(t) => {
+            Event::Html(ref t) | Event::InlineHtml(ref t) => {
                 if !t.trim_start().starts_with("<!--") {
                     self.words(t.trim_end_matches('\n'), "");
+                }
+                if matches!(event, Event::Html(_)) {
+                    self.end_paragraph();
                 }
             }
             Event::FootnoteReference(t) => self.words(&format!("[{t}]"), ""),
@@ -585,6 +588,29 @@ pub fn write(
     title: &str,
     picture: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> anyhow::Result<Word> {
+    crate::guarded(|| write_all(markdown, title, picture))
+}
+
+const OPTIONS: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS)
+    .union(Options::ENABLE_MATH);
+
+/// Where the pictures of a document are, as it writes them.
+pub fn pictures(markdown: &str) -> Vec<String> {
+    Parser::new_ext(markdown, OPTIONS)
+        .filter_map(|event| match event {
+            Event::Start(Tag::Image { dest_url, .. }) => Some(dest_url.into_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn write_all(
+    markdown: &str,
+    title: &str,
+    picture: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> anyhow::Result<Word> {
     let mut w = Writer {
         body: String::new(),
         open: false,
@@ -600,17 +626,13 @@ pub fn write(
         media: Vec::new(),
         picture,
         picture_bytes: 0,
-        alt: None,
+        alt: Vec::new(),
         left_out: 0,
         columns: Vec::new(),
         cell: None,
         header: false,
     };
-    let options = Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_MATH;
-    for event in TextMergeStream::new(Parser::new_ext(markdown, options)) {
+    for event in TextMergeStream::new(Parser::new_ext(markdown, OPTIONS)) {
         w.event(event);
     }
     w.end_paragraph();

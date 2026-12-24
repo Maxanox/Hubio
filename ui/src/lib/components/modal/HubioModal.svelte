@@ -238,6 +238,7 @@
 		pageContext = null;
 		session.modalClosed = Date.now();
 		thread = null;
+		session.requestedExchange = null;
 		stopDragging();
 		const app = aside;
 		aside = null;
@@ -753,22 +754,24 @@
 		previousMode = mode;
 		previousConv = conv;
 		feedShown = open;
+		const requested = session.requestedExchange;
 		const watch = newItem || !untrack(() => far);
 		const settle = () => {
 			// Opened for one request (the bell, Pulse): its end, where its buttons are.
-			const asked = session.requestedExchange === null ? null : feed?.querySelector(`[data-exchange="${session.requestedExchange}"]`);
+			const asked = requested === null ? null : feed?.querySelector(`[data-exchange="${requested}"]`);
 			if (feed && asked) {
 				feed.scrollTop += asked.getBoundingClientRect().bottom - feed.getBoundingClientRect().top - feed.clientHeight * 0.7;
 				measure();
 			} else if (watch) atBottom();
 			else measure();
+			return !!asked;
 		};
 		setTimeout(settle, 0);
 		// Formulas and chips take their real height a little later; not if the
 		// user has scrolled up meanwhile.
 		setTimeout(() => {
-			if (newItem || session.requestedExchange !== null || !untrack(() => far)) settle();
-			session.requestedExchange = null;
+			// Not there yet (its hub is opening): kept for when it is.
+			if ((newItem || requested !== null || !untrack(() => far)) && settle()) session.requestedExchange = null;
 		}, 150);
 	});
 

@@ -57,7 +57,8 @@
 			'What agents can do',
 			'When nothing they read is private or untrusted.',
 			[
-				['base.write', 'Create and edit files', 'Write, rename and move files and folders.'],
+				['base.new_docs', 'Write new docs and tables', 'In your Docs and Tables folders, never over one that exists.'],
+				['base.write', 'Create and edit files', 'Everything else: change, rename and move files and folders.'],
 				['base.delete', 'Delete files', 'Moved to the trash, and can be undone.'],
 				['base.shell', 'Run commands', 'In the sandbox, away from your files.'],
 				['base.delegate', 'Start threads', 'Hand part of the work to another agent.'],

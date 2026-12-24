@@ -806,6 +806,15 @@ impl Views {
             .is_some_and(|(view, at)| view == id && at.elapsed() <= GESTURE)
     }
 
+    /// [`Self::just_clicked`], and the click is used now.
+    pub fn take_click(&self, id: u64) -> bool {
+        const GESTURE: std::time::Duration = std::time::Duration::from_millis(1500);
+        let mut s = self.state.lock().expect("verrou des vues");
+        s.app_click
+            .take_if(|(view, at)| *view == id && at.elapsed() <= GESTURE)
+            .is_some()
+    }
+
     /// Une app Web veut aller sur un autre site : ouvert en visite seulement
     /// si c'est le geste de l'utilisateur, c'est-à-dire si l'app est devant,
     /// qu'il vient d'y cliquer (ce clic ne sert qu'une fois) et qu'aucune

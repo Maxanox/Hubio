@@ -19,6 +19,8 @@ capabilities = [
   "fs:~/Documents/Docs:read",
   "fs:~/Documents/Docs:write",
   "fs:~/Documents/Docs:delete",
+  # The pictures a doc shows from there go in its Word file.
+  "fs:~/Pictures:read",
   # Ses réglages à elle (dernière doc ouvert, sections repliées), gardés
   # par le cœur à part (docs/stockage.md). Les docs restent des fichiers.
   "storage:kv:readwrite",

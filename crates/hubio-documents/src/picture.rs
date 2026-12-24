@@ -58,6 +58,8 @@ pub(crate) fn read_small(bytes: Vec<u8>, side: u32) -> anyhow::Result<Vec<u8>> {
 /// With its extension, and its width and height.
 pub(crate) fn ready(bytes: Vec<u8>) -> anyhow::Result<(Vec<u8>, &'static str, (u32, u32))> {
     const LIGHT: usize = 2 * 1024 * 1024;
+    /// Beyond, a header that lies, or a picture no page can hold.
+    const SIDE_MAX: u32 = 30_000;
     let reader = ImageReader::new(Cursor::new(&bytes)).with_guessed_format()?;
     let ext = match reader.format() {
         Some(image::ImageFormat::Png) => Some("png"),
@@ -74,8 +76,8 @@ pub(crate) fn ready(bytes: Vec<u8>) -> anyhow::Result<(Vec<u8>, &'static str, (u
     if let Some(ext) = ext
         && upright
         && bytes.len() <= LIGHT
-        && size.0 > 0
-        && size.1 > 0
+        && (1..=SIDE_MAX).contains(&size.0)
+        && (1..=SIDE_MAX).contains(&size.1)
     {
         return Ok((bytes, ext, size));
     }

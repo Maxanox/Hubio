@@ -24,6 +24,7 @@ sont dans le code : une case ajoutée plus tard prend la valeur du profil.
 | Case | Ce qu'elle décide | Strict | Balanced | Open |
 |---|---|---|---|---|
 | `base.write` | créer, modifier, déplacer des fichiers | ask | ask | allow |
+| `base.new_docs` | créer un doc ou un tableau neuf dans `~/Documents/Docs` ou `~/Documents/Tables` (jamais par-dessus un fichier ; après un contenu non fiable, `untrusted.write` décide ; un agent connecté de l'extérieur suit `base.write`) | ask | allow | allow |
 | `base.delete` | mettre un fichier à la corbeille | deny | deny | allow |
 | `base.shell` | lancer une commande dans le bac à sable | deny | ask | allow |
 | `base.delegate` | lancer un thread | ask | allow | allow |

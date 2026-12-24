@@ -989,10 +989,11 @@ const writing = (() => {
     input.addEventListener("change", async () => {
       input.remove();
       for (const file of input.files) {
+        if (place.doc !== state.doc) return;
         try {
           const path = await hubio.addPicture(file);
           insert(place, pictureIn(path, file.name.replace(/\.[^.]+$/, "")));
-          place.prev = flow.prev;
+          if (flow) place.prev = flow.prev;
         } catch (e) {
           message(`Couldn't add ${file.name}: ${e.message}`, true);
         }

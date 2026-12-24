@@ -143,6 +143,38 @@ impl Core {
         ))
     }
 
+    /// The files a thread made or changed, with the tag that shows each: who
+    /// reads its result can point at the doc, not only say where docs are.
+    pub(crate) fn files_made(&self, task: TaskId) -> String {
+        const MAX: usize = 6;
+        let mut paths: Vec<String> = Vec::new();
+        for change in self.changes_of(task, false) {
+            if let Some(UndoEntry::Remove { path } | UndoEntry::Revert { path, .. }) = change.undo
+                && !change.undone
+                && !paths.contains(&path)
+            {
+                paths.push(path);
+            }
+        }
+        if paths.is_empty() {
+            return String::new();
+        }
+        let mut out = String::from(
+            "\n\nThe files it made or changed: name each one you speak of by its tag, \
+             which the user can open.",
+        );
+        for path in paths.iter().take(MAX) {
+            let kind = if crate::hubs::is_doc_path(path) {
+                "doc"
+            } else {
+                "file"
+            };
+            let id = crate::catalog::handle_of(&format!("{kind}:{path}"));
+            out.push_str(&format!("\n- {path}: <Item id=\"{id}\"/>"));
+        }
+        out
+    }
+
     /// Le changement en clair, pour l'utilisateur et pour les agents.
     pub(crate) fn describe_change(&self, entry: &UndoEntry) -> String {
         match entry {

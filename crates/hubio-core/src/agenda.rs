@@ -195,13 +195,28 @@ fn write_when(ms: u64, all_day: bool) -> String {
 
 /// "Thu 24 Dec, 17:00", for a card.
 fn short_when(ms: u64, all_day: bool) -> String {
-    local(ms)
-        .format(if all_day {
-            "%a %-d %b"
-        } else {
-            "%a %-d %b, %H:%M"
-        })
-        .to_string()
+    let at = local(ms);
+    // The year, when it is not the one we are in.
+    let year = if at.year() == local(now_ms()).year() {
+        ""
+    } else {
+        " %Y"
+    };
+    let hour = if all_day { "" } else { ", %H:%M" };
+    at.format(&format!("%a %-d %b{year}{hour}")).to_string()
+}
+
+/// Words, and whether they are data (a title, a note).
+pub(crate) type Said = Vec<(String, bool)>;
+
+fn every(repeat: Repeat) -> &'static str {
+    match repeat {
+        Repeat::Daily => "every day",
+        Repeat::Weekdays => "every weekday",
+        Repeat::Weekly => "every week",
+        Repeat::Monthly => "every month",
+        Repeat::Yearly => "every year",
+    }
 }
 
 /// "17:00", for Pulse.
@@ -1119,36 +1134,51 @@ impl Core {
         })
     }
 
-    /// What an approval on the agenda is about, in plain words: the text, and
-    /// whether it is data (a title). `true` with it when these words say the
-    /// whole effect. `None`: a routine, whose card shows its request.
-    pub(crate) fn agenda_question(
-        &self,
-        tool: &str,
-        args: &Value,
-    ) -> Option<(Vec<(String, bool)>, bool)> {
+    /// What an approval on the agenda is about, in plain words: each text, and
+    /// whether it is data (a title). First what fits on one line, then all
+    /// that the call does besides. `None`: a routine, whose card shows its
+    /// request.
+    pub(crate) fn agenda_question(&self, tool: &str, args: &Value) -> Option<(Said, Said)> {
         let said = |text: &str| (text.to_owned(), false);
-        let title = |text: &str| (text.trim().to_owned(), true);
+        let data = |text: &str| (text.trim().to_owned(), true);
+        let in_hub = |id: &str| [said(", in the hub "), data(&self.hub_name(id))];
+        let noted = |note: &str| [said(", with the note "), data(note)];
+        let mut rest = Vec::new();
         if tool == hubio_tools::agenda::ADD_TOOL {
             let a = AddArgs::parse(args).ok()?;
             if a.kind == Kind::Routine {
                 return None;
             }
-            let mut parts = vec![said("Add "), title(&a.title)];
+            let mut parts = vec![said("Add "), data(&a.title)];
             match a.when.as_deref().and_then(|w| read_when(w).ok()) {
                 Some((at, day)) => {
                     let end = a.end.as_deref().and_then(|w| read_when(w).ok());
-                    let end =
-                        end.map_or_else(String::new, |(end, _)| format!(" to {}", hour(Some(end))));
+                    let end = end.map_or_else(String::new, |(end, whole_day)| {
+                        let same_day = local(at).date_naive() == local(end).date_naive();
+                        let end = if same_day && !whole_day {
+                            hour(Some(end))
+                        } else {
+                            short_when(end, whole_day)
+                        };
+                        format!(" to {end}")
+                    });
                     parts.push(said(&format!(" on {}{end}", short_when(at, day))));
                 }
                 None => parts.push(said(" to your agenda")),
             }
-            let whole = a.note.is_none()
-                && a.hub.is_none()
-                && a.repeat.is_none()
-                && a.timer_minutes.is_none();
-            return Some((parts, whole));
+            if let Some(minutes) = a.timer_minutes {
+                rest.push(said(&format!(", ringing in {minutes} min")));
+            }
+            if let Some(repeat) = a.repeat {
+                rest.push(said(&format!(", {}", every(repeat))));
+            }
+            if let Some(hub) = &a.hub {
+                rest.extend(in_hub(hub));
+            }
+            if let Some(note) = &a.note {
+                rest.extend(noted(note));
+            }
+            return Some((parts, rest));
         }
         if tool != hubio_tools::agenda::CHANGE_TOOL {
             return None;
@@ -1158,25 +1188,49 @@ impl Core {
         if item.kind == Kind::Routine {
             return None;
         }
-        let only_when = a.title.is_none()
-            && a.end.is_none()
-            && a.repeat.is_none()
-            && a.note.is_none()
-            && a.hub.is_none()
-            && a.prompt.is_none();
-        let name = title(&item.title);
+        let name = data(&item.title);
+        if a.mark == Some(Mark::Delete) {
+            let parts = vec![said("Take "), name, said(" off your agenda")];
+            return Some((parts, rest));
+        }
         let to = a.when.as_deref().and_then(|w| read_when(w).ok());
-        Some(match (a.mark, to) {
-            (Some(Mark::Delete), _) => (vec![said("Take "), name, said(" off your agenda")], true),
-            (Some(Mark::Done), None) if only_when => {
-                (vec![said("Mark "), name, said(" as done")], true)
-            }
-            (None, Some((at, day))) => {
-                let to = format!(" to {}", short_when(at, day));
-                (vec![said("Move "), name, said(&to)], only_when)
-            }
-            _ => (vec![said("Change "), name, said(" in your agenda")], false),
-        })
+        let to = to.map(|(at, day)| short_when(at, day));
+        let parts = match (a.mark, &to) {
+            (Some(Mark::Done), _) => vec![said("Mark "), name, said(" as done")],
+            (Some(Mark::NotDone), _) => vec![said("Mark "), name, said(" as not done")],
+            (None, Some(to)) => vec![said("Move "), name, said(&format!(" to {to}"))],
+            _ => vec![said("Change "), name, said(" in your agenda")],
+        };
+        match (&to, &a.when) {
+            (Some(to), _) if a.mark.is_some() => rest.push(said(&format!(", moved to {to}"))),
+            (None, Some(_)) => rest.push(said(", with no date")),
+            _ => {}
+        }
+        if let Some(end) = &a.end {
+            rest.push(said(&match read_when(end) {
+                Ok((end, day)) => format!(", until {}", short_when(end, day)),
+                Err(_) => ", with no end".into(),
+            }));
+        }
+        if let Some(repeat) = &a.repeat {
+            let repeat = serde_json::from_value(json!(repeat)).ok();
+            rest.push(said(&match repeat {
+                Some(repeat) => format!(", {}", every(repeat)),
+                None => ", without repeating".into(),
+            }));
+        }
+        if let Some(title) = &a.title {
+            rest.extend([said(", renamed "), data(title)]);
+        }
+        match a.hub.as_deref() {
+            Some("none") => rest.push(said(", out of its hub")),
+            Some(hub) => rest.extend(in_hub(hub)),
+            None => {}
+        }
+        if let Some(note) = &a.note {
+            rest.extend(noted(note));
+        }
+        Some((parts, rest))
     }
 
     /// What already takes the time of this event: the user's own events, and

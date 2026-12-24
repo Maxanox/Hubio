@@ -731,6 +731,10 @@ impl Core {
                     "{id} belongs to an app and can't be opened from here"
                 )));
             }
+            // The page in a visit was shared with one request: nobody else's.
+            "page" if reference == crate::web_pages::VISIT && !self.asked_about_visit(task) => {
+                return Err(ToolError::Invalid(format!("{id} is gone")));
+            }
             "page" => self
                 .page_for_agent(reference.trim_start_matches("page:"))
                 .map_err(invalid)?,
@@ -1428,6 +1432,16 @@ mod tests {
             "web_page_text_set",
             json!({"id": "visit", "url": "https://daily.example.com/tides?token=SECRET123", "text": "High water comes late."}),
         );
+        // Only for the request that was asked about it.
+        let other = tool(&mut core, &hubio(), task, "6", "os_open", visit.clone());
+        assert_eq!(other["output"]["is_error"], true, "{other}");
+        let task = user(
+            &mut core,
+            "create_task",
+            json!({"description": "<Viewing item=\"page:visit\" /> When is it?", "budget": 20, "agent": "org.hubio.assistant"}),
+        )["id"]
+            .as_u64()
+            .unwrap();
         let read = done(&tool(&mut core, &hubio(), task, "6", "os_open", visit));
         assert_eq!(read["content"]["shown"], "High water comes late.");
         assert_eq!(

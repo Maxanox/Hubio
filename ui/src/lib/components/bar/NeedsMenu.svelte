@@ -61,7 +61,7 @@
 		if (session.threads.some((t) => t.id === id || t.turn === id)) session.openThread(id);
 		else session.openConversationOf(id);
 	}
-	const inHub = (p: PendingRequest) => !!session.tasks.find((t) => t.id === p.task)?.hub;
+	const hubOf = (p: PendingRequest) => session.tasks.find((t) => t.id === p.task)?.hub;
 	function keydown(e: KeyboardEvent) {
 		if (!open || e.key !== 'Escape') return;
 		e.preventDefault();
@@ -98,7 +98,7 @@
 			{#if count > 0}
 				<div class="list">
 					{#each session.pending as p (p.request)}
-						<ApprovalRow request={p} agentName={session.name} inHub={inHub(p)} onresolve={answer} onopen={view} />
+						<ApprovalRow request={p} agentName={session.name} inHub={!!hubOf(p)} hub={session.hubName(hubOf(p))} onresolve={answer} onopen={view} />
 					{/each}
 					{#each questions as { q, t } (q.request)}
 						<ChoiceCard question={q} title={t.title ?? t.description} onanswered={() => session.refresh()} />

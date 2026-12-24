@@ -140,6 +140,29 @@ impl ToolTicket {
     }
 }
 
+/// A call of an app, allowed: see [`Core::app_tool`].
+struct AppCall {
+    app: ComponentId,
+    name: String,
+    arguments: Value,
+    hub: Option<String>,
+    tool: Arc<dyn Tool>,
+    ctx: Arc<ToolContext>,
+    required: Vec<Capability>,
+    /// See [`Tool::also_reads`].
+    also: Vec<Capability>,
+    wasm: bool,
+    follow: crate::hubs::HubFollowUp,
+}
+
+impl AppCall {
+    fn run(&self) -> Result<ToolRun, ToolError> {
+        self.ctx
+            .refuse_links(&self.required, self.name == "fs_stat")
+            .and_then(|()| self.tool.run(&self.ctx, &self.arguments))
+    }
+}
+
 /// The folders where `fs_search` found something.
 fn searched_folders(content: &str) -> std::collections::BTreeSet<String> {
     serde_json::from_str::<Value>(content)
@@ -235,7 +258,7 @@ impl Core {
         name: &str,
         arguments: Value,
         hub: Option<&str>,
-    ) -> anyhow::Result<Response> {
+    ) -> anyhow::Result<Step> {
         let manifest = self
             .components
             .get(app)
@@ -248,23 +271,23 @@ impl Core {
         // Ses propres données (clé-valeur, SQLite) : `appdata.rs`, aussi
         // dans la vue d'un hub (c'est l'état de l'app, pas une ressource).
         if crate::appdata::is_storage_tool(name) {
-            return self.app_storage(app, name, arguments);
+            return self.app_storage(app, name, arguments).map(Step::Reply);
         }
         // Ce qu'elle donne à chercher dans tout l'OS (`app_index.rs`).
         if crate::app_index::is_index_tool(name) {
-            return self.app_index(app, name, arguments);
+            return self.app_index(app, name, arguments).map(Step::Reply);
         }
         // Ce qu'on y regarde, pour Hubio par-dessus (`app_context.rs`).
         if crate::app_context::is_context_tool(name) {
-            return self.app_context_tool(app, name, arguments);
+            return self.app_context_tool(app, name, arguments).map(Step::Reply);
         }
         // Sa carte d'aperçu pour les hubs (`app_preview.rs`).
         if crate::app_preview::is_preview_tool(name) {
-            return self.app_preview(app, name, arguments);
+            return self.app_preview(app, name, arguments).map(Step::Reply);
         }
         // Ce qu'elle montre en direct dans Pulse (`pulse.rs`).
         if crate::pulse::is_pulse_tool(name) {
-            return self.app_pulse(app, name, arguments);
+            return self.app_pulse(app, name, arguments).map(Step::Reply);
         }
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
@@ -285,9 +308,18 @@ impl Core {
         registry
             .validate(name, &arguments)
             .map_err(|e| anyhow::anyhow!("arguments de {name} : {e}"))?;
+        let ctx = self
+            .broker
+            .ctx
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("no data root (hubiod --home)"))?;
         let required = tool.required(&arguments).map_err(|e| anyhow::anyhow!(e))?;
+        let also = tool
+            .also_reads(&ctx, &arguments, true)
+            .map_err(|e| anyhow::anyhow!(e))?;
         if let Some(missing) = required
             .iter()
+            .chain(&also)
             .find(|c| !declared.iter().any(|d| d.covers(c)))
         {
             if generated && manifest.capabilities.iter().any(|d| d.covers(missing)) {
@@ -321,21 +353,60 @@ impl Core {
         };
         // Les règles de l'utilisateur valent aussi pour les apps : une règle
         // « refuser » l'emporte sur les droits accordés.
-        if let Err(e) = self.app_rules_allow(&required) {
+        if let Err(e) = self
+            .app_rules_allow(&required)
+            .and_then(|()| self.app_rules_allow(&also))
+        {
             self.audit(
                 app.as_str(),
                 json!({"type": "app_tool", "tool": name, "hub": hub, "capabilities": required, "ok": false, "error": e.to_string()}),
             )?;
             return Err(e);
         }
-        let ctx = self
-            .broker
-            .ctx
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("no data root (hubiod --home)"))?;
-        let result = ctx
-            .refuse_links(&required, name == "fs_stat")
-            .and_then(|()| tool.run(&ctx, &arguments));
+        let call = AppCall {
+            app: app.clone(),
+            name: name.to_owned(),
+            arguments,
+            hub: hub.map(str::to_owned),
+            tool,
+            ctx,
+            required,
+            also,
+            wasm,
+            follow,
+        };
+        // Long work (dozens of pictures to make smaller): not under the lock.
+        if name == hubio_tools::doc::EXPORT_TOOL {
+            return Ok(Step::Work(crate::core::Work::new(move || {
+                let result = call.run();
+                Box::new(move |core| {
+                    core.app_tool_done(call, result)
+                        .unwrap_or_else(Response::err)
+                })
+            })));
+        }
+        let result = call.run();
+        self.app_tool_done(call, result).map(Step::Reply)
+    }
+
+    /// The end of [`Core::app_tool`]: what the call changed is written down.
+    fn app_tool_done(
+        &mut self,
+        call: AppCall,
+        result: Result<ToolRun, ToolError>,
+    ) -> anyhow::Result<Response> {
+        let AppCall {
+            app,
+            name,
+            hub,
+            tool,
+            required,
+            also,
+            wasm,
+            follow,
+            ..
+        } = call;
+        let (app, name, hub) = (&app, name.as_str(), hub.as_deref());
         if tool.effect() != ToolEffect::Read || wasm {
             self.audit(
                 app.as_str(),
@@ -367,9 +438,14 @@ impl Core {
                 // The same words in another file: what is said of them goes along.
                 if name == hubio_tools::doc::EXPORT_TOOL
                     && let (Some(from), Some(to)) = (required.first(), out["path"].as_str())
-                    && self.labels.copy(from.scope(), to)
                 {
-                    self.save_moved_labels()?;
+                    let mut changed = false;
+                    for from in std::iter::once(from).chain(&also) {
+                        changed |= self.labels.copy(from.scope(), to);
+                    }
+                    if changed {
+                        self.save_moved_labels()?;
+                    }
                 }
                 Ok(Response::ok(out))
             }
@@ -836,6 +912,17 @@ impl Core {
                 .get(&name)
                 .expect("validé")
                 .required(&arguments)
+                .and_then(|mut required| {
+                    if let Some(ctx) = &self.broker.ctx {
+                        let tool = self.broker.registry.get(&name).expect("validé");
+                        for c in tool.also_reads(ctx, &arguments, false)? {
+                            if !required.contains(&c) {
+                                required.push(c);
+                            }
+                        }
+                    }
+                    Ok(required)
+                })
         };
         if self.is_connected(component)
             && let Ok(required) = &required
@@ -928,6 +1015,16 @@ impl Core {
             crate::policy::Verdict {
                 decision: Decision::Allow,
                 reason: "already in this task's hub".into(),
+            }
+        } else if !t.labels.untrusted && self.only_a_new_doc(component, &name, &verdicts) {
+            let cell = crate::safety::Cell::BaseNewDocs;
+            crate::policy::Verdict {
+                decision: self.policy.safety.decision(cell),
+                reason: format!(
+                    "{} is “{}”",
+                    crate::safety::Safety::cite(cell),
+                    self.policy.safety.get(cell).as_str()
+                ),
             }
         } else {
             verdict
@@ -1095,6 +1192,40 @@ impl Core {
             ));
         }
         Ok(required)
+    }
+
+    /// The call only asks because it writes, and what it writes is a new doc
+    /// or table where they are kept: these tools never replace a file, the
+    /// user finds it there and can undo it. A rule of the user and an agent of
+    /// elsewhere keep their own answer; so must a task that read what others
+    /// wrote.
+    fn only_a_new_doc(
+        &self,
+        component: &ComponentId,
+        name: &str,
+        verdicts: &[(&Capability, crate::policy::Verdict)],
+    ) -> bool {
+        const MAKES: [&str; 3] = [
+            "fs_write",
+            hubio_tools::doc::EXPORT_TOOL,
+            hubio_tools::sheet::CREATE_TOOL,
+        ];
+        const KEPT: [&str; 2] = ["~/Documents/Docs", "~/Documents/Tables"];
+        let writes = crate::safety::Safety::cite(crate::safety::Cell::BaseWrite);
+        let mut asked = verdicts
+            .iter()
+            .filter(|(_, v)| v.decision != Decision::Allow)
+            .peekable();
+        asked.peek().is_some()
+            && MAKES.contains(&name)
+            && !self.is_connected(component)
+            && asked.all(|(c, v)| {
+                v.decision == Decision::Ask
+                    && v.reason.starts_with(&writes)
+                    && KEPT
+                        .iter()
+                        .any(|f| c.scope() == *f || c.scope().starts_with(&format!("{f}/")))
+            })
     }
 
     /// `web_read` d'une tâche non fiable : une adresse que la recherche ou
@@ -3281,13 +3412,25 @@ mod tests {
         // Hubio, lui, reste où il était.
         assert_eq!(core.task(parent).unwrap().hub, None);
 
-        // La note : écrire demande l'accord, puis la note est dans le hub.
+        // A new doc is written without asking, unless Settings › Safety says
+        // so or the task read what others wrote; it goes in the hub.
         let note = json!({"path": "~/Documents/Docs/Riemann hypothesis.md", "content": "# Riemann hypothesis"});
-        let r = call(&mut core, &general, child, "w", "fs_write", note.clone());
+        core.policy.safety.profile = crate::safety::Profile::Strict;
+        let r = call(&mut core, &general, child, "w0", "fs_write", note.clone());
         assert_eq!(r["status"], "pending", "{r}");
-        approve(&mut core, &r);
+        assert!(r.to_string().contains("base.new_docs"), "{r}");
+        core.policy.safety.profile = crate::safety::Profile::Balanced;
+        core.tasks.get_mut(&child).unwrap().labels.untrusted = true;
+        let r = call(&mut core, &general, child, "w1", "fs_write", note.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        core.tasks.get_mut(&child).unwrap().labels.untrusted = false;
         let r = call(&mut core, &general, child, "w", "fs_write", note);
         assert_eq!(r["status"], "done", "{r}");
+        let made = core.files_made(child);
+        assert!(
+            made.contains("Riemann hypothesis.md: <Item id=\"x"),
+            "{made}"
+        );
         assert!(
             f.home
                 .join("Documents/Docs/Riemann hypothesis.md")

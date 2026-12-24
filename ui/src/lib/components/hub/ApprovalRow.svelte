@@ -16,6 +16,7 @@
 		agentName,
 		label = 'approval',
 		inHub = true,
+		hub,
 		onresolve,
 		onopen
 	}: {
@@ -25,6 +26,8 @@
 		label?: string;
 		/** La tâche est dans le hub : « Dans ce hub » a un sens. */
 		inHub?: boolean;
+		/** That hub's name, where the card is read far from it. */
+		hub?: string;
 		onresolve: (request: number, decision: Resolution) => void;
 		onopen: (task: number) => void;
 	} = $props();
@@ -83,8 +86,9 @@
 		{#if forTheHub}
 			<button
 				class="hb-btn"
-				title="Also allow identical requests from this agent, anywhere in this hub"
-				onclick={() => onresolve(request.request, 'for_hub')}>In this hub</button
+				title="Also allow identical requests from this agent, anywhere in {hub ?? 'this hub'}"
+				onclick={() => onresolve(request.request, 'for_hub')}
+				>In {hub ?? 'this hub'}</button
 			>
 		{/if}
 		{#if always}

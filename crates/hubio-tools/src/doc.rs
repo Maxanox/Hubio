@@ -1960,6 +1960,30 @@ impl Tool for DocExport {
             folder_of(&path)?.capability("write")?,
         ])
     }
+    /// Its pictures have their own rights and labels.
+    fn also_reads(
+        &self,
+        ctx: &ToolContext,
+        args: &Value,
+        app: bool,
+    ) -> Result<Vec<Capability>, ToolError> {
+        let a: ExportArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        check_path(&path)?;
+        ctx.refuse_links(&[path.capability("read")?], false)?;
+        let dir = folder_of(&path)?;
+        let folders: &[&str] = if app { &[DOCS, PICTURES] } else { &[DOCS] };
+        let mut found = Vec::new();
+        for to in hubio_documents::word::pictures(&load(ctx, &path)?) {
+            if let Some(at) = picture_at(ctx, &dir, &to, folders) {
+                let right = at.capability("read")?;
+                if !found.contains(&right) {
+                    found.push(right);
+                }
+            }
+        }
+        Ok(found)
+    }
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
         doc_export(ctx, args, &[DOCS, PICTURES])
     }
@@ -1980,6 +2004,29 @@ fn folder_of(path: &HomePath) -> Result<HomePath, ToolError> {
     HomePath::parse(tilde.rsplit_once('/').map_or("~", |(dir, _)| dir))
 }
 
+/// Where a picture of a document in `dir` is, when it may go along: a file
+/// of `folders`, not a link to somewhere else.
+fn picture_at(ctx: &ToolContext, dir: &HomePath, to: &str, folders: &[&str]) -> Option<HomePath> {
+    // Its name as the document writes it: only `%20` and the like mean
+    // something else.
+    let plain = to.replace('&', "%26").replace('+', "%2B");
+    let to = url::form_urlencoded::parse(format!("p={plain}").as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .filter(|v| !v.contains('\u{fffd}'))
+        .unwrap_or_else(|| to.to_owned());
+    let at = if to.starts_with("~/") {
+        HomePath::parse(&to)
+    } else {
+        HomePath::parse(&format!("{}/{}", dir.tilde(), to.trim_start_matches("./")))
+    }
+    .ok()?;
+    (folders.iter().any(|f| at.tilde().starts_with(f))
+        && crate::refuse_links(ctx.home(), &at, false).is_ok()
+        && ctx.home().is_file(at.relative()))
+    .then_some(at)
+}
+
 fn doc_export(ctx: &ToolContext, args: &Value, folders: &[&str]) -> Result<ToolRun, ToolError> {
     const MAX_PICTURE: u64 = 48 * 1024 * 1024;
     let a: ExportArgs = parse(args)?;
@@ -1990,20 +2037,7 @@ fn doc_export(ctx: &ToolContext, args: &Value, folders: &[&str]) -> Result<ToolR
     let name = path.file_name().unwrap_or("Document");
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     let mut picture = |to: &str| {
-        let to = url::form_urlencoded::parse(format!("p={}", to.replace('+', "%2B")).as_bytes())
-            .next()
-            .map(|(_, v)| v.into_owned())
-            .filter(|v| !v.contains('\u{fffd}'))
-            .unwrap_or_else(|| to.to_owned());
-        let at = if to.starts_with("~/") {
-            HomePath::parse(&to)
-        } else {
-            HomePath::parse(&format!("{}/{}", dir.tilde(), to.trim_start_matches("./")))
-        }
-        .ok()?;
-        if !folders.iter().any(|f| at.tilde().starts_with(f)) {
-            return None;
-        }
+        let at = picture_at(ctx, &dir, to, folders)?;
         let meta = ctx.home().metadata(at.relative()).ok()?;
         (meta.is_file() && meta.len() <= MAX_PICTURE)
             .then(|| ctx.home().read(at.relative()).ok())
@@ -2046,6 +2080,35 @@ fn doc_export(ctx: &ToolContext, args: &Value, folders: &[&str]) -> Result<ToolR
 mod tests {
     use super::*;
     use crate::Registry;
+
+    #[test]
+    fn a_word_file_takes_the_pictures_it_may_read() {
+        const DOT: &[u8] = &[
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 207,
+            192, 0, 0, 3, 1, 1, 0, 201, 254, 146, 239, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
+            130,
+        ];
+        let home = tempfile::tempdir().unwrap();
+        let docs = home.path().join("Documents/Docs");
+        std::fs::create_dir_all(docs.join("Pictures")).unwrap();
+        std::fs::write(docs.join("Pictures/R&D 100%.png"), DOT).unwrap();
+        std::fs::write(home.path().join("secret.png"), DOT).unwrap();
+        std::os::unix::fs::symlink("../../secret.png", docs.join("link.png")).unwrap();
+        std::fs::write(
+            docs.join("A.md"),
+            "![a](<Pictures/R&D 100%25.png>)\n\n![b](link.png)\n\n![c](~/secret.png)\n",
+        )
+        .unwrap();
+        let ctx = ToolContext::open(home.path()).unwrap();
+        let args = json!({"path": "~/Documents/Docs/A.md"});
+        let also = DocExport.also_reads(&ctx, &args, true).unwrap();
+        let also: Vec<_> = also.iter().map(|c| c.scope()).collect();
+        assert_eq!(also, ["~/Documents/Docs/Pictures/R&D 100%.png"]);
+        let out = DocExport.run(&ctx, &args).unwrap().output;
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(out["pictures_left_out"], 2, "{out}");
+    }
 
     #[test]
     fn old_and_extra_copies_are_pruned() {

@@ -341,6 +341,17 @@ pub trait Tool: Send + Sync {
     }
     /// Les capabilities exigées par CET appel. Pure, sans entrée-sortie.
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError>;
+    /// What the call reads besides what its arguments name (the pictures of
+    /// a document): judged like the rest, before it runs. `app`: an app asks,
+    /// not an agent.
+    fn also_reads(
+        &self,
+        _ctx: &ToolContext,
+        _args: &Value,
+        _app: bool,
+    ) -> Result<Vec<Capability>, ToolError> {
+        Ok(Vec::new())
+    }
     /// Exécute l'appel, après autorisation.
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError>;
     /// Exécute l'appel pour une tâche précise : c'est ce qu'appelle le cœur.

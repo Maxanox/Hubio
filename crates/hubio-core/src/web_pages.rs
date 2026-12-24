@@ -693,6 +693,19 @@ impl Core {
             .filter(|t| now_ms().saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS)
     }
 
+    /// The user asked `task`, or the request it was started for, about the
+    /// page they were visiting.
+    pub(crate) fn asked_about_visit(&self, task: TaskId) -> bool {
+        let mut at = Some(task);
+        while let Some(t) = at.and_then(|id| self.task(id).ok()) {
+            if t.description.contains(VISIT) {
+                return true;
+            }
+            at = t.parent;
+        }
+        false
+    }
+
     /// What `os_open` gives of a page: its name, title, address (no query),
     /// group, and what it showed if the user opened Hubio over it lately.
     pub(crate) fn page_for_agent(&self, id: &str) -> anyhow::Result<Value> {

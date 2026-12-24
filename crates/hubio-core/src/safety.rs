@@ -124,6 +124,8 @@ macro_rules! cells {
 cells! {
     // Ce que les agents font seuls (sans étiquette).
     BaseWrite = "base.write",
+    // A new doc or table, in its own folder: nothing is replaced.
+    BaseNewDocs = "base.new_docs",
     BaseDelete = "base.delete",
     BaseShell = "base.shell",
     BaseDelegate = "base.delegate",
@@ -175,6 +177,7 @@ impl Cell {
     pub fn profile_value(self, profile: Profile) -> Choice {
         let [strict, balanced, open] = match self {
             Cell::BaseWrite => [Ask, Ask, Allow],
+            Cell::BaseNewDocs => [Ask, Allow, Allow],
             Cell::BaseDelete => [Deny, Deny, Allow],
             Cell::BaseShell => [Deny, Ask, Allow],
             Cell::BaseDelegate => [Ask, Allow, Allow],

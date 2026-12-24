@@ -541,7 +541,7 @@ impl Bridge {
         else {
             return BridgeResponse::error(400, "path: a file of the home folder");
         };
-        if !views.just_clicked(*id) {
+        if !views.take_click(*id) {
             return BridgeResponse::error(409, "nothing was clicked here");
         }
         views.command(crate::session::ViewCommand::TellHome {

@@ -2863,6 +2863,46 @@ mod tests {
     /// dont elle ouvre le type ; un doc créé y est rangée, un doc mise
     /// à la corbeille en sort.
     #[test]
+    fn a_word_file_carries_what_its_pictures_say() {
+        const DOT: &[u8] = &[
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 207,
+            192, 0, 0, 3, 1, 1, 0, 201, 254, 146, 239, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
+            130,
+        ];
+        let f = fixture();
+        let docs = f.home.join("Documents/Docs");
+        std::fs::create_dir_all(docs.join("Pictures")).unwrap();
+        std::fs::write(docs.join("Pictures/a.png"), DOT).unwrap();
+        std::fs::write(docs.join("A.md"), "![a](Pictures/a.png)").unwrap();
+        let mut core = open(&f);
+        let untrusted = Labels {
+            untrusted: true,
+            ..Labels::default()
+        };
+        core.labels
+            .stamp("~/Documents/Docs/Pictures/a.png", untrusted);
+        let export = |core: &mut Core| {
+            try_run(
+                core,
+                &Peer::User,
+                json!({"method": "app_tool", "params": {"app": "org.hubio.docs", "name": "doc_export",
+                       "arguments": {"path": "~/Documents/Docs/A.md"}}}),
+            )
+        };
+        let out = export(&mut core).unwrap();
+        let word = out["path"].as_str().unwrap();
+        assert!(core.labels.of_path(word).untrusted, "{out}");
+        // What the user refuses to everyone stays out of a file made of it.
+        core.policy = Policy::from_toml(
+            "[[rule]]\ncapability = \"fs:~/Documents/Docs/Pictures:read\"\ndecision = \"deny\"\n",
+        )
+        .unwrap();
+        let refused = export(&mut core).unwrap_err().to_string();
+        assert!(refused.contains("denied"), "{refused}");
+    }
+
+    #[test]
     fn an_app_in_a_hub() {
         let f = fixture();
         std::fs::create_dir_all(f.home.join("Documents/Docs")).unwrap();

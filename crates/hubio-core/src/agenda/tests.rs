@@ -366,8 +366,9 @@ fn an_approval_names_what_it_changes() {
     ));
     let id = added["id"].as_str().unwrap();
     let says = |tool: &str, args: Value| {
-        core.agenda_question(tool, &args).map(|(parts, whole)| {
-            let text: String = parts.into_iter().map(|p| p.0).collect();
+        core.agenda_question(tool, &args).map(|(parts, rest)| {
+            let whole = rest.is_empty();
+            let text: String = parts.into_iter().chain(rest).map(|p| p.0).collect();
             (text, whole)
         })
     };
@@ -377,20 +378,29 @@ fn an_approval_names_what_it_changes() {
     );
     assert_eq!(
         moved,
-        Some(("Move Review to Thu 24 Dec, 16:00".into(), true))
+        Some(("Move Review to Thu 24 Dec 2099, 16:00".into(), true))
     );
     let gone = says("agenda_change", json!({"id": id, "mark": "delete"}));
     assert_eq!(gone, Some(("Take Review off your agenda".into(), true)));
-    // What these words leave out keeps the full card.
+    // The rest is said too, and keeps the full card.
     let renamed = says("agenda_change", json!({"id": id, "title": "Other"}));
     assert_eq!(
         renamed,
-        Some(("Change Review in your agenda".into(), false))
+        Some(("Change Review in your agenda, renamed Other".into(), false))
     );
     let noted = json!({"kind": "todo", "title": "Slides", "note": "http://x.example"});
     assert_eq!(
         says("agenda_add", noted),
-        Some(("Add Slides to your agenda".into(), false))
+        Some((
+            "Add Slides to your agenda, with the note http://x.example".into(),
+            false
+        ))
+    );
+    let all = json!({"id": id, "when": "2099-12-25", "title": "Other", "repeat": "weekly",
+                     "hub": "none", "end": "none"});
+    assert_eq!(
+        says("agenda_change", all).unwrap().0,
+        "Move Review to Fri 25 Dec 2099, with no end, every week, renamed Other, out of its hub"
     );
     let routine =
         json!({"kind": "routine", "title": "R", "prompt": "p", "when": "2099-12-24 16:00"});

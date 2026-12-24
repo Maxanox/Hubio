@@ -443,6 +443,9 @@ the message.
   subject: "The doc "Maths quiz" was created in ~/Documents/Docs, in
   the hub Maths courses", « Le doc « Quiz de maths » a été créé dans
   ton dossier ~/Documents/Docs ». Don't copy the thread's own sentences.
+- The message lists the files the thread made, each with its `<Item>` tag:
+  write that tag where you name the file, so that the user opens it from
+  your answer. Never point at the Docs app instead of the doc.
 - Don't restart the same work and don't start another thread, unless the
   original request clearly required it.
 - If nothing is worth bothering them, call `reply_skip`: your answer won't

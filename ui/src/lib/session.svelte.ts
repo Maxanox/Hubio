@@ -102,7 +102,7 @@ class Session {
 	/** The modal opens on Hubio Omniscient, even from a hub. */
 	requestedOmniscient = false;
 	/** The request to show when the conversation opens, not its end. */
-	requestedExchange: number | null = null;
+	requestedExchange: number | null = $state(null);
 	/** Le texte en cours de saisie pour Hubio : le même dans tous ses champs. */
 	draft = $state('');
 	/** The replies to selected passages, waiting to go out with the next
@@ -289,7 +289,9 @@ class Session {
 	/** Shows a conversation with Hubio: goes to its hub, the modal stays open. */
 	openConversation = (hub?: string) => {
 		if (hub === undefined || hub === this.here?.hub || !(hub in this.hubNames)) {
-			this.omniscient = this.requestedOmniscient = hub === undefined;
+			this.omniscient = hub === undefined;
+			// Opening it goes back to the page's hub, unless told.
+			this.requestedOmniscient = this.omniscient && !this.modal;
 			this.openModal('chat');
 			void this.refresh();
 			return;

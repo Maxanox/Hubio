@@ -128,9 +128,11 @@ function docOf(path, size, content, modified = Date.now()) {
 }
 
 async function readDoc(path, size, modified) {
+  const known = docs.get(path);
   const { content } = await hubio.readText(path);
   const doc = docOf(path, size, content, modified);
-  docs.set(path, doc);
+  // Saved here while it was read: what is here is newer.
+  if (docs.get(path) === known) docs.set(path, doc);
   return doc;
 }
 
@@ -188,7 +190,7 @@ async function refresh() {
     const { content } = await readDoc(e.path, e.size, e.modified);
     change = true;
     // Written here: only its time is new.
-    if (known && known.content === content) continue;
+    if (known && (known.content === content || docs.get(e.path).content !== content)) continue;
     if (!known && !state.firstLoad && !READ_ONLY) {
       newOnes.add(e.path);
       message(`New doc: ${docs.get(e.path).title}`);

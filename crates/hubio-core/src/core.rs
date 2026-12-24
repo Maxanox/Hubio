@@ -1993,7 +1993,7 @@ impl Core {
                 name,
                 arguments,
                 hub,
-            } => self.app_tool(&app, &name, arguments, hub.as_deref())?,
+            } => return self.app_tool(&app, &name, arguments, hub.as_deref()),
             Request::InvokeModel { component, request } => {
                 let component = Self::caller(peer, component)?;
                 self.ensure_enabled(&component)?;
@@ -2178,10 +2178,12 @@ impl Core {
                             }
                             // An item of the agenda by its name, not its id.
                             if let (Some(tool), Some(args)) = (&p.tool, &p.arguments)
-                                && let Some((parts, _)) = self.agenda_question(tool, args)
+                                && let Some((parts, rest)) = self.agenda_question(tool, args)
                             {
+                                // Allow is given on these words: they say it all.
                                 let says: String = parts
                                     .iter()
+                                    .chain(&rest)
                                     .map(|(text, data)| {
                                         if *data {
                                             format!("“{text}”")
@@ -2752,7 +2754,11 @@ impl Core {
             WakeReason::Done if summary.trim().is_empty() => {
                 "has finished, with no written result.".to_owned()
             }
-            WakeReason::Done => format!("has finished. Its result:\n\n{}", summary.trim()),
+            WakeReason::Done => format!(
+                "has finished. Its result:\n\n{}{}",
+                summary.trim(),
+                self.files_made(child)
+            ),
             WakeReason::Failed => format!(
                 "failed: {}. Tell the user in one sentence, without restarting the thread.",
                 summary.trim()

@@ -1137,10 +1137,10 @@ impl Core {
             let mut parts = vec![d(&who, 30), t(" · ")];
             let (mut what, mut whole) = proposal(pending);
             if let (Some(tool), Some(args)) = (&pending.tool, &pending.arguments)
-                && let Some((words, all)) = self.agenda_question(tool, args)
+                && let Some((words, rest)) = self.agenda_question(tool, args)
             {
                 // A title that is cut doesn't say it all.
-                whole = all
+                whole = rest.is_empty()
                     && words
                         .iter()
                         .all(|(w, data)| !data || w.chars().count() <= 40);
