@@ -6,7 +6,7 @@
 	import NamedIcon from '../NamedIcon.svelte';
 	import type { IconWeight } from '#lib/icon.js';
 	import { art, artWidth } from './art.js';
-	import { frame as frameOf, color as colorOf, flex, WEIGHTS, time, fillStyle as fillOf, fontStyle, placeStyle, smooth, type Look, type WidgetNode } from './widget.js';
+	import { frame as frameOf, color as colorOf, drawn, flex, WEIGHTS, time, fillStyle as fillOf, fontStyle, placeStyle, smooth, type Look, type WidgetNode } from './widget.js';
 	import { n as number } from '#lib/svg-number.js';
 
 	let { node, now, look }: { node: WidgetNode; now: number; look: Look } = $props();
@@ -135,6 +135,21 @@
 	{@const size = num('size', 96)}
 	{@const w = artWidth(name)}
 	<svg class="art" data-hit={shortcutKey} width={(size * w) / 100} height={size} viewBox="0 0 {w} 100" style={frame(node)} data-n={id}>{@html art(name, node.value as number | undefined, look.bright ? color('text') : undefined)}</svg>
+{:else if node.type === 'drawing'}
+	{@const [w, h] = (node.box as [number, number] | undefined) ?? [100, 100]}
+	{@const cover = node.fit === 'cover'}
+	{@const size = num('size', 96)}
+	<svg
+		class={cover ? 'trace' : 'art'}
+		data-hit={shortcutKey}
+		width={cover ? undefined : (size * w) / h}
+		height={cover ? undefined : size}
+		viewBox="0 0 {w} {h}"
+		preserveAspectRatio={cover ? 'xMidYMid slice' : undefined}
+		fill={color('text')}
+		style={frame(node, cover ? { width: '100%', height: '100%' } : {})}
+		data-n={id}>{@html drawn(look, node.svg, `d${id}`)}</svg
+	>
 {:else if node.type === 'shape'}
 	<div
 		data-hit={shortcutKey}

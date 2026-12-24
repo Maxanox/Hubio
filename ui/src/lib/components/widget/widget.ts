@@ -103,6 +103,20 @@ export function color(look: Look, p: unknown, fallback = 'text'): string {
 	return look.tokens[fallback];
 }
 
+/** The shapes of a `drawing` brick, ready to show: the names of colours
+ *  become colours, and the ids become this drawing's own (two drawings of a
+ *  page may both have a `jar`). The core wrote the text from what it
+ *  understood (crates/hubio-core/src/drawing.rs). */
+export function drawn(look: Look, svg: unknown, id: string): string {
+	if (typeof svg !== 'string') return '';
+	return svg
+		.replace(/ (fill|stroke|stop-color)="([a-z][a-z0-9-]*|#[0-9a-f]+)"/g, (all, key: string, name: string) =>
+			name === 'none' ? all : ` ${key}="${color(look, name)}"`
+		)
+		.replace(/ id="([\w-]+)"/g, ` id="${id}-$1"`)
+		.replace(/"url\(#([\w-]+)\)"/g, `"url(#${id}-$1)"`);
+}
+
 /** Un remplissage en CSS (`background`). */
 export function fillStyle(look: Look, p: unknown): string | undefined {
 	if (p === undefined) return undefined;

@@ -11,6 +11,8 @@ repository.workspace = true
 hubio-manifest.workspace = true
 hubio-protocol.workspace = true
 hubio-icons.workspace = true
+# The drawings of widgets are read as XML, never copied (already there for Servo).
+roxmltree = "0.21"
 hubio-tools.workspace = true
 hubio-agent-sandbox.workspace = true
 hubio-wasm.workspace = true

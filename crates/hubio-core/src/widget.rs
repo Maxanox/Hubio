@@ -327,6 +327,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
         ],
         "icon" => &["name", "weight", "size", "color", "fill"],
         "art" => &["name", "value", "size"],
+        "drawing" => &["svg", "box", "size", "fit"],
         "shape" => &["shape", "fill", "stroke", "stroke_width"],
         "path" => &["d", "fill", "stroke", "stroke_width", "cap", "dash"],
         "ring" => &["value", "color", "track", "thickness", "size", "children"],
@@ -346,13 +347,13 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
         "time" => &["at", "style", "size", "weight", "color", "tabular", "font"],
         "" => {
             w.faults.push(format!(
-                "{path}.type: missing; every brick needs one: stack, grid, spacer, text, icon, art, shape, path, ring, bar, chart, dots, time"
+                "{path}.type: missing; every brick needs one: stack, grid, spacer, text, icon, drawing, art, shape, path, ring, bar, chart, dots, time"
             ));
             return Value::Null;
         }
         _ => {
             w.faults.push(format!(
-                "{path}.type: {kind:?} is not a brick (stack, grid, spacer, text, icon, art, shape, path, ring, bar, chart, dots, time)"
+                "{path}.type: {kind:?} is not a brick (stack, grid, spacer, text, icon, drawing, art, shape, path, ring, bar, chart, dots, time)"
             ));
             return Value::Null;
         }
@@ -570,6 +571,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
             num(w, path, obj, &mut out, "value", 0.0, 1.0);
             num(w, path, obj, &mut out, "size", 24.0, 360.0);
         }
+        "drawing" => drawing(w, path, obj, &mut out, &here),
         "shape" => {
             word(
                 w,
@@ -771,6 +773,84 @@ pub fn nearest_text_size(n: f64) -> u64 {
                 .then(b.cmp(a))
         })
         .expect("échelle non vide")
+}
+
+/// A free drawing: its SVG, read again shape by shape ([`crate::drawing`]),
+/// and the box its coordinates are in.
+fn drawing(
+    w: &mut Walk<'_>,
+    path: &str,
+    obj: &Map<String, Value>,
+    out: &mut Map<String, Value>,
+    under: &[Rgba],
+) {
+    let Some(source) = obj.get("svg").and_then(Value::as_str) else {
+        w.faults.push(format!(
+            "{path}.svg: the shapes as SVG text, with single quotes: \"<circle cx='50' cy='50' r='40' fill='accent'/>\""
+        ));
+        return;
+    };
+    // The colors of its shapes, to see that something shows on the ground.
+    let mut inks: Vec<Rgba> = Vec::new();
+    let read = crate::drawing::read(source, &mut |c| {
+        let mut quiet = Vec::new();
+        let mut here = Walk {
+            faults: &mut quiet,
+            nodes: 0,
+            alpha: 1.0,
+            theme: w.theme,
+        };
+        let (v, rgba) = color(&mut here, "", &Value::from(c))?;
+        inks.push(rgba);
+        v.as_str().map(str::to_owned)
+    });
+    let own = match read {
+        Ok(d) => {
+            out.insert("svg".into(), Value::from(d.svg));
+            d.size
+        }
+        Err(faults) => {
+            for f in faults {
+                w.faults.push(format!("{path}.svg: {f}"));
+            }
+            return;
+        }
+    };
+    if !inks.is_empty()
+        && !inks.iter().any(|c| {
+            under
+                .iter()
+                .all(|bg| contrast(rgb(over(*c, &[*bg])), rgb(*bg)) >= 1.4)
+        })
+    {
+        w.faults.push(format!(
+            "{path}.svg: none of its colors shows on this ground; take some much lighter or darker"
+        ));
+    }
+    let size = match obj.get("box") {
+        Some(v) => match v.as_array().map(|a| a.iter().map(Value::as_f64).collect()) {
+            Some(Some::<Vec<f64>>(b))
+                if b.len() == 2 && b.iter().all(|x| (4.0..=2000.0).contains(x)) =>
+            {
+                [b[0], b[1]]
+            }
+            _ => {
+                w.faults.push(format!(
+                    "{path}.box: [width, height] of the drawing's own coordinates, 4 to 2000 each"
+                ));
+                return;
+            }
+        },
+        None => own.unwrap_or([100.0, 100.0]),
+    };
+    if !(0.1..=10.0).contains(&(size[0] / size[1])) {
+        w.faults.push(format!(
+            "{path}.box: at most ten times wider than high, or the other way"
+        ));
+    }
+    out.insert("box".into(), Value::from(size.to_vec()));
+    num(w, path, obj, out, "size", 16.0, 385.0);
+    word(w, path, obj, out, "fit", &["contain", "cover"]);
 }
 
 /// The name to keep for an icon, or `None` if neither set has it. A name
@@ -1348,6 +1428,28 @@ mod tests {
         assert_eq!(v["children"][0]["text"], "Office move");
         assert_eq!(v["children"][3]["highlight"], 2);
         assert_eq!(v["children"][4]["children"][0]["text"], "3");
+    }
+
+    #[test]
+    fn a_free_drawing() {
+        let v = ok(json!({"type": "drawing", "size": 120, "svg":
+            "<svg viewBox='0 0 60 80'><rect width='60' height='80' rx='8' fill='accent'/></svg>"}));
+        assert_eq!(v["box"], json!([60.0, 80.0]));
+        assert_eq!(ok(v.clone()), v);
+        let bad = |b: Value| faults(b).join("\n");
+        assert!(bad(json!({"type": "drawing"})).contains("view.svg: the shapes"));
+        assert!(
+            bad(json!({"type": "drawing", "svg": "<circle r='9' fill='pink'/>"}))
+                .contains("#rrggbb")
+        );
+        assert!(
+            bad(json!({"type": "drawing", "svg": "<circle r='9' fill='bg'/>"}))
+                .contains("shows on this ground")
+        );
+        assert!(
+            bad(json!({"type": "drawing", "box": [10, 900], "svg": "<circle r='9'/>"}))
+                .contains("ten times")
+        );
     }
 
     #[test]
