@@ -6,9 +6,9 @@ and edit them.
 
 ## Getting started
 
-- [x] Open Docs from the home screen
-- [ ] Create a doc with **Ctrl+N**
-- [ ] Tick a box right in the preview
+- [x] Open Docs
+- [ ] Click anywhere here, and write
+- [ ] Type `#` and a space for a title, `-` for a list, or `/` to see all there is
 - [ ] Ask Hubio: "Write a doc about my projects"
 
 ## Shortcuts
@@ -16,9 +16,10 @@ and edit them.
 | Key | Action |
 |---|---|
 | Ctrl+N | New doc |
-| Ctrl+E | Edit, or back to the preview |
-| Ctrl+S | Save |
-| Ctrl+F | Search |
+| Ctrl+Z | Undo (add Shift to redo) |
+| Ctrl+B, Ctrl+I | Bold, italic |
+| Ctrl+E | See the Markdown, and back |
+| Ctrl+F | Search your docs |
 
 > Nothing is ever lost: a deleted doc goes to the trash, and the previous
 > versions of a doc are kept (History).

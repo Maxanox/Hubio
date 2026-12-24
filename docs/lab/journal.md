@@ -168,7 +168,10 @@ modèle plus fort fera mieux.
 ### Et partout
 
 - Un minuteur depuis la recherche : `timer 8 min pasta`. La barre compte, dit
-  « time's up », et propose cinq minutes de plus. Il n'y a pas encore de son.
+  « time's up », sonne, et propose cinq minutes de plus. Les rappels sonnent
+  aussi (Settings › Pulse). Je n'ai pas pu l'entendre ici : pas de carte son.
+- Un premier démarrage moins vide : Docs s'ouvre sur son doc d'accueil, Tables
+  propose quatre tableaux tout prêts, Hubs quatre idées de hubs.
 - Toute la démo est plus rapide : le moteur était compilé sans optimisation.
 - `Ctrl+W` ferme ce qui est devant, et seulement cela.
 - Le panneau de la barre ne reste plus coincé derrière une app qui s'ouvre.

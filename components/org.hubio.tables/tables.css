@@ -86,6 +86,20 @@ html, body { margin: 0; height: 100%; }
   font-size: var(--hb-text-sm); line-height: 1.55; color: var(--hb-text-2);
 }
 .empty p { margin: 0.375rem 0 0; }
+#starts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.5rem; font-size: var(--hb-text-xs); color: var(--hb-text-3); }
+#starts span { flex: 1 0 100%; }
+.start { cursor: pointer; font-family: inherit; }
+.start:hover { border-color: var(--hb-line-strong); color: var(--hb-text); }
+#templates { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.5rem; text-align: left; }
+.template {
+  flex: 1 1 11rem; display: flex; flex-direction: column; gap: 0.125rem;
+  padding: 0.75rem 0.875rem; border: 1px solid var(--hb-line); border-radius: var(--hb-radius-md);
+  background: var(--hb-panel); font: inherit; color: var(--hb-text-3); text-align: left; cursor: pointer;
+  font-size: var(--hb-text-xs); line-height: 1.45;
+  transition: border-color var(--hb-motion-1) var(--hb-ease-out);
+}
+.template strong { font-size: var(--hb-text-sm); font-weight: 500; color: var(--hb-text); }
+.template:hover { border-color: var(--hb-line-strong); }
 .keys { white-space: nowrap; }
 .subtle { font-size: var(--hb-text-xs); color: var(--hb-text-3); }
 

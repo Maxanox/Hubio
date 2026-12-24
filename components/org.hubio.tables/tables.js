@@ -468,14 +468,18 @@ async function load(quiet = false) {
   }
 }
 
-async function create(name) {
+async function create(name, template = null) {
   const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
   if (!clean) return;
   for (let i = 1; i < 100; i++) {
     const path = `${FOLDER}/${i === 1 ? clean : `${clean} (${i})`}.xlsx`;
     if (tables.has(path)) continue;
     try {
-      await hubio.call("sheet_create", { path, sheets: [{ name: "Sheet1" }] });
+      const sheet = template ? { name: template.sheet, rows: templateRows(template) } : { name: "Sheet1" };
+      const made = await hubio.call("sheet_create", { path, sheets: [sheet] });
+      // Without its look, it is still the table asked for.
+      if (template)
+        await hubio.call("sheet_save", { path, base: made.revision, edits: templateEdits(template) }).catch((e) => message(reason(e), true));
     } catch (e) {
       if (/already exists/i.test(e.message)) continue;
       message(reason(e), true);
@@ -2722,6 +2726,23 @@ function reportBox() {
   }
 }
 
+for (const t of TEMPLATES) {
+  const b = el("button", "template");
+  b.type = "button";
+  b.append(el("strong", "", t.name), el("span", "", t.what));
+  b.addEventListener("click", () => create(t.name, t));
+  $("templates").appendChild(b);
+  // The same from the + button, under the name.
+  const start = el("button", "hb-chip start", t.name);
+  start.type = "button";
+  // The name keeps the keyboard, so that this stays until it is clicked.
+  start.addEventListener("mousedown", (e) => e.preventDefault());
+  start.addEventListener("click", () => {
+    ui.create.classList.add("is-hidden");
+    create(ui.name.value.trim() || t.name, t);
+  });
+  $("starts").appendChild(start);
+}
 ui.newTable.addEventListener("click", showCreate);
 ui.create.addEventListener("submit", (e) => {
   e.preventDefault();

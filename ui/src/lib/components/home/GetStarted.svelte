@@ -63,7 +63,7 @@
 	{#if session.needsModel}<ModelSetup />{/if}
 	<header>
 		<h2>Good first things</h2>
-		<p>{shortcutKey('chat', ' ')} opens Hubio from anywhere: search, ask, compute, launch.</p>
+		<p>{shortcutKey('search', ' ')} works from anywhere: search, ask, compute, launch.</p>
 	</header>
 	<div class="cards">
 		{#each cards as c, i (c.title)}

@@ -200,7 +200,8 @@ async function refresh() {
     renderDoc();
   } else if (first && !state.isOpen) {
     // On reprend là où on en était.
-    const last = await hubio.storage.get(SETTINGS.last);
+    // The very first time: the doc that says what Docs does.
+    const last = await hubio.storage.get(SETTINGS.last, HUB ? null : `${FOLDER}/Welcome to Docs.md`);
     if (last && docs.has(last)) await open(last);
   }
   if (change || first) renderList();

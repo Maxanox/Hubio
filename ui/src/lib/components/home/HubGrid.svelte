@@ -15,6 +15,10 @@
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import { ink } from '#lib/palette.svelte.js';
+	import PlaneIcon from '@lucide/svelte/icons/plane';
+	import HammerIcon from '@lucide/svelte/icons/hammer';
+	import BookIcon from '@lucide/svelte/icons/book-open';
+	import HouseIcon from '@lucide/svelte/icons/house';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { n } from '../hub/Block.svelte';
 
@@ -41,11 +45,20 @@
 	let error = $state('');
 	let field: HTMLInputElement | undefined = $state();
 
-	function open() {
+	function open(start = '') {
 		creation = true;
 		error = '';
+		name = start;
 		setTimeout(() => field?.focus(), 0);
 	}
+
+	/** What a first hub could be: its name, begun. */
+	const IDEAS = [
+		{ title: 'A trip', what: 'Bookings, a budget, the pages you found.', start: 'Trip to ', icon: PlaneIcon },
+		{ title: 'A project', what: 'Its docs, its files, the threads at work on it.', start: 'Project ', icon: HammerIcon },
+		{ title: 'A course', what: 'Notes, readings, what is due and when.', start: 'Course: ', icon: BookIcon },
+		{ title: 'The house', what: 'Bills, repairs, the papers of each year.', start: 'House', icon: HouseIcon }
+	];
 
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
@@ -78,7 +91,7 @@
 <section class="flex flex-col gap-3" aria-label="Your hubs">
 	<header class="header">
 		<h2 class="hb-label">Your hubs</h2>
-		<button class="hb-btn quiet" onclick={open}>
+		<button class="hb-btn quiet" onclick={() => open()}>
 			<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> New
 		</button>
 	</header>
@@ -119,6 +132,18 @@
 			A hub gathers what serves one purpose: a trip, a project, a case. Its files, notes, apps
 			and agents live there together.
 		</p>
+		<div class="tile-grid ideas">
+			{#each IDEAS as idea (idea.title)}
+				{@const Icon = idea.icon}
+				<button type="button" class="card idea" onclick={() => open(idea.start)}>
+					<Icon class="size-4" color={ink.accent} data-n={n()} />
+					<span>
+						<span class="name block">{idea.title}</span>
+						<span class="fact-text">{idea.what}</span>
+					</span>
+				</button>
+			{/each}
+		</div>
 	{/if}
 
 	{#if hubs.length > 0}
@@ -185,6 +210,9 @@
 		grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
 		gap: 0.75rem;
 	}
+	.ideas {
+		grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+	}
 	.card {
 		display: flex;
 		flex-direction: column;
@@ -208,6 +236,17 @@
 	.card:focus-visible {
 		border-color: var(--hb-line-strong);
 		outline: none;
+	}
+	.idea {
+		gap: 0.625rem;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.fact-text {
+		font-size: var(--hb-text-sm);
+		line-height: 1.45;
+		color: var(--hb-text-3);
 	}
 	.top {
 		display: flex;

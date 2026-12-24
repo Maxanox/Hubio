@@ -111,6 +111,10 @@ hub. L'agent généraliste a les trois outils et le droit d'écrire dans
   barre de revue dit le contenu d'avant de la cellule active, « Undo this »
   la remet, ‹ › passe d'un changement à l'autre, « Undo all » remet tout,
   « Keep all » garde tout.
+- Quatre classeurs tout prêts (`templates.js` : budget du mois, budget de
+  voyage, suivi de tâches, plan d'épargne), sur la page vide et sous le bouton
+  « + ». Ce sont des feuilles ordinaires : `sheet_create`, puis `sheet_save`
+  pour l'apparence.
 - Pour Hubio (Super+K) : le classeur, la feuille et la plage choisie, avec
   ses valeurs en texte (`context_set`).
 - Dans un hub : les classeurs du hub ; un classeur créé dans la vue y est

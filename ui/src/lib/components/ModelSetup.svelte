@@ -59,7 +59,7 @@
 		<div class="choices" role="radiogroup" aria-label="Provider">
 			{#each providers as p (p.id)}
 				<button type="button" role="radio" aria-checked={p.id === provider.id} class={['choice', p.id === provider.id && 'on']} onclick={() => ((picked = p.id), (error = ''))}>
-					<span class="hb-row-title">{p.name}</span>
+					<span class="hb-row-title">{p.name.replace('Other (OpenAI-compatible)', 'Another service')}</span>
 					<span class="hb-row-meta">{p.note.startsWith('Free') ? 'Free' : 'Paid'}</span>
 				</button>
 			{/each}
@@ -106,7 +106,7 @@
 	}
 	.choices {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
 		gap: 0.5rem;
 	}
 	.choice {
