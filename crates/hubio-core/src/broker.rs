@@ -870,6 +870,14 @@ impl Core {
             });
         }
 
+        // A hub the model made up: said now, rather than asking the user to
+        // allow something that can't be done.
+        if name != PLAN_TOOL
+            && let Some(message) = self.no_such_hub(t.hub.as_deref(), &required)
+        {
+            return reply(ToolState::Invalid { message });
+        }
+
         // Chaque capability est évaluée ; la plus stricte décide. Une étape
         // du plan approuvé est évaluée comme telle.
         let manifest = self.components.get(component).expect("vérifié");
@@ -3237,20 +3245,7 @@ mod tests {
         // Un hub inconnu : refusé sans rien lancer.
         let bad = json!({"agent": "org.hubio.general-agent", "description": "x", "hub": "nope"});
         let r = call(&mut core, &hubio, parent, "3", DELEGATE_TOOL, bad);
-        if r["status"] == "pending" {
-            approve(&mut core, &r);
-            let r = call(
-                &mut core,
-                &hubio,
-                parent,
-                "3",
-                DELEGATE_TOOL,
-                json!({"agent": "org.hubio.general-agent", "description": "x", "hub": "nope"}),
-            );
-            assert_eq!(r["output"]["is_error"], true, "{r}");
-        } else {
-            assert_eq!(r["output"]["is_error"], true, "{r}");
-        }
+        assert_eq!(r["status"], "invalid", "{r}");
         assert_eq!(core.tasks.len(), 1);
 
         // Lancer un thread dans un hub, c'est l'y rattacher : un accord, sauf
@@ -3311,6 +3306,11 @@ mod tests {
         again["target"] = json!("~/Documents/Docs/Another.md");
         let r = call(&mut core, &general, child, "a2", "hub_add", again);
         assert_eq!(r["status"], "pending", "{r}");
+        // A hub the model made up: it is told, the user is not asked.
+        let made_up = json!({"hub": "trip-to-rome", "kind": "doc", "target": "~/Documents/Docs/Another.md"});
+        let r = call(&mut core, &general, child, "a3", "hub_add", made_up);
+        assert_eq!(r["status"], "invalid", "{r}");
+        assert!(r.to_string().contains("works in the hub “maths-courses”"), "{r}");
         // Écrire seulement ne rend pas la tâche privée : le nuage reste
         // possible si l'utilisateur le préfère.
         assert!(!core.task(child).unwrap().labels.private);

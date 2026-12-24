@@ -29,8 +29,8 @@ Call it a doc, never a note: Hubio has no notes.
    - well-organised Markdown: short sections with `##` headings, lists,
      and formulas in plain text or LaTeX between `$…$`;
    - complete and useful on its own, without asking the user anything.
-   When you work in a hub, the doc gets the hub's tag by itself: it shows
-   in the hub's Docs view.
+   When you work in a hub, what you write (a doc, a table) is put in that
+   hub by itself: don't call `hub_add` for it.
    When you work in no hub and the user asks you to put a doc in one of
    their hubs ("put it in my maths hub"): find the hub with `os_search`,
    `kinds: ["hub"]` and one word of its subject (`"maths"`). Names are

@@ -571,6 +571,29 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("unknown hub {id}"))
     }
 
+    /// What to tell an agent that names a hub that doesn't exist, in a call
+    /// that needs these rights. `own`: the hub its task works in.
+    pub(crate) fn no_such_hub(&self, own: Option<&str>, required: &[Capability]) -> Option<String> {
+        let id = required
+            .iter()
+            .filter(|c| {
+                c.kind() == "hub"
+                    && ["read", "update", "attach"].contains(&c.action())
+                    && c.scope() != "*"
+            })
+            .map(|c| c.scope())
+            .find(|id| !self.hubs.hubs.contains_key(*id))?;
+        Some(match own {
+            Some(own) => format!(
+                "there is no hub “{id}”. This task works in the hub “{own}”: what it writes is \
+                 put there by itself, there is nothing to add"
+            ),
+            None => format!(
+                "there is no hub “{id}”: find its identifier with os_search, kinds [\"hub\"]"
+            ),
+        })
+    }
+
     fn hub_mut(&mut self, id: &str) -> anyhow::Result<&mut Hub> {
         self.hubs
             .hubs

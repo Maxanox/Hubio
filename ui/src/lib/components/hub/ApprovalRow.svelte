@@ -29,7 +29,7 @@
 		onopen: (task: number) => void;
 	} = $props();
 
-	const what = $derived(proposal(request));
+	const what = $derived(proposal(request, session.hubName));
 	// « Dans ce hub » : refusé par le cœur pour un plan, un rattachement et
 	// une carte posée par une étiquette (contenu non fiable…).
 	const forTheHub = $derived(

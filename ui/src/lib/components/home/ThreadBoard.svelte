@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { proposal } from '#lib/hubs.js';
+	import { session } from '#lib/session.svelte.js';
 	// Les threads : les tâches menées par les agents (lancées par Hubio ou
 	// par vous), rangées par état. Ceux qui vous attendent passent en premier,
 	// avec l'accord à donner sur place.
@@ -108,7 +109,7 @@
 						</button>
 						{#if p}
 							<div class="request">
-								<p title={proposal(p)}>{proposal(p)}</p>
+								<p title={proposal(p, session.hubName)}>{proposal(p, session.hubName)}</p>
 								<div class="flex gap-2">
 									<button class="button yes" onclick={() => onresolve(p.request, 'once')}>
 										<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Allow

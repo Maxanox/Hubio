@@ -289,10 +289,14 @@ export function pendingOf(hubId: string, tasks: Task[], pending: PendingRequest[
 
 const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
-/** Ce que la demande ferait, en quelques mots, vu depuis la ressource. */
-export function proposal(p: PendingRequest): string {
+/**
+ * What the request would do, in a few words. A hub it touches is named: the
+ * card is also read far from that hub (Home, Pulse, a thread elsewhere).
+ */
+export function proposal(p: PendingRequest, hubName: (id: string) => string = (id) => id): string {
 	const a = p.arguments ?? {};
 	const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : '');
+	const hub = s('hub') ? `the hub ${hubName(s('hub'))}` : 'a hub';
 	switch (p.tool) {
 		case 'fs_write':
 		case 'fs_save':
@@ -311,19 +315,19 @@ export function proposal(p: PendingRequest): string {
 			return `A plan of ${n} action${n > 1 ? 's' : ''}`;
 		}
 		case 'hub_add':
-			return `Put ${name(s('target'))} in this hub`;
+			return `Put ${name(s('target'))} in ${hub}`;
 		case 'hub_remove':
-			return `Remove ${name(s('target'))} from this hub`;
+			return `Remove ${name(s('target'))} from ${hub}`;
 		case 'hub_update':
 			return Array.isArray(a.add_blocks)
-				? 'Add to the overview'
+				? `Add to the overview of ${hub}`
 				: Array.isArray(a.blocks)
-					? 'Arrange the overview'
-					: 'Edit this hub';
+					? `Arrange the overview of ${hub}`
+					: `Edit ${hub}`;
 		case 'hub_attach_task':
-			return 'Attach a task to this hub';
+			return `Attach a thread to ${hub}`;
 		case 'hub_message':
-			return s('hub') ? `Send a message to the hub ${s('hub')}` : 'Send a message to another hub';
+			return `Send a message to ${hub}`;
 		case 'task_delegate':
 			return s('description') || 'Start a thread';
 		// Sans ces cas, la carte montrait la prose du modèle (la raison), coupée.

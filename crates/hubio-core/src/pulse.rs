@@ -1136,11 +1136,26 @@ impl Core {
                 .unwrap_or_else(|| pending.component.to_string());
             let mut parts = vec![d(&who, 30), t(" · ")];
             let (mut what, whole) = proposal(pending);
-            // A message goes to a hub the user knows by its name.
-            if pending.tool.as_deref() == Some(hubio_tools::hub::MESSAGE_TOOL)
-                && let Some(hub) = pending.arguments.as_ref().and_then(|a| a["hub"].as_str())
+            // The user knows a hub by its name.
+            if let Some(args) = pending.arguments.as_ref()
+                && let Some(hub) = args["hub"].as_str()
             {
-                what = vec![t("Send a message to "), d(&self.hub_name(hub), 40), t("?")];
+                let hub = d(&self.hub_name(hub), 40);
+                match (pending.tool.as_deref(), args["target"].as_str()) {
+                    (Some(hubio_tools::hub::MESSAGE_TOOL), _) => {
+                        what = vec![t("Send a message to "), hub, t("?")];
+                    }
+                    (Some(hubio_tools::hub::ADD_TOOL), Some(target)) => {
+                        what = vec![
+                            t("Put "),
+                            d(file_name(target), 40),
+                            t(" in "),
+                            hub,
+                            t("?"),
+                        ];
+                    }
+                    _ => {}
+                }
             }
             parts.extend(what);
             let hubio = self.is_hubio_request(pending.task);

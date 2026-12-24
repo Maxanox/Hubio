@@ -6,7 +6,7 @@
 import { keptOffCloud } from './threads.js';
 import { proposal } from './hubs.js';
 import type { PendingRequest, Task } from './core.js';
-import { enFile } from './session.svelte.js';
+import { enFile, session } from './session.svelte.js';
 
 export type ThreadKind = 'waiting' | 'working' | 'queued' | 'paused' | 'done' | 'stopped';
 
@@ -35,7 +35,7 @@ export function statusLine(t: Task, kind: ThreadKind, pending: PendingRequest[])
 	switch (kind) {
 		case 'waiting': {
 			const p = pendingOf(t, pending);
-			if (p) return proposal(p);
+			if (p) return proposal(p, session.hubName);
 			if (t.suspended === 'budget') return 'Paused at its limit';
 			const q = t.questions?.find((x) => x.choice === undefined);
 			return q ? q.question : 'Needs your approval';
