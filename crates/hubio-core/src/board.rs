@@ -142,6 +142,9 @@ pub struct Composition {
     /// was written: another list never takes its place.
     #[serde(default)]
     bound: Names,
+    /// The language its words are in; none: English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lang: Option<String>,
 }
 
 impl Composition {
@@ -2218,6 +2221,17 @@ impl Core {
         self.boards.hubs.values().any(|b| b.tells)
     }
 
+    /// What Hubio wrote on the hubs is to be written again: each one the next
+    /// time the user opens it.
+    pub(crate) fn boards_again(&mut self) {
+        for b in self.boards.hubs.values_mut() {
+            b.signature = 0;
+        }
+        if let Err(e) = self.save_boards() {
+            eprintln!("hubiod: overviews not written: {e:#}");
+        }
+    }
+
     /// The user is looking at this hub, as it is now.
     fn board_seen(&mut self, id: &str, signature: u64, stale: bool) {
         let now = now_ms();
@@ -2505,8 +2519,9 @@ impl Core {
         }
         let description = format!(
             "Compose the overview of the hub the user has just opened ({}). Call overview_get, \
-             then overview_set. Then say in one line what you did.",
-            LocalTime::at(now).describe()
+             then overview_set. Then say in one line what you did.{}",
+            LocalTime::at(now).describe(),
+            self.write_it_in()
         );
         let id = self.next_task;
         let limits = self.reply_budget();
@@ -2748,15 +2763,20 @@ impl Core {
         } else {
             self.cards_from_outside(&board, &tiles, &tokens).len()
         };
+        // Words in another language than the one to write in are no example.
+        let lang = self.writes_in();
+        let spoken = board.now.lang.as_deref().unwrap_or("en") == lang;
         let first = board.given.as_ref().is_none_or(|g| g.task != task);
         let output = json!({
             "hub": if words { json!({"name": s.hub.name, "for": s.hub.description}) } else { json!({"name": "(named outside Hubio)"}) },
             "now": LocalTime::at(now).describe(),
+            // Its own setting says whether a connected agent knows the profile.
+            "write_in": if outside { "the language the user speaks with you".into() } else { lang },
             "tiles": listed,
             "start_here": tells.then(|| start_here(&s, &tiles, &|m| from_outside(&m.target))),
             "tokens": values,
             "threads": {"waiting_for_the_user": count("waiting"), "working": count("working")},
-            "your_cards_now": board.now.cards.values().filter(|c| tells && whole && (outside || c.by.is_none())).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
+            "your_cards_now": board.now.cards.values().filter(|c| tells && whole && (outside || (c.by.is_none() && spoken))).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
             "arranged_by_the_user": own.then_some("the tiles are the user's: write only the brief"),
             "widgets_that_stay": (kept > 0).then(|| format!("{kept}, made by another agent at the user's request: they are not yours to change, and you may add {} at most", hubio_tools::board::MAX_CARDS - kept)),
             "brief_now": board.now.brief.as_ref().filter(|_| outside && whole).map(|b| json!({"headline": b.headline, "points": b.points, "by": b.by.as_deref().unwrap_or("Hubio")})),
@@ -3020,6 +3040,7 @@ impl Core {
             left_out,
             cards,
             bound: names_of(tiles),
+            lang: by.is_none().then(|| self.writes_in()),
         };
         let pass = self.boards.hubs.get(&hub).and_then(|b| b.task);
         if by.is_some()

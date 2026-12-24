@@ -175,5 +175,6 @@ Wide, a picture you draw yourself (a promise made to a café's owner):
 If a widget of yours is still right **by these rules**, give it again: `cards` replaces them
 all.
 
-Write in English, the language of the system's interface; keep the user's own
-words (names of people, places, things) as they are.
+Write the brief and the words of your widgets in the language `write_in` says
+(`en`: English, `fr`: French…), whatever the language of this guide and of the
+facts. Keep the user's own words (names of people, places, things) as they are.

@@ -212,6 +212,48 @@ impl Core {
             .find_map(|f| self.memory.profile_value(f).ok().flatten())
     }
 
+    /// The language Hubio writes its briefs in: the one of the profile, when
+    /// it may use it, else the one of the interface.
+    pub(crate) fn writes_in(&self) -> String {
+        let m = &self.memory;
+        let own = || -> Option<String> {
+            if !m.settings.enabled || m.settings.recall == Recall::Off {
+                return None;
+            }
+            let field = Field::Language;
+            if m.profile_access().ok()?[&field] != Access::Always {
+                return None;
+            }
+            let row = read_row(&m.conn, field).ok()??;
+            m.profile_recalled(&row).then_some(row.value).flatten()
+        };
+        own().unwrap_or_else(|| "en".into())
+    }
+
+    /// The same, as the end of what a pass is asked: a model follows the
+    /// language it is spoken to in, unless it is told right there.
+    pub(crate) fn write_it_in(&self) -> String {
+        let code = self.writes_in();
+        let name = match code.split('-').next().unwrap_or_default() {
+            "en" => return String::new(),
+            "fr" => "French",
+            "de" => "German",
+            "es" => "Spanish",
+            "it" => "Italian",
+            "nl" => "Dutch",
+            "pt" => "Portuguese",
+            _ => "",
+        };
+        format!(
+            " Every word the user will read there is in {}, though this guide and the facts are in English.",
+            if name.is_empty() {
+                format!("the language “{code}”")
+            } else {
+                name.to_owned()
+            }
+        )
+    }
+
     /// Every field with its value, for the page Settings › Profile.
     pub fn get_profile(&self) -> anyhow::Result<Value> {
         let access = self.memory.profile_access()?;
@@ -267,6 +309,7 @@ impl Core {
             .transpose()?;
         let at = after(read_row(&self.memory.conn, field)?.as_ref());
         let filled = value.is_some();
+        let spoke = self.writes_in();
         let tx = self.memory.conn.unchecked_transaction()?;
         erase(&tx, field)?;
         if value.is_some() {
@@ -285,6 +328,11 @@ impl Core {
             "user",
             json!({"type": "profile_changed", "field": field, "filled": filled}),
         )?;
+        if self.writes_in() != spoke {
+            // What it wrote is in the other language.
+            self.home_note_event("the user changed the language Hubio writes in");
+            self.boards_again();
+        }
         self.get_profile()
     }
 

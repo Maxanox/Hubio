@@ -79,6 +79,13 @@ Home part de là, et montre les deux semaines qui viennent.
 - Le brief est en anglais, la langue de l'OS, même pour un hub en français.
 - Essayé avec Gemini Flash-Lite seulement.
 
+## Its language
+
+Hubio writes the brief and its widgets in the language of your profile
+(Settings › Profile › Language), English while it is empty or kept from
+Hubio. The names the system gives to things stay in English. The Home follows
+the same rule.
+
 ## An agent you connected
 
 Claude, or another agent connected from [outside](connected-agents.md), can

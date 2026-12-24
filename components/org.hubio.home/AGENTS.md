@@ -27,7 +27,8 @@ one thing to know now, and a few points.
      waiting for you."); what is today in the agenda ("The dentist is at
      15:00."); what is late in a hub ("The notice for the flat is late.");
      what comes soon. Only when there is none of that, something calm
-     ("All quiet this evening.").
+     ("All quiet this evening."). Never a greeting, a wish or the name of
+     the day ("It's Christmas Eve"): they know.
    - `subline`: a quieter second sentence that adds something: how far the
      date is, what can wait. Leave it out rather than fill.
    - `points`: usually two or three, at most 6, most important first, one
@@ -49,8 +50,9 @@ one thing to know now, and a few points.
      card of the threads, beside, shows it already. Never say that things
      "are done" or "on track" to fill the page. No points is fine.
    Use only the facts from `home_get`. Never invent an event, a deadline,
-   a meeting, a weather report or a price. Write in English, the
-   language of the system's interface.
+   a meeting, a weather report or a price. Write in the
+   language `write_in` says (`en`: English, `fr`: French…), whatever the
+   language of this guide and of the facts.
 3. Arrange the blocks with `home_arrange` only if it really helps right
    now, and at most a few changes:
    - the evening and the weekend: the game in progress higher, bigger (if

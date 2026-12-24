@@ -110,6 +110,21 @@ fn undo(core: &mut Core, task: u64) -> Value {
 /// Empty at first; what the user writes is checked, kept over a restart, and
 /// greets them on the Home.
 #[test]
+fn the_briefs_are_in_the_language_of_the_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    assert_eq!(core.writes_in(), "en");
+    fill(&mut core, "language", "fr");
+    assert_eq!(core.writes_in(), "fr");
+    user(
+        &mut core,
+        "set_profile_access",
+        json!({"field": "language", "access": "never"}),
+    );
+    assert_eq!(core.writes_in(), "en");
+}
+
+#[test]
 fn the_user_fills_the_profile() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());

@@ -292,6 +292,9 @@ pub struct Brief {
     /// its name. Hubio's own agents don't get such a text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// The language it is in; none: English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
     /// Écrit à la demande de l'utilisateur : montré même si le réglage
     /// « Write the brief » est coupé.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -377,6 +380,9 @@ pub struct HomeLayout {
     /// is written.
     #[serde(skip)]
     pub(crate) facts_given: Option<(TaskId, Vec<RequestId>)>,
+    /// The pass whose headline said nothing: told so once.
+    #[serde(skip)]
+    vague: Option<TaskId>,
 }
 
 fn check(blocks: &[HomeBlock]) -> anyhow::Result<()> {
@@ -1072,13 +1078,16 @@ impl Core {
                 return json!({"written": ago(now, b.updated_ms),
                        "note": "not shown: it may tell about a hub kept on this machine"});
             }
-            if hold(b) {
-                return json!({"headline": "(written from what the user's files say: not told)",
-                              "written": ago(now, b.updated_ms)});
-            }
-            let mut v = json!({"headline": b.headline, "subline": b.subline, "points": b.points,
-                   "written": ago(now, b.updated_ms)});
-            if b.approvals.iter().any(|r| !waiting.contains(r)) {
+            let mut v = if hold(b) {
+                json!({"headline": "(written from what the user's files say: not told)",
+                       "written": ago(now, b.updated_ms)})
+            } else {
+                json!({"headline": b.headline, "subline": b.subline, "points": b.points,
+                       "written": ago(now, b.updated_ms)})
+            };
+            if b.lang.as_deref().unwrap_or("en") != self.writes_in() {
+                v["out_of_date"] = json!("it is not in the language of write_in: write it again");
+            } else if b.approvals.iter().any(|r| !waiting.contains(r)) {
                 v["out_of_date"] = json!(
                     "an approval it was written with is answered: the user no longer sees it"
                 );
@@ -1103,6 +1112,7 @@ impl Core {
                 .is_some_and(|b| b.private && !hold(b));
         let output = json!({
             "now": local.describe(),
+            "write_in": self.writes_in(),
             "blocks": shown,
             "grid": "Blocks fill a 9-column grid in order: S = 3 columns, M = 6 columns, L = 6 columns on two rows. The threads card on the right is always there.",
             "available": available,
@@ -1376,6 +1386,23 @@ impl Core {
         })
     }
 
+    /// Does the headline name something: of the points, a hub or the agenda?
+    fn headline_names(&self, a: &BriefArgs) -> bool {
+        // The start of each word: "invoices" is about an invoice.
+        let words = |text: &str| -> BTreeSet<String> {
+            crate::catalog::fold(text)
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| w.chars().count() >= 4)
+                .map(|w| w.chars().take(5).collect())
+                .collect()
+        };
+        let said = words(&a.headline);
+        let names = |text: &str| !said.is_disjoint(&words(text));
+        a.points.iter().any(|p| names(&p.text))
+            || self.hubs.hubs.values().any(|h| names(&h.name))
+            || self.agenda.items.iter().any(|i| names(&i.title))
+    }
+
     /// `home_brief`.
     pub(crate) fn home_brief_tool(
         &mut self,
@@ -1440,6 +1467,18 @@ impl Core {
             })
         };
         let late = self.hubs_late();
+        if scheduled
+            && late
+            && approvals.is_empty()
+            && self.home.vague != Some(task)
+            && !self.headline_names(&a)
+        {
+            self.home.vague = Some(task);
+            return Err(ToolError::Invalid(
+                "the headline names nothing of what is late. No greeting, no wish: say the most                  pressing thing itself (the first of start_here: who to call, what to send), then                  call home_brief again"
+                    .into(),
+            ));
+        }
         self.home.brief = Some(Brief {
             headline: a.headline.trim().to_owned(),
             private: self.tasks.get(&task).is_some_and(|t| t.labels.private),
@@ -1469,6 +1508,7 @@ impl Core {
             task,
             op: op.to_owned(),
             by: self.outside_name(caller),
+            lang: (!self.is_connected(caller)).then(|| self.writes_in()),
             asked: !scheduled,
             approvals,
         });
@@ -1638,9 +1678,10 @@ impl Core {
         let description = format!(
             "Refresh the user's Home ({reason}; {}). You may {}. Call home_get, then write the brief \
              if it is out of date, and arrange the blocks only if it helps right now. \
-             Then say in one line what you did.",
+             Then say in one line what you did.{}",
             local.describe(),
-            may.join(", ")
+            may.join(", "),
+            self.write_it_in()
         );
         let id = self.next_task;
         let limits = self.reply_budget();
@@ -1956,6 +1997,19 @@ mod tests {
             {"kind": "game", "size": "M"}, {"kind": "today", "size": "L"}, {"kind": "agenda", "size": "S"}, {"kind": "pickup", "size": "S"},
             {"kind": "hubs", "size": "M"}, {"kind": "recent", "size": "S"}],
             "summary": "Moved Games up", "reason": "It's Friday evening"})
+    }
+
+    #[test]
+    fn a_headline_names_the_thing() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path());
+        let said = |headline: &str| {
+            let a = json!({"headline": headline, "points": [{"text": "Relancer les factures d'Alma Studio"}]});
+            core.headline_names(&BriefArgs::parse(&a).unwrap())
+        };
+        assert!(!said("It's Christmas Eve."));
+        assert!(!said("Bonne soirée !"));
+        assert!(said("La facture d'Alma est en retard."));
     }
 
     /// À la demande de l'utilisateur, Hubio lit le Home, écrit le brief et

@@ -371,7 +371,7 @@
 	const SKY: Record<string, Sky> = {
 		morning: { theme: 'cobalt', scene: 'hills', art: 'cloud-sun' },
 		afternoon: { theme: 'ocean', scene: 'dunes', art: 'sun' },
-		evening: { theme: 'indigo', scene: 'hills', art: 'sun' },
+		evening: { theme: 'indigo', scene: 'hills', art: 'moon', level: 0.2 },
 		night: { theme: 'night', scene: 'stars', art: 'moon', level: 0.3 }
 	};
 	// The same sky in a light theme, on a bright ground.
@@ -532,7 +532,7 @@
 			{#if briefLate}
 				<p class="title">{owedTitle}<br /><span class="sub">{restLine}</span></p>
 			{:else if news.length > 0 && !briefWaiting}
-				<p class="title">{newsTitle}<br /><span class="sub">{waitingTasks.length + owed + progressing.length === 0 ? 'Nothing else is waiting.' : 'Since the last brief.'}</span></p>
+				<p class="title">{newsTitle}<br /><span class="sub">{lateHubs.length ? restLine : waitingTasks.length + owed + progressing.length === 0 ? 'Nothing else is waiting.' : 'Since the last brief.'}</span></p>
 			{:else}
 				<p class="title">{brief.headline}{#if brief.subline}<br /><span class="sub">{brief.subline}</span>{/if}</p>
 			{/if}

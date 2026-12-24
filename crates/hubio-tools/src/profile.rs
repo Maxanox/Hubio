@@ -103,7 +103,7 @@ fields! {
     PostalCode "postal_code" "Postal code" Text WhenNeeded "69003";
     City "city" "City" Text Always "Lyon";
     Country "country" "Country" Country Always "FR";
-    Language "language" "Language" Language Always "fr";
+    Language "language" "Language" Language Always "fr: what Hubio writes your briefs in";
     Occupation "occupation" "Occupation" Text Always "Student, engineer, nurse…";
     Organization "organization" "School or company" Text Always "Where you study or work";
 }
