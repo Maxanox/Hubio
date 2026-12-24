@@ -543,7 +543,12 @@ impl Core {
             t.agent.as_ref() == Some(component),
             "task {task} is not assigned to {component}"
         );
-        if let Some(tools) = &t.tools {
+        let started = t.tools.is_some();
+        // An agent outside has no loop to replay: what the user opens or
+        // closes in Settings counts at once, for the work in progress too.
+        if let Some(tools) = &t.tools
+            && !self.is_connected(component)
+        {
             return Ok(tools.clone());
         }
         let written_by = t.written_by;
@@ -559,7 +564,9 @@ impl Core {
         {
             tools.push(REDIRECT_TOOL.to_owned());
         }
-        self.emit(task, "loop_started", json!({"tools": tools}))?;
+        if !started {
+            self.emit(task, "loop_started", json!({"tools": tools}))?;
+        }
         Ok(tools)
     }
 

@@ -53,6 +53,8 @@ fn machine() -> Machine {
         access: ConnectionAccess::Full,
         home: Default::default(),
         memory: Default::default(),
+        profile: Default::default(),
+        review: true,
     })["token"]
         .as_str()
         .unwrap()

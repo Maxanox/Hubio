@@ -2117,13 +2117,28 @@ impl Core {
                 access,
                 home,
                 memory,
-            } => Response::ok(self.create_connection(peer, &name, access, home, memory)?),
+                profile,
+                review,
+            } => Response::ok(self.create_connection(
+                peer,
+                &name,
+                crate::connections::Change {
+                    access: Some(access),
+                    home: Some(home),
+                    memory: Some(memory),
+                    profile: Some(profile),
+                    review: Some(review),
+                    ..Default::default()
+                },
+            )?),
             Request::UpdateConnection {
                 id,
                 name,
                 access,
                 home,
                 memory,
+                profile,
+                review,
                 new_token,
             } => Response::ok(self.update_connection(
                 peer,
@@ -2133,6 +2148,8 @@ impl Core {
                     access,
                     home,
                     memory,
+                    profile,
+                    review,
                     new_token,
                 },
             )?),
@@ -2661,14 +2678,23 @@ impl Core {
                 reason: "this task created that hub".into(),
             };
         }
+        // A yes to memories (`memory:*:write`) is not one to the profile.
+        let profile = *capability == hubio_tools::profile::capability("write");
+        let covers = |g: &Capability| {
+            if profile {
+                g == capability
+            } else {
+                g.covers(capability)
+            }
+        };
         if verdict.decision != Decision::Ask || is_attach(capability) || files_in_hub {
             verdict
-        } else if t.grants.iter().any(|g| g.covers(capability)) {
+        } else if t.grants.iter().any(covers) {
             Verdict {
                 decision: Decision::Allow,
                 reason: "allowed for this task".into(),
             }
-        } else if t.hub_grants.iter().any(|g| g.covers(capability)) {
+        } else if t.hub_grants.iter().any(covers) {
             Verdict {
                 decision: Decision::Allow,
                 reason: format!("allowed in hub {}", t.hub.as_deref().unwrap_or_default()),

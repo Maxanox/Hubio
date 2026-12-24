@@ -124,7 +124,7 @@ export interface TaskEvent {
 /** What a connected agent may do; Settings › Safety still decides about each action. */
 export type ConnectionAccess = "read" | "full";
 
-/** How far it goes into Hubio's own Home or memory. Off by default. */
+/** How far it goes into Hubio's own Home or memory, or your profile. Off by default. */
 export type OwnAccess = "off" | "read" | "write";
 
 /** An agent that runs elsewhere (Claude Code…) and drives Hubio over MCP. */
@@ -134,6 +134,9 @@ export interface Connection {
   access: ConnectionAccess;
   home: OwnAccess;
   memory: OwnAccess;
+  profile: OwnAccess;
+  /** What it writes about you waits for your yes. */
+  review: boolean;
   enabled: boolean;
   created_ms: number;
   last_used_ms?: number | null;
@@ -576,7 +579,7 @@ export interface Memory {
   text: string;
   hub?: string | null;
   /** `user` : écrit dans Settings ; `chat` : retenu par Hubio pendant une demande ; `wake` : réveillé par un thread. */
-  origin: "user" | "chat" | "wake" | "outside";
+  origin: "user" | "chat" | "wake" | "outside" | "connected";
   task?: number | null;
   labels: { private?: boolean; untrusted?: boolean };
   confirmed: boolean;
@@ -598,7 +601,7 @@ export interface SetAsideMemory {
   kind: "fact" | "preference";
   text: string;
   hub?: string | null;
-  origin: "user" | "chat" | "wake" | "outside";
+  origin: "user" | "chat" | "wake" | "outside" | "connected";
   labels: { private?: boolean; untrusted?: boolean };
   updated_ms: number;
 }
@@ -625,7 +628,7 @@ export interface ProfileField {
   /** null: empty. */
   value: string | null;
   /** Who filled it: you, or Hubio (`chat`; `wake`: woken by a thread). */
-  origin: "user" | "chat" | "wake" | null;
+  origin: "user" | "chat" | "wake" | "outside" | "connected" | null;
   private: boolean;
   updated_ms: number | null;
   /** An earlier value is still kept, so that Hubio's change can be undone. */
@@ -1511,12 +1514,11 @@ export const core = {
   /** Settings › Connected agents: the agents that drive Hubio from outside. */
   connections: () => call<Connections>("list_connections"),
   createConnection: (
-    name: string,
-    access: ConnectionAccess,
-    home: OwnAccess,
-    memory: OwnAccess,
-  ) =>
-    call<ConnectionSecret>("create_connection", { name, access, home, memory }),
+    made: Pick<
+      Connection,
+      "name" | "access" | "home" | "memory" | "profile" | "review"
+    >,
+  ) => call<ConnectionSecret>("create_connection", made),
   updateConnection: (
     id: string,
     change: {
@@ -1524,6 +1526,8 @@ export const core = {
       access?: ConnectionAccess;
       home?: OwnAccess;
       memory?: OwnAccess;
+      profile?: OwnAccess;
+      review?: boolean;
       new_token?: boolean;
     },
   ) => call<ConnectionSecret>("update_connection", { id, ...change }),

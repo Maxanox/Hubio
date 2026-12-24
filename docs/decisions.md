@@ -907,13 +907,21 @@ avant le prototype ».
     secours. Écarté : du JavaScript qui peint (du code d'agent dans le cadre
     de confiance) et des images générées (floues, lourdes, un modèle de plus).
     Complète la décision 72. Voir [widgets.md](widgets.md).
-78. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+78. **Le profil s'ouvre aussi à un agent connecté, et la relecture se règle.**
+    Maxence (2026-12-24) préfère que presque tout soit réglable, pour ne pas
+    enfermer l'utilisateur, quitte à déconseiller un choix. Le profil a donc
+    son réglage par connexion, éteint par défaut. Et ce qu'un agent écrit sur
+    l'utilisateur (souvenirs, profil) attend son accord, sauf s'il coupe
+    cette relecture pour cet agent. Reste fixe : une tâche qui a lu du
+    contenu non fiable n'écrit pas le profil. Complète les décisions 75 et
+    76. Voir [connected-agents.md](connected-agents.md).
+79. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
     `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
     chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
     si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
     ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
     Voir [files.md](files.md).
-79. **Le profil de développement optimise les dépendances.** Même branche. La
+80. **Le profil de développement optimise les dépendances.** Même branche. La
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.

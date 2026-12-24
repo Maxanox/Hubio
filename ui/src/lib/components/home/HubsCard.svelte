@@ -17,7 +17,16 @@
 	const says = (g: HubGlance) => !!g.day || g.glance.length > 0 || !!g.first || g.call.length > 0;
 	const known = $derived(glances.filter((g) => alive.has(g.hub)));
 	const telling = $derived(known.filter(says).slice(0, columns > 1 ? columns : 2));
-	const quiet = $derived(hubs.filter((h) => !telling.some((g) => g.hub === h.id)).slice(0, telling.length ? 5 : 8));
+	// Then the ones that say something, in their order, and the others.
+	const quiet = $derived.by(() => {
+		const rank = new Map(known.filter(says).map((g, i) => [g.hub, i]));
+		const at = (h: HubSummary) => rank.get(h.id) ?? rank.size;
+		return hubs
+			.filter((h) => !telling.some((g) => g.hub === h.id))
+			.sort((a, b) => at(a) - at(b))
+			.slice(0, telling.length ? 5 : 8);
+	});
+	const daysTo = (id: string) => known.find((g) => g.hub === id)?.day?.days;
 	const href = (id: string) => resolve('/hub') + '?id=' + encodeURIComponent(id);
 	/** The hub's colour, flat, and the inks that read on it. */
 	function dress(id: string): string {
@@ -60,7 +69,7 @@
 {#if quiet.length}
 	<div class="quiet">
 		{#each quiet as h (h.id)}
-			<a href={href(h.id)}><HubIcon id={h.id} name={h.name} size="sm" /><span class="name">{h.name}</span></a>
+			<a href={href(h.id)}><HubIcon id={h.id} name={h.name} size="sm" /><span class="name">{h.name}</span>{#if daysTo(h.id) !== undefined}<span class="days">{daysTo(h.id) === 0 ? 'today' : `${daysTo(h.id)} d`}</span>{/if}</a>
 		{/each}
 	</div>
 {/if}

@@ -194,6 +194,10 @@ pub struct Policy {
     /// dans `policy.toml`.
     #[serde(skip)]
     pub memory_ask: bool,
+    /// The connected agents whose changes to the user's profile wait for a
+    /// yes (Settings › Connected agents). Kept by the core.
+    #[serde(skip)]
+    pub profile_ask: std::collections::BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,6 +280,17 @@ impl Policy {
             return Verdict {
                 decision: Decision::Ask,
                 reason: "setting: Hubio asks before changing its memory".into(),
+            };
+        }
+        if self.profile_ask.contains(manifest.id.as_str())
+            && *requested == hubio_tools::profile::capability("write")
+        {
+            return Verdict {
+                decision: Decision::Ask,
+                reason: format!(
+                    "setting: {} asks before changing your profile",
+                    manifest.name
+                ),
             };
         }
         // Choisir le nuage (`prefer = "cloud"`, page Réglages ou `[models]`)

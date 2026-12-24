@@ -175,6 +175,10 @@ const MEMORY: Own = [
         &["memory:*:write", "memory:*:delete"],
     ),
 ];
+const PROFILE: Own = [
+    (&["profile_read"], &["memory:profile:read"]),
+    (&["profile_set"], &["memory:profile:write"]),
+];
 
 /// A connection, as kept on disk. Never holds the token itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,6 +190,11 @@ struct Connection {
     home: OwnAccess,
     #[serde(default)]
     memory: OwnAccess,
+    #[serde(default)]
+    profile: OwnAccess,
+    /// What it writes about the user waits for their yes.
+    #[serde(default = "yes")]
+    review: bool,
     token_sha256: String,
     created_ms: u64,
     #[serde(default)]
@@ -201,6 +210,10 @@ struct Saved {
     connections: Vec<Connection>,
 }
 
+const fn yes() -> bool {
+    true
+}
+
 /// What the user changes in a connection; what is absent stays.
 #[derive(Debug, Default)]
 pub(crate) struct Change {
@@ -208,7 +221,21 @@ pub(crate) struct Change {
     pub access: Option<ConnectionAccess>,
     pub home: Option<OwnAccess>,
     pub memory: Option<OwnAccess>,
+    pub profile: Option<OwnAccess>,
+    pub review: Option<bool>,
     pub new_token: bool,
+}
+
+impl Connection {
+    /// An agent that only reads keeps no "write", which would come back by
+    /// itself with Full control.
+    fn clamp(&mut self) {
+        if self.access == ConnectionAccess::Read {
+            for level in [&mut self.home, &mut self.memory, &mut self.profile] {
+                *level = (*level).min(OwnAccess::Read);
+            }
+        }
+    }
 }
 
 /// What `hubio-mcpd` last said about itself.
@@ -275,7 +302,7 @@ fn manifest(c: &Connection) -> Manifest {
         tools.extend(CONTROL_TOOLS);
         capabilities.extend(CONTROL_CAPABILITIES);
     }
-    for (level, [read, write]) in [(c.home, HOME), (c.memory, MEMORY)] {
+    for (level, [read, write]) in [(c.home, HOME), (c.memory, MEMORY), (c.profile, PROFILE)] {
         if level >= OwnAccess::Read {
             tools.extend(read.0);
             capabilities.extend(read.1);
@@ -338,16 +365,22 @@ pub(crate) fn asks_for_hidden(arguments: &Value) -> bool {
 fn described(tool: &str) -> Option<&'static str> {
     Some(match tool {
         "memory_save" => {
-            "Adds a short memory (one fact or preference) to what Hubio remembers about the user. Only when the user asks for it. Hubio uses it once the user confirms it in Settings › Memory."
+            "Adds a short memory (one fact or preference) to what Hubio remembers about the user. Only when the user asks for it. Hubio may use it only once the user confirms it: the result says so."
         }
         "memory_update" => {
-            "Corrects one of Hubio's memories about the user, when they ask for it: its id comes from memory_read. Hubio stops using it until the user confirms the new text in Settings › Memory."
+            "Corrects one of Hubio's memories about the user, when they ask for it: its id comes from memory_read. Hubio may stop using it until the user confirms the new text: the result says so."
         }
         "memory_forget" => {
             "Sets one of Hubio's memories about the user aside, when they ask for it: its id comes from memory_read. The user can undo it."
         }
         "memory_read" => {
             "Reads what Hubio remembers about the user, with each memory's id. Optional query: only those that contain all its words."
+        }
+        "profile_read" => {
+            "Reads fields of the user's profile (name, phone, email, address, language…): ask only for those the request needs. A null value is an empty field. The user keeps some fields closed."
+        }
+        "profile_set" => {
+            "Fills or corrects one field of the user's profile, which Hubio, the system and some apps rely on. Only what the user said about themselves, when they ask for it: never a guess. The user may have to agree first. Refused after this work has read untrusted content."
         }
         _ => return None,
     })
@@ -451,6 +484,7 @@ impl Core {
             path: Some(path),
             ..Connections::default()
         };
+        self.sync_profile_ask();
     }
 
     fn save_connections(&self, list: &[Connection]) -> anyhow::Result<()> {
@@ -490,6 +524,8 @@ impl Core {
             "access": c.access,
             "home": c.home,
             "memory": c.memory,
+            "profile": c.profile,
+            "review": c.review,
             "enabled": self.is_enabled(&c.id),
             "created_ms": c.created_ms,
             "last_used_ms": (c.last_used_ms > 0).then_some(c.last_used_ms),
@@ -502,9 +538,7 @@ impl Core {
         &mut self,
         peer: &Peer,
         name: &str,
-        access: ConnectionAccess,
-        home: OwnAccess,
-        memory: OwnAccess,
+        change: Change,
     ) -> anyhow::Result<Value> {
         let name = checked_name(name)?;
         anyhow::ensure!(
@@ -525,26 +559,30 @@ impl Core {
             n += 1;
         }
         let token = new_token()?;
-        let c = Connection {
+        let mut c = Connection {
             id: id.clone(),
             name,
-            access,
-            home,
-            memory,
+            access: change.access.unwrap_or(ConnectionAccess::Read),
+            home: change.home.unwrap_or_default(),
+            memory: change.memory.unwrap_or_default(),
+            profile: change.profile.unwrap_or_default(),
+            review: change.review.unwrap_or(true),
             token_sha256: hash(&token),
             created_ms: now_ms(),
             last_used_ms: 0,
             client: None,
         };
+        c.clamp();
         let mut list = self.connections.list.clone();
         list.push(c.clone());
         self.save_connections(&list)?;
         self.connections.list = list;
+        self.sync_profile_ask();
         self.register(manifest(&c));
         self.audit(
             Self::actor(peer),
-            json!({"type": "connection_created", "agent": id, "name": c.name, "access": access,
-                   "home": home, "memory": memory}),
+            json!({"type": "connection_created", "agent": id, "name": c.name, "access": c.access,
+                   "home": c.home, "memory": c.memory, "profile": c.profile, "review": c.review}),
         )?;
         Ok(json!({"connection": self.connection_view(&c), "token": token}))
     }
@@ -566,11 +604,9 @@ impl Core {
         c.access = change.access.unwrap_or(c.access);
         c.home = change.home.unwrap_or(c.home);
         c.memory = change.memory.unwrap_or(c.memory);
-        if c.access == ConnectionAccess::Read {
-            // Not to come back by itself with Full control.
-            c.home = c.home.min(OwnAccess::Read);
-            c.memory = c.memory.min(OwnAccess::Read);
-        }
+        c.profile = change.profile.unwrap_or(c.profile);
+        c.review = change.review.unwrap_or(c.review);
+        c.clamp();
         let token = change.new_token.then(new_token).transpose()?;
         if let Some(token) = &token {
             c.token_sha256 = hash(token);
@@ -578,11 +614,13 @@ impl Core {
         let c = c.clone();
         self.save_connections(&list)?;
         self.connections.list = list;
+        self.sync_profile_ask();
         self.register(manifest(&c));
         self.audit(
             Self::actor(peer),
             json!({"type": "connection_updated", "agent": id, "name": c.name, "access": c.access,
-                   "home": c.home, "memory": c.memory, "new_token": change.new_token}),
+                   "home": c.home, "memory": c.memory, "profile": c.profile, "review": c.review,
+                   "new_token": change.new_token}),
         )?;
         Ok(json!({"connection": self.connection_view(&c), "token": token}))
     }
@@ -604,6 +642,7 @@ impl Core {
         self.save_connections(&list)?;
         // From here on the token is dead, whatever happens next.
         self.connections.list = list;
+        self.sync_profile_ask();
         for task in self.open_works(id) {
             self.connections.seen.remove(&task);
             self.emit(task, "task_cancelled", json!({}))?;
@@ -710,6 +749,7 @@ impl Core {
                     .iter()
                     .chain(HOME[0].0)
                     .chain(MEMORY[0].0)
+                    .chain(PROFILE[0].0)
                     .any(|t| *t == name),
             }));
         }
@@ -796,6 +836,7 @@ impl Core {
                 .unwrap_or_default();
             if !self.visible_tools(&manifest).contains(&name)
                 || self.kept_hub(&name, &arguments, &required).is_some()
+                || (name == "profile_read" && self.profile_closed(&id, &arguments))
             {
                 return step(done(
                     "it ran, but its result is withheld: the user has reduced what you may see since",
@@ -825,7 +866,10 @@ impl Core {
                     true,
                 ));
             }
-            if kept || !p.capabilities.iter().all(|c| manifest.declares(c)) {
+            if kept
+                || !self.visible_tools(&manifest).contains(&name)
+                || !p.capabilities.iter().all(|c| manifest.declares(c))
+            {
                 return step(done(
                     "refused, nothing was done: the user has reduced what you may do since",
                     true,
@@ -1209,6 +1253,25 @@ impl Core {
         None
     }
 
+    /// Does the user use what this connected agent writes about them without
+    /// looking at it first? Their choice; no by default.
+    pub(crate) fn is_trusted_writer(&self, id: &ComponentId) -> bool {
+        self.connections
+            .list
+            .iter()
+            .any(|c| &c.id == id && !c.review)
+    }
+
+    fn sync_profile_ask(&mut self) {
+        self.policy.profile_ask = self
+            .connections
+            .list
+            .iter()
+            .filter(|c| c.review)
+            .map(|c| c.id.to_string())
+            .collect();
+    }
+
     pub(crate) fn kept_hubs(&self) -> Vec<KeptHub> {
         self.policy
             .exceptions
@@ -1349,6 +1412,7 @@ impl Core {
         let own: Vec<&str> = [
             ("home_get", "your Home"),
             ("memory_read", "what Hubio remembers about you"),
+            ("profile_read", "your profile"),
         ]
         .into_iter()
         .filter(|(tool, _)| read(tool))
@@ -1893,6 +1957,242 @@ mod tests {
         );
         assert!(content(&r).contains("m3"), "{r}");
         assert_eq!(core.memory_hub("m1").as_deref(), Some(secret.as_str()));
+    }
+
+    #[test]
+    fn the_profile_opens_when_the_user_says_so() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "set_profile_field",
+            json!({"field": "city", "value": "Lyon"}),
+        );
+        user(
+            &mut core,
+            "set_profile_field",
+            json!({"field": "phone", "value": "+33612345678"}),
+        );
+        user(
+            &mut core,
+            "set_profile_access",
+            json!({"field": "phone", "access": "never"}),
+        );
+        let token = connect(&mut core, "full");
+        // The memory doesn't open the profile.
+        allow(&mut core, "off", "write");
+        let work = start(&mut core, &token);
+        let read_city = json!({"fields": ["city"]});
+        let r = tool(&mut core, &token, "profile_read", read_city.clone());
+        assert_eq!(r["is_error"], true, "{r}");
+
+        let set = |core: &mut Core, change: Value| {
+            let mut params = json!({"id": "connected.claude"});
+            params
+                .as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            user(core, "update_connection", params);
+        };
+        set(&mut core, json!({"memory": "off", "profile": "read"}));
+        let r = tool(
+            &mut core,
+            &token,
+            "profile_set",
+            json!({"field": "city", "value": "Paris"}),
+        );
+        assert_eq!(r["is_error"], true, "{r}");
+        let r = tool(&mut core, &token, "memory_read", json!({}));
+        assert_eq!(r["is_error"], true, "{r}");
+        // A field kept from Hubio is kept from it too.
+        let r = tool(
+            &mut core,
+            &token,
+            "profile_read",
+            json!({"fields": ["phone"]}),
+        );
+        assert_eq!(r["is_error"], true, "{r}");
+        assert!(!content(&r).contains("+33"), "{r}");
+        // What it reads is private: one card.
+        let r = tool(&mut core, &token, "profile_read", read_city);
+        assert_eq!(r["status"], "pending", "{r}");
+        answer(&mut core, work, "once");
+        let r = mcp(
+            &mut core,
+            "connector_resume",
+            json!({"token": token, "call": r["call"]}),
+        );
+        assert!(content(&r).contains("Lyon"), "{r}");
+
+        // A change asks first.
+        let city = |core: &mut Core| {
+            user(core, "get_profile", json!({}))["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["id"] == "city")
+                .cloned()
+                .unwrap()
+        };
+        set(&mut core, json!({"profile": "write"}));
+        let paris = json!({"field": "city", "value": "Paris"});
+        let r = tool(&mut core, &token, "profile_set", paris.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        assert_eq!(city(&mut core)["value"], "Lyon");
+        answer(&mut core, work, "once");
+        // Closed in the meantime: the yes no longer counts, even with the
+        // memory open.
+        set(&mut core, json!({"profile": "off", "memory": "write"}));
+        let resume = json!({"token": token, "call": r["call"]});
+        let r = mcp(&mut core, "connector_resume", resume.clone());
+        assert_eq!(r["is_error"], true, "{r}");
+        assert_eq!(city(&mut core)["value"], "Lyon");
+        set(&mut core, json!({"profile": "write"}));
+        let r = mcp(&mut core, "connector_resume", resume);
+        assert_eq!(r["is_error"], false, "{r}");
+        let now = city(&mut core);
+        assert_eq!(
+            (&now["value"], &now["origin"]),
+            (&json!("Paris"), &json!("outside"))
+        );
+    }
+
+    #[test]
+    fn the_user_can_stop_checking_what_an_agent_writes_about_them() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        assert_eq!(
+            user(&mut core, "list_connections", json!({}))["connections"][0]["review"],
+            true
+        );
+        user(
+            &mut core,
+            "update_connection",
+            json!({"id": "connected.claude", "memory": "write", "profile": "write", "review": false}),
+        );
+        // Kept over a restart.
+        drop(core);
+        let mut core = open(&f);
+        start(&mut core, &token);
+        let r = tool(
+            &mut core,
+            &token,
+            "profile_set",
+            json!({"field": "city", "value": "Paris"}),
+        );
+        assert_eq!(r["is_error"], false, "{r}");
+        let r = tool(
+            &mut core,
+            &token,
+            "memory_save",
+            json!({"text": "Likes tea"}),
+        );
+        assert!(
+            content(&r).starts_with('{') && !content(&r).contains("confirms"),
+            "{r}"
+        );
+        let m = &user(&mut core, "list_memories", json!({}))["memories"][0];
+        assert_eq!(
+            (&m["origin"], &m["recalled"]),
+            (&json!("connected"), &json!(true))
+        );
+        // The same value again leaves the row as it was.
+        let before = user(&mut core, "get_profile", json!({}));
+        tool(
+            &mut core,
+            &token,
+            "profile_set",
+            json!({"field": "city", "value": "Paris"}),
+        );
+        assert_eq!(user(&mut core, "get_profile", json!({})), before);
+        // Checking again covers the profile at once.
+        user(
+            &mut core,
+            "update_connection",
+            json!({"id": "connected.claude", "review": true}),
+        );
+        let r = tool(
+            &mut core,
+            &token,
+            "profile_set",
+            json!({"field": "city", "value": "Nice"}),
+        );
+        assert_eq!(r["status"], "pending", "{r}");
+    }
+
+    #[test]
+    fn a_yes_to_memories_is_not_one_to_the_profile() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(&mut core, "set_memory_settings", json!({"write": "ask"}));
+        let token = connect(&mut core, "full");
+        user(
+            &mut core,
+            "update_connection",
+            json!({"id": "connected.claude", "memory": "write", "profile": "write"}),
+        );
+        let work = start(&mut core, &token);
+        let r = tool(
+            &mut core,
+            &token,
+            "memory_save",
+            json!({"text": "Likes tea"}),
+        );
+        assert_eq!(r["status"], "pending", "{r}");
+        answer(&mut core, work, "for_task");
+        let r = tool(
+            &mut core,
+            &token,
+            "memory_save",
+            json!({"text": "Likes jam"}),
+        );
+        assert_eq!(r["status"], "done", "{r}");
+        let r = tool(
+            &mut core,
+            &token,
+            "profile_set",
+            json!({"field": "city", "value": "Nice"}),
+        );
+        assert_eq!(r["status"], "pending", "{r}");
+    }
+
+    #[test]
+    fn a_field_closed_while_its_value_was_held_does_not_leave() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "set_profile_field",
+            json!({"field": "city", "value": "Lyon"}),
+        );
+        let token = connect(&mut core, "full");
+        user(
+            &mut core,
+            "update_connection",
+            json!({"id": "connected.claude", "profile": "read"}),
+        );
+        let work = start(&mut core, &token);
+        let r = tool(
+            &mut core,
+            &token,
+            "profile_read",
+            json!({"fields": ["city"]}),
+        );
+        assert_eq!(r["status"], "pending", "{r}");
+        user(
+            &mut core,
+            "set_profile_access",
+            json!({"field": "city", "access": "never"}),
+        );
+        answer(&mut core, work, "once");
+        let r = mcp(
+            &mut core,
+            "connector_resume",
+            json!({"token": token, "call": r["call"]}),
+        );
+        assert_eq!(r["is_error"], true, "{r}");
+        assert!(!content(&r).contains("Lyon"), "{r}");
     }
 
     #[test]

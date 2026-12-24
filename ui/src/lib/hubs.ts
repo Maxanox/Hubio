@@ -403,11 +403,11 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 		case 'web_search':
 			return s('query') ? `Search the Web for “${s('query')}”` : 'Search the Web';
 		case 'memory_save':
-			return s('text') ? `Remember “${s('text')}”` : 'Remember something';
+			return s('text') ? `Remember “${s('text')}”` : 'Remember something about you';
 		case 'memory_update':
 			return s('text') ? `Correct a memory: “${s('text')}”` : 'Correct a memory';
 		case 'memory_forget':
-			return 'Forget a memory';
+			return 'Set a memory aside';
 		case 'changes_undo':
 			return 'Undo a change';
 		case 'widget_save':
@@ -422,6 +422,10 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 			return 'Pass a message to a thread';
 		case 'agenda_change':
 			return s('prompt') ? `Change a routine to: ${s('prompt')}` : 'Change a routine';
+		case 'profile_set': {
+			const field = s('field').replace(/_/g, ' ');
+			return s('value') ? `Set the ${field} in your profile to “${s('value')}”` : `Empty the ${field} in your profile`;
+		}
 		default:
 			// Une tâche privée sans modèle local : l'envoyer dans le nuage ?
 			if (!p.tool && p.capability === 'model:cloud:private')

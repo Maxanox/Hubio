@@ -109,7 +109,9 @@ pub struct Entry {
     pub hub: Option<String>,
     /// D'où il vient : `user` (écrit dans Settings), `chat` (Hubio, pendant
     /// une demande de l'utilisateur), `wake` (Hubio, réveillé par un thread),
-    /// `outside` (un agent connecté, Settings › Connected agents).
+    /// `outside` (un agent connecté, Settings › Connected agents),
+    /// `connected` (un agent connecté dont l'utilisateur ne relit pas ce
+    /// qu'il écrit).
     pub origin: String,
     /// La tâche et l'appel qui l'ont écrit (rien s'il vient de Settings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -401,6 +403,8 @@ impl Memory {
 
 /// Where a memory saved by an agent outside Hubio comes from.
 const OUTSIDE: &str = "outside";
+/// The same, from an agent whose writing the user chose to use as it is.
+const CONNECTED: &str = "connected";
 const OUTSIDE_UNTRUSTED: &str = "Saved, but this work has read untrusted content: Hubio won't use it unless the user rewrites it in Settings › Memory. Tell them.";
 
 impl Entry {
@@ -612,18 +616,25 @@ impl Core {
     /// written in its conversation? When that conversation is gone (history
     /// retention), nobody can tell: it counts as kept.
     fn memory_is_kept(&self, kept: &[crate::connections::KeptHub], e: &Entry) -> bool {
-        let is = |h: &str| kept.iter().any(|k| k.is(h));
-        if kept.is_empty() {
-            return false;
-        }
-        if e.hub.as_deref().is_some_and(is) {
-            return true;
-        }
-        e.task.is_some_and(|t| {
-            self.tasks
-                .get(&t)
-                .is_none_or(|t| t.hub.as_ref().is_some_and(|h| is(h.as_str())))
-        })
+        e.hub
+            .as_deref()
+            .is_some_and(|h| kept.iter().any(|k| k.is(h)))
+            || self.written_in_kept(kept, e.task)
+    }
+
+    pub(crate) fn written_in_kept(
+        &self,
+        kept: &[crate::connections::KeptHub],
+        task: Option<TaskId>,
+    ) -> bool {
+        !kept.is_empty()
+            && task.is_some_and(|t| {
+                self.tasks.get(&t).is_none_or(|t| {
+                    t.hub
+                        .as_ref()
+                        .is_some_and(|h| kept.iter().any(|k| k.is(h.as_str())))
+                })
+            })
     }
 
     fn written_by(&self, e: &Entry, agent: &ComponentId) -> bool {
@@ -702,7 +713,10 @@ impl Core {
         match s.recall {
             Recall::Off => false,
             Recall::Confirmed => e.confirmed,
-            Recall::User => e.confirmed || (e.origin == "chat" && e.labels.is_empty()),
+            Recall::User => {
+                e.confirmed
+                    || (matches!(e.origin.as_str(), "chat" | CONNECTED) && e.labels.is_empty())
+            }
             Recall::All => true,
         }
     }
@@ -790,7 +804,9 @@ impl Core {
         {
             labels.untrusted = true;
         }
-        let origin = if self.is_connected(caller) {
+        let origin = if self.is_trusted_writer(caller) {
+            CONNECTED
+        } else if self.is_connected(caller) {
             OUTSIDE
         } else if t.wake.is_some() || t.parent.is_some() || t.message.is_some() {
             "wake"
@@ -883,9 +899,10 @@ impl Core {
                     .ok()
                     .flatten()
                     .is_some_and(|e| self.recalled(&e));
-                let note = if outside && labels.untrusted {
+                let waits = origin == OUTSIDE;
+                let note = if waits && labels.untrusted {
                     OUTSIDE_UNTRUSTED
-                } else if outside {
+                } else if waits {
                     "Saved. Hubio uses it once the user confirms it in Settings › Memory: tell them."
                 } else if recalled {
                     "Remembered. The user sees it in Settings › Memory and can undo it."
@@ -932,9 +949,9 @@ impl Core {
                     json!({"type": "memory_updated", "memory": a.id, "task": task}),
                 );
                 Ok(done(
-                    json!({"ok": true, "id": a.id, "note": if outside && e.labels.untrusted {
+                    json!({"ok": true, "id": a.id, "note": if origin == OUTSIDE && e.labels.untrusted {
                         OUTSIDE_UNTRUSTED
-                    } else if outside {
+                    } else if origin == OUTSIDE {
                         "Corrected. Hubio uses it again once the user confirms it in Settings › Memory: tell them."
                     } else {
                         "Corrected. The user can undo it."
