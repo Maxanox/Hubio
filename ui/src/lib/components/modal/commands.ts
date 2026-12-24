@@ -42,6 +42,7 @@ const FIXED: Command[] = [
 	place('components', 'Components', 'rights installed droits composants'),
 	place('trash', 'Trash', 'deleted bin corbeille supprimés'),
 	{ id: 'settings:', title: 'Settings', words: 'preferences options réglages paramètres', what: 'Open' },
+	page('profile', 'Profile', 'name email phone address birthday about me profil nom prénom adresse téléphone moi'),
 	page('models', 'Models', 'ai provider cloud key gemini mistral claude local modèles clé'),
 	page('safety', 'Safety', 'security approvals permissions strict balanced open sécurité accords'),
 	page('connected', 'Connected agents', 'mcp claude code desktop external token connect externes connectés'),

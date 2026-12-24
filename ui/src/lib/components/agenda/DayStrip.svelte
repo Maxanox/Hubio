@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Today from left to right: what is planned, what overlaps, what is free,
 	// and a line where we are. A click opens the thing in Agenda.
+	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { atOf, fallsOn, hour, startOfDay } from '#lib/agenda.js';
@@ -8,7 +9,7 @@
 	import { accentOf } from '#lib/palette.svelte.js';
 	import type { AgendaItem } from '#lib';
 
-	let { now }: { now: Date } = $props();
+	let { now, otherwise }: { now: Date; /** Shown when nothing is left with an hour today. */ otherwise?: Snippet } = $props();
 
 	const HOUR = 3_600_000;
 	const hours = (d: Date) => d.getHours() + d.getMinutes() / 60;
@@ -63,6 +64,8 @@
 			{#each strip.hours as h (h.hour)}<span style:left="{h.left}%">{h.hour}:00</span>{/each}
 		</div>
 	</div>
+{:else}
+	{@render otherwise?.()}
 {/if}
 
 <style>

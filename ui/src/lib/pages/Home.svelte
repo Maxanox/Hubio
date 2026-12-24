@@ -49,6 +49,7 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import DayStrip from '#lib/components/agenda/DayStrip.svelte';
+	import DaysAhead from '#lib/components/agenda/DaysAhead.svelte';
 	import AgendaBlock from '#lib/components/agenda/AgendaBlock.svelte';
 	import ModelSetup from '#lib/components/ModelSetup.svelte';
 	import GetStarted from '#lib/components/home/GetStarted.svelte';
@@ -520,6 +521,8 @@
 	{/if}
 {/snippet}
 
+{#snippet ahead()}<DaysAhead {now} {glances} />{/snippet}
+
 {#snippet today(size: HomeBlockSize)}
 		{#if brief}
 			<header class="header">
@@ -562,7 +565,7 @@
 				</ul>
 			{/if}
 			{@render matters(size === 'L' ? 3 - Math.min(3, brief.points.length + news.length) : 0)}
-			{#if size === 'L'}<DayStrip {now} />{/if}
+			{#if size === 'L'}<DayStrip {now} otherwise={ahead} />{/if}
 			<footer class="foot">
 				{#if briefWaiting || briefLate}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
 				<button class="hb-btn quiet" title="Put back the previous brief" onclick={() => reply('undo_brief')}>
@@ -597,7 +600,7 @@
 				</ul>
 			{/if}
 			{@render matters(size === 'L' ? 3 - Math.min(3, waitingTasks.length + progressing.length) : 0)}
-			{#if size === 'L'}<DayStrip {now} />{/if}
+			{#if size === 'L'}<DayStrip {now} otherwise={ahead} />{/if}
 			<footer class="foot">
 				{#if waitingTasks.length + owed > 0}
 					<button class="hb-btn primary" onclick={review}>Review</button>
