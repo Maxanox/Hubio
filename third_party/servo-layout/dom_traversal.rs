@@ -382,6 +382,8 @@ pub(crate) fn generate_pseudo_element_content(
 ) -> Vec<PseudoElementContentItem> {
     match &pseudo_element_info.style.get_counters().content {
         Content::Items(items) => {
+            // Hubio (see `counters`).
+            let mut counted = 0..;
             items
                 .items
                 .iter()
@@ -419,9 +421,14 @@ pub(crate) fn generate_pseudo_element_content(
                             maybe_quote.map(PseudoElementContentItem::Text)
                         },
                         ContentItem::Counter(_, style) | ContentItem::Counters(_, _, style) => {
-                            // TODO: Add support for counters, this assumes a value of 0.
+                            let node = pseudo_element_info.node;
+                            let index = counted.next().unwrap_or(0);
+                            let text = context.counters.get().and_then(|counters| {
+                                let pseudo = node.pseudo_element_chain().primary;
+                                Some(counters.text(node.opaque(), pseudo, index)?.to_owned())
+                            });
                             Some(PseudoElementContentItem::Text(
-                                generate_counter_representation(style).to_string(),
+                                text.unwrap_or_else(|| generate_counter_representation(style, 0)),
                             ))
                         },
                         ContentItem::NoOpenQuote | ContentItem::NoCloseQuote => None,

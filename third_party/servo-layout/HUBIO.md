@@ -47,6 +47,15 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
     of the gradient at its place; a gradient that is not linear gives one
     colour to the whole text.
 
+- Counters (`counters.rs`): lists were numbered "0." all along, and so were
+  the lines of a piece of code. `counter-reset`, `-increment`, `-set`,
+  `counter()`, `counters()`, the `start`, `value` and `reversed` of lists.
+  They are counted in one walk between the styles and the boxes
+  (`layout_impl.rs`), only on a page that has some (`traversal.rs` says so).
+  Not done: `@counter-style`, the Chinese, Japanese and Korean systems other
+  than `cjk-decimal` (written in decimal), a `value` changed by a script
+  without anything else being restyled.
+
 What the first does not do: lines from right to left or vertical, the first side of
 the two-value form, boxes scrolled sideways (the ellipsis scrolls with the
 text), an image or an inline block that crosses the edge (cut as before).

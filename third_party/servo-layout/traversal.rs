@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use layout_api::{
     DangerousStyleElement, DangerousStyleNode, LayoutDamage, LayoutElement, LayoutNode,
@@ -70,6 +71,10 @@ where
             &mut element_data,
             note_child,
         );
+
+        if crate::counters::needs_counters(&element_data.styles) {
+            self.context.needs_counters.store(true, Ordering::Relaxed);
+        }
 
         if let (Some(before), Some(after)) = (&drawn, &element_data.styles.primary) &&
             !std::ptr::eq(&**before, &**after) &&

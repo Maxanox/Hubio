@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use layout_api::LayoutNode as _;
 use style::counter_style::{CounterStyle, Symbol, SymbolsType};
 use style::properties::longhands::list_style_type::computed_value::T as ListStyleType;
 use style::values::computed::Image;
@@ -9,6 +10,7 @@ use style::values::generics::counters::Content;
 use stylo_atoms::atom;
 
 use crate::context::LayoutContext;
+use crate::counters::written;
 use crate::dom_traversal::{
     NodeAndStyleInfo, PseudoElementContentItem, generate_pseudo_element_content,
 };
@@ -48,8 +50,13 @@ pub(crate) fn make_marker<'dom>(
         Content::Items(_) => generate_pseudo_element_content(&marker_info, context),
         Content::None => return None,
         Content::Normal => marker_image().or_else(|| {
+            let number = context
+                .counters
+                .get()
+                .map_or(0, |counters| counters.item(info.node.opaque()));
             Some(vec![PseudoElementContentItem::Text(marker_string(
                 &list_style.list_style_type,
+                number,
             )?)])
         })?,
     };
@@ -65,9 +72,23 @@ fn symbol_to_string(symbol: &Symbol) -> &str {
 }
 
 /// <https://drafts.csswg.org/css-counter-styles-3/#generate-a-counter>
-pub(crate) fn generate_counter_representation(counter_style: &CounterStyle) -> &str {
-    // TODO: Most counter styles produce different results depending on the counter value.
-    // Since we don't support counter properties yet, assume a value of 0 for now.
+///
+/// Hubio (see `counters`): with its value. A system we don't write yet, and a
+/// value out of the range of its system, are written in decimal.
+pub(crate) fn generate_counter_representation(counter_style: &CounterStyle, value: i32) -> String {
+    match counter_style {
+        CounterStyle::None => String::new(),
+        CounterStyle::String(string) => string.to_string(),
+        style if style.is_bullet() => symbol_of(style).to_owned(),
+        style => written(style, value).unwrap_or_else(|| match value {
+            0 => symbol_of(style).to_owned(),
+            value => value.to_string(),
+        }),
+    }
+}
+
+/// A bullet, or the symbol of 0.
+fn symbol_of(counter_style: &CounterStyle) -> &str {
     match counter_style {
         CounterStyle::None | CounterStyle::String(_) => unreachable!("Invalid counter style"),
         CounterStyle::Name(name) => match name.0 {
@@ -129,7 +150,7 @@ pub(crate) fn generate_counter_representation(counter_style: &CounterStyle) -> &
 }
 
 /// <https://drafts.csswg.org/css-lists/#marker-string>
-pub(crate) fn marker_string(list_style_type: &ListStyleType) -> Option<String> {
+pub(crate) fn marker_string(list_style_type: &ListStyleType, number: i32) -> Option<String> {
     let suffix = match &list_style_type.0 {
         CounterStyle::None => return None,
         CounterStyle::String(string) => return Some(string.to_string()),
@@ -163,7 +184,7 @@ pub(crate) fn marker_string(list_style_type: &ListStyleType) -> Option<String> {
     };
     Some(format!(
         "{}{}",
-        generate_counter_representation(&list_style_type.0),
+        generate_counter_representation(&list_style_type.0, number),
         suffix
     ))
 }

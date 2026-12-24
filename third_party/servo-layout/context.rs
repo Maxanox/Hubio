@@ -3,7 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, OnceLock};
 
 use embedder_traits::UntrustedNodeAddress;
 use euclid::Size2D;
@@ -29,6 +30,7 @@ use style::values::computed::image::{Gradient, Image};
 use style_traits::DevicePixel;
 use uuid::Uuid;
 use webrender_api::ImageKey;
+use crate::counters::Counters;
 use webrender_api::units::{DeviceIntSize, DeviceSize};
 
 pub(crate) type CachedImageOrError = Result<CachedImage, ResolveImageError>;
@@ -46,6 +48,11 @@ pub(crate) struct LayoutContext<'a> {
     /// An [`ImageResolver`] used for resolving images during box and fragment
     /// tree construction. Later passed to display list construction.
     pub image_resolver: Arc<ImageResolver>,
+
+    /// Hubio: whether the page numbers things, said while its styles are made,
+    /// then its numbers (see `counters`).
+    pub needs_counters: AtomicBool,
+    pub counters: OnceLock<Arc<Counters>>,
 
     /// The [`PainterId`] that identifies which `RenderingContext` that this layout targets.
     pub painter_id: PainterId,

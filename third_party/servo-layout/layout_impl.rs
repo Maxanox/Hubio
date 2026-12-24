@@ -8,6 +8,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock};
 
 use accesskit::{ActionRequest, Node};
@@ -89,6 +90,7 @@ use webrender_api::ExternalScrollId;
 use webrender_api::units::{DevicePixel, LayoutRect, LayoutVector2D};
 
 use crate::accessibility::{AccessibilityContext, AccessibilityDamageMap, AccessibilityTree};
+use crate::counters::{self, Counters};
 use crate::context::{CachedImageOrError, ImageResolver, LayoutContext};
 use crate::display_list::{
     DisplayListBuilder, HitTest, PaintTimingHandler, StackingContextTree, TopLayerContents,
@@ -179,6 +181,10 @@ pub struct LayoutThread {
 
     /// Whether the last display list we sent was effectively empty.
     last_display_list_was_empty: Cell<bool>,
+
+    /// Hubio: the numbers of the page at the last layout, once it has some (see
+    /// `counters`).
+    counters: RefCell<Option<Arc<Counters>>>,
 
     /// Whether a new display list is necessary due to changes to layout or stacking
     /// contexts. This is set to true every time layout changes, even when a display list
@@ -272,6 +278,7 @@ impl LayoutFactory for LayoutFactoryImpl {
         stylo_static_prefs::set_pref!("layout.css.text-overflow.enabled", true);
         // So are the masks of a background, and what it shows through a text.
         stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.counters.enabled", true);
         stylo_static_prefs::set_pref!("layout.css.background-clip.text.enabled", true);
         stylo_static_prefs::set_pref!("layout.css.webkit-text-fill-color.enabled", true);
         Box::new(LayoutThread::new(config))
@@ -932,6 +939,7 @@ impl LayoutThread {
             last_display_list_was_empty: Cell::new(true),
             device_has_changed: false,
             need_containing_block_calculation: Cell::new(false),
+            counters: Default::default(),
             need_new_display_list: Cell::new(false),
             need_new_stacking_context_tree: Cell::new(false),
             box_tree: Default::default(),
@@ -1385,6 +1393,8 @@ impl LayoutThread {
             iframe_sizes: Mutex::default(),
             allow_parallel_layout: rayon_pool.is_some(),
             image_resolver: image_resolver.clone(),
+            needs_counters: self.counters.borrow().is_some().into(),
+            counters: Default::default(),
             painter_id: self.webview_id.into(),
             parallelism_job_count_minimum: pref!(layout_parallelism_job_count_minimum) as usize,
             parallelism_job_size_minimum: pref!(layout_parallelism_job_size_minimum) as usize,
@@ -1425,6 +1435,18 @@ impl LayoutThread {
         }
 
         let root_node = root_element.as_node();
+        let mut dirty_root = dirty_root.layout_node();
+        if layout_context.needs_counters.load(Ordering::Relaxed) {
+            let before = self.counters.take().unwrap_or_default();
+            let (counters, changed) =
+                counters::count(root_node, &layout_context.style_context, &before);
+            // They can be anywhere after what was styled.
+            if changed {
+                dirty_root = root_node;
+            }
+            let _ = layout_context.counters.set(counters.clone());
+            *self.counters.borrow_mut() = Some(counters);
+        }
         let damage_from_environment = if device_has_changed {
             LayoutDamage::Relayout
         } else {
@@ -1439,7 +1461,7 @@ impl LayoutThread {
                 compute_damage_and_rebuild_box_tree(
                     box_tree,
                     &layout_context,
-                    dirty_root.layout_node(),
+                    dirty_root,
                     root_node,
                     damage_from_environment,
                     &mut layout_roots,
