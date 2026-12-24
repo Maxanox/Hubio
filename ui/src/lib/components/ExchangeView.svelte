@@ -66,7 +66,7 @@
 	);
 
 	/** The profile fields filled during this reply (from the tool's event). */
-	const profileNotes = $derived(ex.steps.filter((s) => s.tool === 'profile_set' && s.status === 'done' && s.detail));
+	const profileNotes = $derived(ex.steps.filter((s) => s.profile));
 
 	/** A message Hubio sent from another hub: its words, not the user's. */
 	const message = $derived(ex.task.message);
@@ -126,7 +126,7 @@
 		{/each}
 		{#each profileNotes as s (s.key)}
 			<p class="note">
-				Saved in your profile: {s.detail}
+				Saved in your profile: {s.profile}
 				· <a class="link" href={resolve('/settings') + '?section=profile'}>Profile</a>
 			</p>
 		{/each}

@@ -304,7 +304,7 @@ impl ReadArgs {
 
 /// The profile is part of Hubio's memory: `memory:profile:<action>`, covered
 /// by its `memory:*:…` rights and by the setting "Ask me each time".
-fn capability(action: &str) -> Capability {
+pub fn capability(action: &str) -> Capability {
     Capability::new("memory", "profile", action).expect("valid capability")
 }
 

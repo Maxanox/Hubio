@@ -36,7 +36,9 @@ le nomment.
 Dans `memory.db` : la table `profile`, et `profile_history` (la ligne
 d'avant un changement de Hubio, pour le défaire). Mêmes garanties que les
 souvenirs : une valeur effacée ou réécrite par l'utilisateur ne laisse rien
-derrière elle, et ni l'événement `profile_changed` de l'audit, ni l'entrée
+derrière elle. Celle que Hubio remplace ou vide reste le temps de pouvoir
+défaire ; Settings › Profile le dit et l'efface pour de bon (« Keep »,
+« Erase it for good »). Et ni l'événement `profile_changed` de l'audit, ni l'entrée
 d'annulation, ni la raison d'un appel n'ont la valeur, seulement le nom du
 champ.
 
@@ -50,7 +52,8 @@ champ.
   each time » de Settings › Memory vaut aussi ici, et mémoire coupée, Hubio
   ne lit ni n'écrit.
 
-Jamais une tâche qui a lu du contenu non fiable, même avec un accord : l'OS
+Jamais une tâche qui a lu du contenu non fiable, même avec un accord
+(refusé d'emblée, sans rien demander) : l'OS
 et les apps tiennent ces valeurs pour vraies. Un champ rempli par une tâche
 privée est marqué privé. Un agent connecté du dehors
 ([connected-agents.md](connected-agents.md)) n'a pas ces outils.
@@ -85,7 +88,10 @@ const { first_name, email } = await profile.get(); // null si le champ est vide
 
 `profile_get` ne rend que les champs permis. Chaque lecture est auditée (les
 noms des champs), une règle « refuser » de l'utilisateur l'emporte, et
-Settings › Profile montre sous chaque champ les apps qui le lisent.
+Settings › Profile montre sous chaque champ les apps qui le lisent. Une app
+qui lit un champ peut le recopier ailleurs (un fichier, l'index de
+recherche) si elle a aussi ce droit : « jamais » ne vaut que pour ce que
+Hubio lit dans le profil.
 
 ## L'OS
 

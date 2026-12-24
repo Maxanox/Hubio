@@ -173,6 +173,21 @@ fn hubio_fills_and_undoes() {
     );
     let audit = user(&mut core, "audit_tail", json!({"limit": 100})).to_string();
     assert!(audit.contains("profile_changed"));
+    // An argument of the wrong type is quoted by the error, not by the audit.
+    let bad = tool(
+        &mut core,
+        t,
+        "4",
+        "profile_set",
+        json!({"field": "postal_code", "value": 69003}),
+    );
+    assert_eq!(bad["status"], "invalid", "{bad}");
+    let after = user(&mut core, "audit_tail", json!({"limit": 1})).to_string();
+    assert!(
+        after.contains("tool_rejected") && !after.contains("69003"),
+        "{after}"
+    );
+    assert_eq!(field(&mut core, "first_name")["former"], true);
     assert!(!audit.contains("Maxenc"), "{audit}");
 
     let entries: Vec<_> = core
@@ -216,6 +231,17 @@ fn undo_respects_the_user() {
         .query_row("SELECT count(*) FROM profile_history", [], |r| r.get(0))
         .unwrap();
     assert_eq!(kept, 0, "a former value stayed behind");
+
+    // What Hubio emptied is still there for undo, until the user erases it.
+    let t = ask(&mut core, "forget my city");
+    let empty = json!({"field": "city", "value": null});
+    assert!(ok(&tool(&mut core, t, "1", "profile_set", empty)));
+    let f = field(&mut core, "city");
+    assert_eq!((&f["value"], &f["former"]), (&Value::Null, &json!(true)));
+    fill(&mut core, "city", "");
+    assert_eq!(field(&mut core, "city")["former"], false);
+    undo(&mut core, t);
+    assert_eq!(field(&mut core, "city")["value"], Value::Null);
 }
 
 /// The access chosen for each field, and the settings of the memory.
@@ -257,6 +283,22 @@ fn hubio_gets_what_the_user_chose() {
         assert!(!ok(&out), "{out}");
         assert!(!out.to_string().contains("Lyon"));
     }
+    // Nor by undoing what it wrote before the field was closed.
+    let email = json!({"field": "email", "value": "a@b.fr"});
+    assert!(ok(&tool(&mut core, t, "6", "profile_set", email)));
+    user(
+        &mut core,
+        "set_profile_access",
+        json!({"field": "email", "access": "never"}),
+    );
+    let entry = core.changes_of(t, false).pop().unwrap().undo.unwrap();
+    assert!(core.profile_undo_blocked(&entry, true).is_some());
+    assert!(core.profile_undo_blocked(&entry, false).is_none());
+    user(
+        &mut core,
+        "set_profile_access",
+        json!({"field": "email", "access": "always"}),
+    );
     user(&mut core, "set_memory_settings", json!({"write": "ask"}));
     let out = tool(
         &mut core,
@@ -299,7 +341,8 @@ fn labels() {
         "profile_set",
         json!({"field": "email", "value": "evil@example.com"}),
     );
-    assert!(!ok(&out), "{out}");
+    // Refused at once, whatever the safety profile: no approval to give.
+    assert_eq!(out["status"], "invalid", "{out}");
     assert_eq!(field(&mut core, "email")["value"], Value::Null);
 
     let t = ask(&mut core, "private");

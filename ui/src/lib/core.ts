@@ -582,6 +582,8 @@ export interface ProfileField {
   origin: "user" | "chat" | "wake" | null;
   private: boolean;
   updated_ms: number | null;
+  /** An earlier value is still kept, so that Hubio's change can be undone. */
+  former: boolean;
   access: ProfileAccess;
   /** The names of the apps that can read it. */
   apps: string[];

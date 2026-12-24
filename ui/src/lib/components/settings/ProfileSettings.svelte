@@ -13,6 +13,10 @@
 	let errors = $state<Record<string, string>>({});
 	let error = $state('');
 	let clearing = $state(false);
+	/** `error` is that of the last read: it goes with the next one that works. */
+	let unread = false;
+	/** The value being saved, by field: Enter, then leaving, saves once. */
+	const saving: Record<string, string> = {};
 
 	const GROUPS: [string, string[]][] = [
 		['You', ['first_name', 'last_name', 'nickname', 'pronouns', 'birth_date']],
@@ -62,8 +66,11 @@
 	async function read() {
 		try {
 			profile = await core.getProfile();
+			if (unread) error = '';
+			unread = false;
 		} catch (e) {
 			error = said(e);
+			unread = true;
 		}
 	}
 	onMount(() => {
@@ -79,6 +86,8 @@
 			delete errors[f.id];
 			return;
 		}
+		if (saving[f.id] === value) return;
+		saving[f.id] = value;
 		try {
 			profile = await core.setProfileField(f.id, value);
 			delete errors[f.id];
@@ -86,26 +95,31 @@
 			if (drafts[f.id] === undefined || drafts[f.id] === value) delete drafts[f.id];
 		} catch (e) {
 			errors[f.id] = said(e);
+		} finally {
+			delete saving[f.id];
 		}
 	}
 
-	async function change(action: () => Promise<Profile>) {
+	async function change(action: () => Promise<Profile>): Promise<boolean> {
 		error = '';
 		try {
 			profile = await action();
+			return true;
 		} catch (e) {
 			error = said(e);
+			unread = false;
+			return false;
 		}
 	}
 
 	async function clear() {
-		await change(core.clearProfile);
+		if (!(await change(core.clearProfile))) return;
 		drafts = {};
 		errors = {};
 		clearing = false;
 	}
 
-	const filled = $derived(profile?.fields.some((f) => f.value !== null) ?? false);
+	const filled = $derived(profile?.fields.some((f) => f.value !== null || f.former) ?? false);
 	const limited = $derived(!!profile && (!profile.memory_enabled || profile.recall === 'off'));
 </script>
 
@@ -156,7 +170,20 @@
 						{/if}
 						{#if errors[f.id]}<p class="hb-hint error">{errors[f.id]}</p>{/if}
 						{#if f.value !== null && f.origin !== 'user'}
-							<p class="hb-hint">Filled by Hubio{f.private ? ' from a private request' : ''}</p>
+							<p class="hb-hint">
+								Filled by Hubio{f.private ? ' from a private request' : ''} ·
+								<button
+									type="button"
+									class="link"
+									title={f.former ? 'The value becomes yours, and the one before it is erased' : 'The value becomes yours'}
+									onclick={() => change(() => core.setProfileField(f.id, f.value ?? ''))}>Keep</button
+								>
+							</p>
+						{:else if f.value === null && f.former}
+							<p class="hb-hint">
+								Emptied by Hubio: the value can still come back with Undo ·
+								<button type="button" class="link" onclick={() => change(() => core.setProfileField(f.id, ''))}>Erase it for good</button>
+							</p>
 						{/if}
 						{#if f.apps.length}<p class="hb-hint">Read by {f.apps.join(', ')}</p>{/if}
 					</div>
@@ -226,6 +253,11 @@
 		flex: none;
 		width: 11.5rem;
 		color: var(--hb-text-2);
+	}
+	.link {
+		color: var(--hb-text);
+		text-decoration: underline;
+		cursor: pointer;
 	}
 	.error {
 		color: var(--hb-danger);

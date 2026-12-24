@@ -180,7 +180,7 @@ impl Core {
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
             | UndoEntry::MemoryUnforget { .. } => self.memory_undo_blocked(entry),
-            UndoEntry::ProfileRestore { .. } => self.profile_undo_blocked(entry),
+            UndoEntry::ProfileRestore { .. } => self.profile_undo_blocked(entry, by_agent),
             UndoEntry::Remove { path } if by_agent => {
                 let ctx = self.broker.ctx.as_ref()?;
                 hubio_tools::changed_since(ctx, entry, change.ts_ms).then(|| {

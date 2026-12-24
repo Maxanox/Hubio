@@ -102,6 +102,8 @@ export interface StepInfo {
 	tool?: string;
 	/** memory_save réussi : rappelé d'office ou non, ou déjà retenu (tiré du résultat de l'outil). */
 	memory?: 'recalled' | 'not_recalled' | 'known';
+	/** profile_set succeeded: the field and the value it saved. */
+	profile?: string;
 }
 
 /** Ce que dit le résultat de memory_save (JSON du cœur, memory.rs). */
@@ -168,6 +170,16 @@ function parseArgs(raw: string): Record<string, unknown> | null {
 
 /** `birth_date` → "birth date". */
 const fieldName = (id: string) => id.replace(/_/g, ' ');
+/** What profile_set saved, from its result: the value as the core keeps it;
+ *  nothing when nothing changed. */
+function savedInProfile(result?: string): string | undefined {
+	try {
+		const r = JSON.parse(result ?? '');
+		return r?.ok && 'value' in r ? profileChange(r) : undefined;
+	} catch {
+		return undefined;
+	}
+}
 /** What a profile_set call writes: "phone: +33…", or "phone emptied". */
 function profileChange(a: Record<string, unknown>): string | undefined {
 	if (typeof a.field !== 'string') return undefined;
@@ -272,6 +284,7 @@ export function steps(
 				detail: [on, why].filter(Boolean).join(' · ') || undefined,
 				status,
 				tool: c.tool,
+				...(c.tool === 'profile_set' && c.status === 'done' ? { profile: savedInProfile(c.result) } : {}),
 				...(c.tool === 'memory_save' && c.status === 'done' ? { memory: memory(c.result) } : {})
 			});
 		} else if (it.item === 'approval') {

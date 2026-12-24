@@ -544,7 +544,15 @@ impl Core {
             "tool_rejected",
             json!({"op": op, "tool": tool, "arguments": blob_ref(&args_blob), "message": blob_ref(&message_blob)}),
         )?;
-        let short: String = message.chars().take(300).collect();
+        // The error quotes the arguments: a memory or a profile value stays
+        // out of the audit log here too (see `audited_reason`).
+        let short = if hubio_tools::memory::TOOLS.contains(&name)
+            || hubio_tools::profile::TOOLS.contains(&name)
+        {
+            Value::Null
+        } else {
+            json!(message.chars().take(300).collect::<String>())
+        };
         self.audit(
             component.as_str(),
             json!({"type": "tool_rejected", "task": task, "tool": tool, "message": short}),
@@ -805,6 +813,9 @@ impl Core {
             // asked. A message that can't leave is refused before the user
             // is asked about it.
             self.hub_message_required(component, task, &arguments)
+        } else if name == hubio_tools::profile::SET_TOOL {
+            // What can't be written is refused before the user is asked.
+            self.profile_set_required(component, task, &arguments)
         } else if name == CHANGES_TOOL || name == UNDO_TOOL {
             // Les tâches visées : le cœur seul sait lesquelles sont à
             // l'agent.

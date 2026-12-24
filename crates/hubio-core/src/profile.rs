@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use hubio_manifest::ComponentId;
+use hubio_manifest::{Capability, ComponentId};
 use hubio_tools::profile::{self as tools, Access, COUNTRIES, Field, ReadArgs, SetArgs};
 use hubio_tools::{ToolError, ToolRun, UndoEntry};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -174,6 +174,13 @@ fn failed(e: anyhow::Error) -> ToolError {
     ToolError::Failed(format!("{e:#}"))
 }
 
+fn closed(field: Field) -> ToolError {
+    ToolError::Invalid(format!(
+        "{}: the user keeps this field from you (Settings › Profile)",
+        field.id()
+    ))
+}
+
 fn after(row: Option<&Row>) -> u64 {
     now_ms().max(row.map_or(0, |r| r.updated_ms + 1))
 }
@@ -206,6 +213,13 @@ impl Core {
         let mut fields = Vec::new();
         for f in Field::ALL {
             let row = read_row(&self.memory.conn, *f)?.filter(|r| r.value.is_some());
+            // An earlier value is still there, for undo: the user can erase
+            // it by writing the field again, even with the same value.
+            let former: bool = self.memory.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM profile_history WHERE field = ?1)",
+                [f.id()],
+                |r| r.get(0),
+            )?;
             let readers: Vec<&str> = apps
                 .iter()
                 .filter(|(_, fields)| fields.contains(f))
@@ -217,7 +231,7 @@ impl Core {
                 "origin": row.as_ref().map(|r| &r.origin),
                 "private": row.as_ref().is_some_and(|r| r.private),
                 "updated_ms": row.as_ref().map(|r| r.updated_ms),
-                "access": access[f], "apps": readers,
+                "former": former, "access": access[f], "apps": readers,
             }));
         }
         Ok(json!({
@@ -336,6 +350,33 @@ impl Core {
         )
     }
 
+    /// May Hubio change this field, from a task with these labels?
+    fn profile_writable(&self, field: Field, labels: Labels) -> Result<(), ToolError> {
+        if self.memory.profile_access().map_err(failed)?[&field] == Access::Never {
+            return Err(closed(field));
+        }
+        if labels.untrusted {
+            return Err(ToolError::Invalid(
+                "the profile can't be changed after reading untrusted content: ask the user to say it again in a new message, or to fill it in Settings › Profile".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The right `profile_set` needs, once checked that the change can be
+    /// made: the user isn't asked for one that would be refused.
+    pub(crate) fn profile_set_required(
+        &self,
+        caller: &ComponentId,
+        task: TaskId,
+        args: &Value,
+    ) -> Result<Vec<Capability>, ToolError> {
+        let a = SetArgs::parse(args)?;
+        let (labels, _) = self.memory_writer(caller, task, true)?;
+        self.profile_writable(a.field, labels)?;
+        Ok(vec![tools::capability("write")])
+    }
+
     pub(crate) fn run_profile_tool(
         &mut self,
         caller: &ComponentId,
@@ -345,12 +386,6 @@ impl Core {
     ) -> Result<ToolRun, ToolError> {
         let (labels, origin) = self.memory_writer(caller, task, name == tools::SET_TOOL)?;
         let access = self.memory.profile_access().map_err(failed)?;
-        let closed = |f: Field| {
-            ToolError::Invalid(format!(
-                "{}: the user keeps this field from you (Settings › Profile)",
-                f.id()
-            ))
-        };
         let done = |output: Value, labels: Labels, undo: Option<UndoEntry>| ToolRun {
             output: output.to_string(),
             labels,
@@ -359,14 +394,8 @@ impl Core {
         match name {
             tools::SET_TOOL => {
                 let SetArgs { field, value } = SetArgs::parse(args)?;
-                if access[&field] == Access::Never {
-                    return Err(closed(field));
-                }
-                if labels.untrusted {
-                    return Err(ToolError::Invalid(
-                        "the profile can't be changed after reading untrusted content: ask the user to say it again in a new message, or to fill it in Settings › Profile".into(),
-                    ));
-                }
+                // Checked again: an approval may have taken a while.
+                self.profile_writable(field, labels)?;
                 let before = read_row(&self.memory.conn, field).map_err(failed)?;
                 let old = before.as_ref().and_then(|r| r.value.as_ref());
                 if old == value.as_ref() {
@@ -456,7 +485,9 @@ impl Core {
 
     // ---- Undo ----
 
-    pub(crate) fn profile_undo_blocked(&self, entry: &UndoEntry) -> Option<String> {
+    /// Why this change can't be undone now. `by_agent`: Hubio undoes it, not
+    /// the user.
+    pub(crate) fn profile_undo_blocked(&self, entry: &UndoEntry, by_agent: bool) -> Option<String> {
         let UndoEntry::ProfileRestore {
             field,
             version: v,
@@ -467,6 +498,13 @@ impl Core {
         };
         if let Err(e) = self.memory_ready() {
             return Some(format!("{e:#}"));
+        }
+        let access = match self.memory.profile_access() {
+            Ok(all) => all[field],
+            Err(e) => return Some(format!("{e:#}")),
+        };
+        if by_agent && access == Access::Never {
+            return Some(closed(*field).to_string());
         }
         match read_row(&self.memory.conn, *field) {
             Ok(Some(r)) if r.updated_ms == *to_ms => {}
@@ -481,7 +519,7 @@ impl Core {
     }
 
     pub(crate) fn profile_undo(&mut self, entry: &UndoEntry) -> anyhow::Result<String> {
-        if let Some(why) = self.profile_undo_blocked(entry) {
+        if let Some(why) = self.profile_undo_blocked(entry, false) {
             anyhow::bail!(why);
         }
         let UndoEntry::ProfileRestore {
@@ -511,7 +549,7 @@ impl Core {
     pub(crate) fn describe_profile_change(entry: &UndoEntry) -> Option<String> {
         match entry {
             UndoEntry::ProfileRestore { field, .. } => {
-                Some(format!("changed “{}” in the user's profile", field.label()))
+                Some(format!("changed “{}” in the profile", field.label()))
             }
             _ => None,
         }
