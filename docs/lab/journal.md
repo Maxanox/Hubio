@@ -14,7 +14,7 @@ cargo dev demo --model gemini
 ```
 
 Sans `--model`, la démo garde le modèle déjà choisi. **La première fois est
-longue** (18 minutes sur 4 cœurs ici) : le moteur est maintenant compilé avec
+longue** (9 à 18 minutes sur 4 cœurs ici) : le moteur est maintenant compilé avec
 optimisation, et deux morceaux de Servo (`third_party/servo-net` et
 `third_party/servo-layout`) ont changé. Ensuite, une minute environ. Il faut Rust 1.92 ou plus récent (`rustup update` sinon). Les
 données de la démo restent où elles étaient ; revenir à `main` ne perd rien,
