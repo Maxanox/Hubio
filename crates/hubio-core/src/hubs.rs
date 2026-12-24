@@ -1437,6 +1437,9 @@ impl Core {
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
         let (memory, recalled) = self.recall_memories(agent);
         labels = labels.union(recalled);
+        // The task lists left unfinished here, so it can pick one up again.
+        let (lists, from_lists) = self.recalled_lists(task)?;
+        labels = labels.union(from_lists);
         let current = self.task(task)?.labels;
         if current.union(labels) != current {
             self.emit(
@@ -1445,7 +1448,7 @@ impl Core {
                 json!({"add": labels, "from": "hub_history"}),
             )?;
         }
-        Ok(json!({"hub": hub, "exchanges": exchanges, "memory": memory}))
+        Ok(json!({"hub": hub, "exchanges": exchanges, "memory": memory, "lists": lists}))
     }
 
     /// La tâche et tous ses threads (descendants), elle d'abord.
@@ -1963,11 +1966,15 @@ impl Core {
                     .hubs
                     .values()
                     .any(|c| !c.archived && c.agent_written);
+                labels.private = self.is_connected(caller);
                 self.list_hubs(false)
             }
             tools::GET_TOOL => {
                 let r = tools::HubRef::parse(args)?;
                 labels.untrusted = self.hub(&r.hub).map_err(invalid)?.agent_written;
+                // The names of what it holds go to the provider of an agent
+                // that runs elsewhere: private, like `fs_list`.
+                labels.private = self.is_connected(caller);
                 self.get_hub(&r.hub).map_err(invalid)?
             }
             tools::CREATE_TOOL => {

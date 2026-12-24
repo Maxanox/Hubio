@@ -124,7 +124,9 @@ pub fn serve_listener(
                 if let Err(e) = &pages {
                     eprintln!("hubiod: Web pages not tidied: {e:#}");
                 }
+                let idle = lock(&core).close_idle_works(crate::core::now_ms());
                 if !stopped.is_empty()
+                    || !idle.is_empty()
                     || matches!(home, Ok(Some(_)))
                     || matches!(pages, Ok(Some(_)))
                 {

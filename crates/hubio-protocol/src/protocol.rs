@@ -259,6 +259,19 @@ pub enum Audience {
     User,
     /// Un agent, pour ses propres tâches.
     Agent,
+    /// `hubio-mcpd`, for the agents that connect from outside.
+    Connector,
+}
+
+/// What an agent that connects from outside may do (Settings › Connected
+/// agents). Settings › Safety still decides about each action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionAccess {
+    /// Search, open and read.
+    Read,
+    /// Also change things, with the same approvals as Hubio.
+    Full,
 }
 
 /// Ce que l'utilisateur ouvre, pour la page Home (« reprendre »).
@@ -758,6 +771,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<usize>,
     },
+    /// Everything the catalogue knows, sorted into places (hubs, kinds,
+    /// folders), for the map of the OS (`map.rs`).
+    OsMap,
     /// La ligne de temps de l'OS : le journal d'audit et ce que
     /// l'utilisateur a ouvert, par le texte, la date, le genre, l'acteur,
     /// le thread ou le hub ; les plus récents d'abord.
@@ -786,6 +802,70 @@ pub enum Request {
     /// System updates (Settings › Updates): the state, or one of a closed
     /// list of actions. The user's only, never a component's.
     Updates(crate::updates::UpdateAction),
+    /// The agents that connect from outside, and whether `hubio-mcpd` runs
+    /// (Settings › Connected agents).
+    ListConnections,
+    /// The answer holds the token, shown once and never kept.
+    CreateConnection {
+        name: String,
+        access: ConnectionAccess,
+    },
+    UpdateConnection {
+        id: ComponentId,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        access: Option<ConnectionAccess>,
+        /// The old token stops working at once.
+        #[serde(default)]
+        new_token: bool,
+    },
+    DeleteConnection {
+        id: ComponentId,
+    },
+    /// `hubio-mcpd` runs: where, and the command of its stdio form.
+    ConnectorHello {
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        command: Vec<String>,
+        /// The WSL distribution it runs in, to reach it from Windows.
+        #[serde(default)]
+        distro: Option<String>,
+    },
+    /// Is this token good?
+    ConnectorCheck {
+        token: String,
+    },
+    ConnectorTools {
+        token: String,
+        #[serde(default)]
+        client: Option<String>,
+    },
+    /// A tool call from a connected agent.
+    ConnectorCall {
+        token: String,
+        name: String,
+        #[serde(default)]
+        arguments: serde_json::Value,
+        /// The connector's own name for this call (letters and digits, never
+        /// used before): `call` in the two next methods, for a call that
+        /// runs for longer than the client waits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        op: Option<String>,
+    },
+    /// Waits for the user's answer to what holds `call`.
+    ConnectorWait {
+        token: String,
+        call: String,
+        #[serde(default)]
+        timeout_ms: u32,
+    },
+    /// Goes on with `call` once the user answered.
+    ConnectorResume {
+        token: String,
+        call: String,
+    },
     /// Les hubs (sans les archivés, sauf `archived`).
     ListHubs {
         #[serde(default)]
@@ -1177,9 +1257,20 @@ impl Request {
             Request::Search { .. } => "search",
             Request::OsSearch { .. } => "os_search",
             Request::OsRelated { .. } => "os_related",
+            Request::OsMap => "os_map",
             Request::OsTimeline { .. } => "os_timeline",
             Request::TestCloud => "test_cloud",
             Request::Updates(_) => "updates",
+            Request::ListConnections => "list_connections",
+            Request::CreateConnection { .. } => "create_connection",
+            Request::UpdateConnection { .. } => "update_connection",
+            Request::DeleteConnection { .. } => "delete_connection",
+            Request::ConnectorHello { .. } => "connector_hello",
+            Request::ConnectorCheck { .. } => "connector_check",
+            Request::ConnectorTools { .. } => "connector_tools",
+            Request::ConnectorCall { .. } => "connector_call",
+            Request::ConnectorWait { .. } => "connector_wait",
+            Request::ConnectorResume { .. } => "connector_resume",
             Request::ListHubs { .. } => "list_hubs",
             Request::GetHub { .. } => "get_hub",
             Request::ClearConversation { .. } => "clear_conversation",
@@ -1288,9 +1379,14 @@ impl Request {
             | Request::Search { .. }
             | Request::OsSearch { .. }
             | Request::OsRelated { .. }
+            | Request::OsMap
             | Request::OsTimeline { .. }
             | Request::TestCloud
             | Request::Updates(_)
+            | Request::ListConnections
+            | Request::CreateConnection { .. }
+            | Request::UpdateConnection { .. }
+            | Request::DeleteConnection { .. }
             | Request::ListHubs { .. }
             | Request::GetHub { .. }
             | Request::ClearConversation { .. }
@@ -1344,6 +1440,12 @@ impl Request {
             | Request::InvokeModel { .. }
             | Request::RequestCapability { .. }
             | Request::Report { .. } => Audience::Agent,
+            Request::ConnectorHello { .. }
+            | Request::ConnectorCheck { .. }
+            | Request::ConnectorTools { .. }
+            | Request::ConnectorCall { .. }
+            | Request::ConnectorWait { .. }
+            | Request::ConnectorResume { .. } => Audience::Connector,
         }
     }
 }

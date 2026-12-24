@@ -35,7 +35,8 @@ ce que Hubio fait seul (`off`, `check`, `download`). Gardé par
 | Préférence : sur cette machine ou dans le nuage (`prefer`) | le cœur | `<state>/settings.json` (`/var/lib/hubio` dans l'image) |
 | Un modèle local est installé (`local`) | le cœur | idem |
 | Fournisseur dans le nuage et modèle | `hubio-modeld` | `/var/lib/hubio-modeld/cloud.toml` |
-| Clé d'API | `hubio-modeld` seul | `/var/lib/hubio-modeld/cloud-key`, 0600, compte `hubio-modeld` |
+| Clés d'API, une par fournisseur | `hubio-modeld` seul | `/var/lib/hubio-modeld/cloud-key.<fournisseur>`, 0600, compte `hubio-modeld` |
+| Adresse, prix et fenêtre du fournisseur « Other » | `hubio-modeld` | `cloud-endpoint.toml` |
 
 - `settings.json` passe devant `[models]` de `policy.toml` : c'est le dernier
   choix de l'utilisateur.
@@ -68,20 +69,39 @@ relâché (`Step::RunSettings`).
 
 ## Fournisseurs dans le nuage
 
-Catalogue : `crates/hubio-models/src/cloud.rs`. Tous parlent le format
-OpenAI ; chaque fournisseur a sa propre clé (`cloud-key.<fournisseur>`, 0600),
-qui ne part jamais chez un autre. Le menu « Modèle » propose aussi « Autre… »
+Chacun apporte ses clés (BYOK, décision 68). Catalogue :
+`crates/hubio-models/src/cloud.rs`. Chaque fournisseur a sa propre clé
+(`cloud-key.<fournisseur>`, 0600), qui ne part jamais chez un autre ; Settings
+montre celles qui sont enregistrées et permet d'en oublier une. Le menu « Modèle » propose aussi « Autre… »
 pour saisir le nom exact d'un modèle hors catalogue.
 
 | Fournisseur | Gratuit ? | Modèles proposés | Écarts au format OpenAI |
 |---|---|---|---|
 | Google Gemini (recommandé) | oui, sans carte bancaire ; dans l'UE, les requêtes ne servent pas à l'entraînement | `gemini-3.5-flash-lite` (par défaut, ~500 requêtes/jour gratuites), `gemini-3.8-flash` (20 requêtes/jour seulement : quelques messages), `gemini-3.1-flash-lite` | chemin `/v1beta/openai/chat/completions` ; signature de pensée de chaque appel d'outil (`extra_content.google.thought_signature`) gardée dans une partie opaque et renvoyée telle quelle, signature factice documentée pour un appel qu'il n'a pas produit ; `reasoning_effort: low` |
 | Groq | oui, sans carte bancaire, mais 30 requêtes/min, 1 000/jour, 8 000 tokens/min | `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` | chemin `/openai/v1/chat/completions` ; fenêtre réglée à 8 000 tokens (le plafond par minute) |
+| Anthropic (Claude) | non | `claude-opus-5-6` (par défaut), `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2` | API Messages par le SDK Rust officiel, avec notre transport (`claude.rs`) ; blocs de réflexion renvoyés tels quels, cache du début de conversation, repli d'Anthropic (`fallbacks: "default"`) si un modèle décline |
+| OpenAI | non | `gpt-6.2-sol` (par défaut), `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna` | API Responses (`responses.rs`) : les modèles actuels n'appellent pas d'outils par `/v1/chat/completions` ; `store: false`, raisonnement chiffré renvoyé au même modèle |
+| OpenRouter | non (crédits prépayés) | `openrouter/auto`, `anthropic/claude-sonnet-5.6`, tout autre par « Other… » | chemin `/api/v1/chat/completions` ; coût exact lu dans chaque réponse (`usage.cost`) ; `reasoning_details` renvoyés |
+| Other (OpenAI-compatible) | selon le service | nom saisi | adresse de base saisie, `/chat/completions` ajouté ; clé facultative |
 | Mistral AI | non : le mode Free ne sert plus l'API (402 « You need a subscription »), il faut le paiement à l'usage | `mistral-small-latest`, `ministral-8b-latest`, `ministral-3b-latest`, `mistral-medium-latest` | identifiants d'appels d'outil de 9 caractères, nom de l'outil sur les résultats |
 
-Vérifié le 11 décembre 2026 ; les limites gratuites changent souvent.
-OpenRouter (modèles `:free`, 50 requêtes par jour sans achat de crédits) et
-Cerebras (essai avec carte bancaire) ont été écartés.
+Gemini, Groq et Mistral vérifiés le 11 décembre 2026, les autres le 24 ; les
+limites gratuites et les prix changent souvent.
+
+**Coût et plafond par jour.** Le coût de chaque appel alimente « Cloud spend
+per day » (Settings › Limits), remises du cache comprises. Un dollar compte
+pour un euro : le plafond tombe un peu tôt, jamais trop tard. Un modèle saisi
+à la main compte au prix le plus haut connu chez ce fournisseur. OpenRouter
+donne le coût dans sa réponse. Pour « Other », c'est le prix saisi ; sans
+prix, rien ne compte, et Settings le dit.
+
+**Fenêtre.** Hubio n'utilise que 200 000 tokens des grands modèles (100 000
+pour Haiku) : au-delà, les prix montent, et la conversation est résumée avant.
+
+**« Other ».** HTTPS seulement, ou `http://` vers cette machine. La clé est
+liée au serveur (schéma, nom, port) : changer d'adresse l'oublie. Le service
+compte toujours comme « nuage », même sur cette machine : mêmes étiquettes,
+mêmes accords pour une tâche privée.
 
 ### Obtenir une clé Gemini gratuite
 

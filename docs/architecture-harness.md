@@ -40,7 +40,7 @@ Vocabulaire :
 | Choisir le fournisseur ou local/cloud | Dépend des étiquettes et de la politique | `hubio-core` décide, `hubio-modeld` applique |
 | Afficher quoi que ce soit | Séparation UI | `ui/` via `hubio://core/…` |
 | Multi-agents, délégation, sous-agents | Fait en partie (10 décembre 2026) : un orchestrateur lance des tâches filles avec `task_delegate` (décision 14) | délégation en chaîne, budget partagé, résultats des threads rendus à l'orchestrateur |
-| RAG, mémoire longue, MCP, outils Wasm | Reporté | voir section 9.3 |
+| RAG, mémoire longue, client MCP, outils Wasm | Reporté | voir section 9.3 ; serveur MCP : [connected-agents.md](connected-agents.md) |
 | Être un framework général | Équipe de 1 à 2 personnes | on vise 2 000 à 4 000 lignes |
 
 ### 1.3 Frontières
@@ -1034,7 +1034,7 @@ Taille : S ≈ 2 à 3 jours, M ≈ 1 semaine, L ≈ 2 semaines, pour une personn
 | Sujet | Pourquoi plus tard | Ce qu'on prépare dès maintenant |
 |---|---|---|
 | Harnesses tiers via ACP (goose d'abord) | Demande Landlock, relais de modèle par unité, serveur MCP | Identité par unité (étape 1) ; modeld sait déjà servir un pair identifié |
-| MCP (`rmcp`), dans les deux sens | Spec qui bouge ; pas nécessaire à la boucle | Le trait `Tool` suffit à envelopper un outil MCP plus tard |
+| Client MCP (`rmcp`) ; le serveur est fait, décision 69 | Spec qui bouge ; pas nécessaire à la boucle | Le trait `Tool` suffit à envelopper un outil MCP plus tard |
 | Agents en Wasm | Phase 2, après les outils | Les outils WASM sont faits : `crates/hubio-wasm`, [composants-wasm.md](composants-wasm.md) |
 | RAG, embeddings | Lot M2 de la proposition « Mémoire et RAG natifs » | Mémoire longue faite (décision 44, `docs/memoire.md`) |
 | Sous-agents et délégation | Multi-agents hors périmètre | `op-id` et journal par tâche se prêtent à des tâches filles |

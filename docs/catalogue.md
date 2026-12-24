@@ -129,6 +129,9 @@ Méthodes de l'utilisateur :
 - `os_related {ref, rel, kinds, limit}` : ce qui est lié à une chose, dans
   les deux sens (`direction` : `out` ou `in`).
 
+- `os_map` : tout le catalogue rangé par lieux, pour la page Map
+  ([map.md](map.md)).
+
 Super+K y cherche les docs, les fichiers (par leur nom et par leur
 contenu, avec l'extrait) et les agents de tout l'OS, en plus du texte des
 conversations. Un fichier hors de tout hub amorce une question à Hubio

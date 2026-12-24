@@ -252,7 +252,7 @@ pub struct Task {
     /// Heure du dernier événement, pour compter la durée en état `running`.
     /// Also shown as the thread's age in lists (`updated_ms`).
     #[serde(rename = "updated_ms")]
-    last_ts: u64,
+    pub(crate) last_ts: u64,
     /// Autorisations « pour cette tâche » données par l'utilisateur.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<Capability>,
@@ -282,9 +282,18 @@ pub struct Task {
     /// Le plan approuvé en vigueur, s'il y en a un.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<ApprovedPlan>,
-    /// La liste de tâches publiée par l'agent (`todo_write`).
+    /// La liste de tâches publiée par l'agent (`todo_write`) : celle qu'il a
+    /// écrite en dernier.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub todo: Vec<hubio_protocol::model::TodoItem>,
+    /// Every list this reply wrote to, as it left them (see
+    /// [`crate::todo_lists`]), the last written at the end.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub todo_lists: Vec<hubio_protocol::model::TodoList>,
+    /// The list each `todo_write` call wrote to: a call replayed after a
+    /// restart finds its list again instead of starting another.
+    #[serde(skip)]
+    pub(crate) todo_ops: std::collections::BTreeMap<String, String>,
     /// Les questions posées à l'utilisateur (`ask_user`) et leurs réponses.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<hubio_protocol::model::Question>,
@@ -429,6 +438,8 @@ pub enum WaitFor {
         after: Seq,
         limit: usize,
     },
+    /// `connector_wait`: the user's answer to what holds a call.
+    Call { task: TaskId, op: String },
 }
 
 /// Ce que le serveur doit faire après [`Core::begin`].
@@ -490,6 +501,8 @@ pub struct Core {
     pub(crate) web: hubio_tools::web::SharedPreferences,
     /// The socket of `hubio-updaterd` (`--updater`).
     pub(crate) updater: Option<std::path::PathBuf>,
+    /// The agents that connect from outside (Settings › Connected agents).
+    pub(crate) connections: crate::connections::Connections,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -604,6 +617,7 @@ impl Core {
             history: Default::default(),
             web: Default::default(),
             updater: None,
+            connections: Default::default(),
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -657,6 +671,7 @@ impl Core {
         // (hubiod runs it earlier, before loading components, with the
         // user's component folders; here it is then already done.)
         crate::docs_migration::migrate(dir.as_ref(), self.home_dir.as_deref(), &[]);
+        self.load_connections(dir.as_ref());
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
         self.load_recent(dir.as_ref());
@@ -841,6 +856,7 @@ impl Core {
             Request::Search { .. }
                 | Request::OsSearch { .. }
                 | Request::OsRelated { .. }
+                | Request::OsMap
                 | Request::OsTimeline { .. }
         ) {
             self.index.catalog.dirty = true;
@@ -900,6 +916,10 @@ impl Core {
                     last > *after,
                     Response::ok(json!({"events": events, "last": last})),
                 )
+            }
+            WaitFor::Call { task, op } => {
+                let ready = self.call_ready(*task, op);
+                (ready, Response::ok(json!({"ready": ready})))
             }
         }
     }
@@ -979,7 +999,15 @@ impl Core {
         let method = request.method();
         match (request.audience(), peer) {
             (_, Peer::Declared) | (Audience::Any, _) => Ok(()),
-            (Audience::User, Peer::User) | (Audience::Agent, Peer::Agent(_)) => Ok(()),
+            (Audience::User, Peer::User)
+            | (Audience::Agent, Peer::Agent(_))
+            | (Audience::Connector, Peer::Connector) => Ok(()),
+            (Audience::Connector, _) => {
+                anyhow::bail!("identity: “{method}” is reserved for hubio-mcpd")
+            }
+            (_, Peer::Connector) => {
+                anyhow::bail!("identity: “{method}” is not for hubio-mcpd")
+            }
             (Audience::User, Peer::Agent(id)) => anyhow::bail!(
                 "identity: “{method}” is reserved for the user, the caller is agent {id}"
             ),
@@ -1009,6 +1037,7 @@ impl Core {
                 anyhow::bail!("declared mode: the “component” field is required")
             }
             (Peer::User, _) => anyhow::bail!("identity: the user is not a component"),
+            (Peer::Connector, _) => anyhow::bail!("identity: hubio-mcpd is not a component"),
         }
     }
 
@@ -1017,6 +1046,7 @@ impl Core {
         match peer {
             Peer::Agent(id) => id.as_str(),
             Peer::User | Peer::Declared => "user",
+            Peer::Connector => "hubio-mcpd",
         }
     }
 
@@ -1208,6 +1238,8 @@ impl Core {
                         cloud_consent_untrusted: false,
                         tools: None,
                         todo: Vec::new(),
+                        todo_lists: Vec::new(),
+                        todo_ops: Default::default(),
                         questions: Vec::new(),
                         wake: serde_json::from_value(body["wake"].clone()).unwrap_or(None),
                         silent: false,
@@ -1278,6 +1310,10 @@ impl Core {
                 let cloud_private = self.requests.get(&r.request).is_some_and(|(p, _)| {
                     p.tool.is_none() && p.capability.to_string() == CLOUD_PRIVATE
                 });
+                let said_untrusted = self
+                    .requests
+                    .get(&r.request)
+                    .is_some_and(|(p, _)| p.labels.untrusted);
                 // Un accord pour le nuage n'est pas une action : rien à réserver.
                 if matches!(r.state, RequestState::Allowed { .. }) && !cloud_private {
                     let task = self.task_mut(id)?;
@@ -1300,7 +1336,8 @@ impl Core {
                         task.cloud_consent = Some(false);
                     } else if matches!(r.state, RequestState::Allowed { .. }) {
                         task.cloud_consent = Some(true);
-                        task.cloud_consent_untrusted = task.labels.untrusted;
+                        // As much as the card said, not what was read since.
+                        task.cloud_consent_untrusted = said_untrusted;
                     }
                 }
                 if let Some((_, state)) = self.requests.get_mut(&r.request) {
@@ -1404,12 +1441,7 @@ impl Core {
                 self.task_mut(id)?.routed_to = serde_json::from_value(body["to"].clone())?;
             }
             "todo_updated" => {
-                self.task_mut(id)?.todo = self
-                    .journal
-                    .render(&body["items"])
-                    .as_str()
-                    .and_then(|s| serde_json::from_str(s).ok())
-                    .unwrap_or_default();
+                self.apply_todo(event)?;
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,
@@ -1418,6 +1450,18 @@ impl Core {
                 let task = self.task_mut(id)?;
                 task.state = TaskState::Done;
                 task.outcome = summary.as_str().map(outcome_line).filter(|s| !s.is_empty());
+                // A connected agent has left: a card still open would let the
+                // user approve something nobody comes back for.
+                if self.is_connected_work(self.task(id)?) {
+                    for (pending, state) in self.requests.values_mut() {
+                        if pending.task == id && matches!(state, RequestState::Pending { .. }) {
+                            *state = RequestState::Denied {
+                                request: pending.request,
+                                reason: "the work is over".into(),
+                            };
+                        }
+                    }
+                }
             }
             // Seeing a thread is not activity: it moves neither `last` (hub
             // lists sort on it) nor the age, so no `refresh` either.
@@ -1543,6 +1587,10 @@ impl Core {
                     anyhow::ensure!(
                         self.is_enabled(agent),
                         "{agent} is disabled: turn it back on from the Components page"
+                    );
+                    anyhow::ensure!(
+                        !self.is_connected(agent),
+                        "{agent} works from its own app: give it the task there"
                     );
                 }
                 let (labels, untrusted_from) = self.quoted_labels(&quotes)?;
@@ -1895,6 +1943,7 @@ impl Core {
                 hub,
                 limit,
             } => Response::ok(self.os_search(&query, kinds, hub.map(|h| h.to_string()), limit)?),
+            Request::OsMap => Response::ok(self.os_map()?),
             Request::OsTimeline {
                 query,
                 from_ms,
@@ -1926,6 +1975,57 @@ impl Core {
             } => Response::ok(self.os_related(&reference, rel, kinds, limit, None)?),
             Request::TestCloud => return self.test_cloud(),
             Request::Updates(action) => return self.updates(action),
+            Request::ListConnections => Response::ok(self.list_connections()),
+            Request::CreateConnection { name, access } => {
+                Response::ok(self.create_connection(peer, &name, access)?)
+            }
+            Request::UpdateConnection {
+                id,
+                name,
+                access,
+                new_token,
+            } => Response::ok(self.update_connection(
+                peer,
+                &id,
+                name.as_deref(),
+                access,
+                new_token,
+            )?),
+            Request::DeleteConnection { id } => Response::ok(self.delete_connection(peer, &id)?),
+            Request::ConnectorHello {
+                url,
+                command,
+                distro,
+            } => {
+                // The user is told to run this command: only in the demo,
+                // where nobody checks who speaks anyway.
+                let command = if matches!(peer, Peer::Declared) {
+                    command
+                } else {
+                    Vec::new()
+                };
+                Response::ok(self.connector_hello(url, command, distro))
+            }
+            Request::ConnectorCheck { token } => {
+                Response::ok(json!({"connection": self.connection_of(&token)?}))
+            }
+            Request::ConnectorTools { token, client } => {
+                Response::ok(self.connector_tools(&token, client.as_deref())?)
+            }
+            Request::ConnectorCall {
+                token,
+                name,
+                arguments,
+                op,
+            } => return self.connector_call(&token, name, arguments, op),
+            Request::ConnectorWait {
+                token,
+                call,
+                timeout_ms,
+            } => return self.connector_wait(&token, &call, timeout_ms),
+            Request::ConnectorResume { token, call } => {
+                return self.connector_resume(&token, &call);
+            }
             Request::RequestCapability {
                 component,
                 task,
@@ -1941,6 +2041,10 @@ impl Core {
                     .requests
                     .get(&request)
                     .ok_or_else(|| anyhow::anyhow!("unknown request {request}"))?;
+                anyhow::ensure!(
+                    !matches!(peer, Peer::Connector),
+                    "unknown request {request}"
+                );
                 // Un agent ne voit que ses propres demandes.
                 if let Peer::Agent(id) = peer {
                     anyhow::ensure!(&pending.component == id, "unknown request {request}");

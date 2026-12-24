@@ -87,6 +87,7 @@ function searchResult(engine: SearchEngine, query: string): Result {
 /** Les pages du système, cherchables comme des apps. */
 export const PAGES = [
 	{ id: 'settings', title: 'Settings', route: '/settings' },
+	{ id: 'map', title: 'Map', route: '/map' },
 	{ id: 'agents', title: 'Agents', route: '/agents/manage' },
 	{ id: 'components', title: 'Components', route: '/components' }
 ] as const;

@@ -8,6 +8,7 @@ import Gamepad2Icon from '@lucide/svelte/icons/gamepad-2';
 import ShoppingBagIcon from '@lucide/svelte/icons/shopping-bag';
 import BlocksIcon from '@lucide/svelte/icons/blocks';
 import BotIcon from '@lucide/svelte/icons/bot';
+import MapIcon from '@lucide/svelte/icons/map';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 
 export interface Place {
@@ -29,12 +30,13 @@ export const PLACES: Place[] = [
 export interface Tool {
 	/** The same id as the layout's `noteUse('tool', …)`. */
 	id: string;
-	route?: '/components' | '/agents/manage';
+	route?: '/map' | '/components' | '/agents/manage';
 	label: string;
 	icon: typeof HouseIcon;
 }
 
 export const TOOLS: Tool[] = [
+	{ id: 'map', route: '/map', label: 'Map', icon: MapIcon },
 	{ id: 'components', route: '/components', label: 'Components', icon: BlocksIcon },
 	{ id: 'agents', route: '/agents/manage', label: 'Agents', icon: BotIcon },
 	{ id: 'settings', label: 'Settings', icon: SettingsIcon }

@@ -11,6 +11,8 @@
 //! - [`openai::OpenAiCompatible`] : `/v1/chat/completions`, pour
 //!   `llama-server` (sur socket Unix ou TCP) et tout point d'accès
 //!   compatible ;
+//! - [`claude::Claude`] : Claude, par son SDK officiel ;
+//! - [`responses::OpenAiResponses`] : OpenAI, `/v1/responses` ;
 //! - [`scripted::Scripted`] : un fournisseur simulé, réponses écrites à
 //!   l'avance en TOML, pour les tests (aucun modèle, aucun réseau) ;
 //! - [`Router`] : la configuration (`/etc/hubio/models.toml`), le
@@ -26,12 +28,17 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 pub use hubio_protocol::model::{
-    ChatReply, ChatRequest, CloudModel, CloudProvider, CloudStatus, CloudUpdate, ContextLimits,
-    Location, Message, ModelError, ModelInfo, Part, Role, StopReason, Tier, ToolDef, Usage,
+    ChatReply, ChatRequest, CloudKey, CloudModel, CloudProvider, CloudStatus, CloudUpdate,
+    ContextLimits, CustomEndpoint, Location, Message, ModelError, ModelInfo, Part, Role,
+    StopReason, Tier, ToolDef, Usage,
 };
 
+pub mod claude;
 pub mod cloud;
+pub mod http;
 pub mod openai;
+pub mod price;
+pub mod responses;
 pub mod scripted;
 pub mod server;
 
@@ -234,7 +241,7 @@ impl Router {
     fn load(store: &cloud::Store) -> anyhow::Result<Option<Provider>> {
         let choice = store.choice()?;
         let key = store.key(&choice.provider)?;
-        Ok(cloud::provider(&choice, key.as_deref())?.map(|p| Arc::new(p) as Provider))
+        cloud::provider(&choice, key.as_deref())
     }
 
     fn cloud_provider(&self) -> Option<Provider> {
@@ -303,14 +310,31 @@ impl Router {
                     retryable: true,
                     detail: format!("timed out ({} ms)", request.timeout_ms),
                     sent: true,
-                    usage: None,
+                    // The provider may well bill it: count the most it can
+                    // cost, or the daily limit would never see it.
+                    usage: Some(Usage {
+                        input_tokens: request.estimated_input(),
+                        output_tokens: 0,
+                        cost_micro: cost(
+                            &info,
+                            &Usage {
+                                input_tokens: request.estimated_input(),
+                                output_tokens: request.max_output_tokens.into(),
+                                cost_micro: 0,
+                            },
+                        ),
+                    }),
                     context_exceeded: false,
                     quota: false,
                     fallback: false,
                 });
             }
         };
-        reply.usage.cost_micro = cost(&info, &reply.usage);
+        // A provider that knows better (cache discounts, amount stated in the
+        // reply) has already filled it in.
+        if reply.usage.cost_micro == 0 {
+            reply.usage.cost_micro = cost(&info, &reply.usage);
+        }
         reply.location = info.location;
         reply.context = ContextLimits {
             window: info.context_window,
@@ -335,12 +359,28 @@ impl Router {
             }
             None => Default::default(),
         };
+        let providers: Vec<CloudProvider> =
+            cloud::catalog().into_iter().map(|e| e.provider).collect();
+        let mut keys = Vec::new();
+        if let Some(store) = &self.store {
+            for p in &providers {
+                if let Some(key) = store.key(&p.id)? {
+                    keys.push(CloudKey {
+                        provider: p.id.clone(),
+                        hint: cloud::hint(&key),
+                    });
+                }
+            }
+        }
         Ok(CloudStatus {
+            ready: self.cloud_provider().is_some(),
+            keys,
+            endpoint: choice.endpoint,
             provider: choice.provider,
             model: choice.model,
             key_set: key.is_some(),
             key_hint: key.as_deref().map(cloud::hint),
-            providers: cloud::catalog().into_iter().map(|e| e.provider).collect(),
+            providers,
             configured: self
                 .providers
                 .iter()
@@ -358,8 +398,22 @@ impl Router {
         let store = self.store.as_ref().ok_or_else(|| {
             anyhow::anyhow!("hubio-modeld has no state folder (--state): cannot change settings")
         })?;
+        let before = store.choice()?;
+        // Forgetting the key of a provider that isn't in use changes nothing
+        // else.
+        if update.forget_key && update.api_key.is_none() && update.provider != before.provider {
+            store.forget_key(&update.provider)?;
+            return self.cloud_status();
+        }
+        let endpoint = match &update.endpoint {
+            Some(e) => Some(cloud::check_endpoint(e)?),
+            None => before.endpoint.clone(),
+        };
         let choice = if update.provider.is_empty() {
-            cloud::Choice::default()
+            cloud::Choice {
+                endpoint,
+                ..Default::default()
+            }
         } else {
             let entry = cloud::catalog()
                 .into_iter()
@@ -374,6 +428,7 @@ impl Router {
             cloud::Choice {
                 provider: update.provider.clone(),
                 model,
+                endpoint,
             }
         };
         let key = update
@@ -385,15 +440,26 @@ impl Router {
             !(update.forget_key && key.is_some()),
             "new key and forgetting the key at the same time"
         );
+        // A key belongs to the service it was given for: it doesn't follow a
+        // change of address.
+        let moved = match (&before.endpoint, &choice.endpoint) {
+            (Some(old), Some(new)) => cloud::origin(&old.url) != cloud::origin(&new.url),
+            (None, Some(_)) => true,
+            _ => false,
+        };
         // Construire le fournisseur d'abord : rien n'est écrit s'il échoue.
         let effective_key = match (&key, update.forget_key) {
             (Some(k), _) => Some(k.clone()),
             (None, true) => None,
+            (None, false) if moved && choice.provider == cloud::CUSTOM => None,
             (None, false) => store.key(&choice.provider)?,
         };
         let provider = cloud::provider(&choice, effective_key.as_deref())?;
         // La clé d'abord : si l'écriture du choix échoue ensuite, l'ancien
         // choix reste valable.
+        if moved {
+            store.forget_key(cloud::CUSTOM)?;
+        }
         if let Some(k) = &key {
             anyhow::ensure!(!choice.provider.is_empty(), "a key without a provider");
             store.save_key(&choice.provider, k)?;
@@ -401,8 +467,7 @@ impl Router {
             store.forget_key(&choice.provider)?;
         }
         store.save_choice(&choice)?;
-        *self.cloud.write().unwrap_or_else(|e| e.into_inner()) =
-            provider.map(|p| Arc::new(p) as Provider);
+        *self.cloud.write().unwrap_or_else(|e| e.into_inner()) = provider;
         self.cloud_status()
     }
 

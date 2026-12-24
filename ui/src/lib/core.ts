@@ -69,8 +69,10 @@ export interface Task {
   grants?: string[];
   /** Étiquettes de ce que la tâche a touché (privé, non fiable). */
   labels: Labels;
-  /** La liste de tâches publiée par l'agent (outil todo_write). */
+  /** La liste de tâches publiée par l'agent (outil todo_write) : la dernière écrite. */
   todo?: import('./agent-events.js').TodoItem[];
+  /** Every list this reply wrote to, as it left them, the last written at the end. */
+  todo_lists?: import('./agent-events.js').TodoList[];
   /** Les questions posées à l'utilisateur (outil ask_user) et leurs réponses. */
   questions?: import('./agent-events.js').Question[];
   /** Une tâche de réveil : créée par le cœur parce que des threads de l'orchestrateur ont changé d'état. */
@@ -113,6 +115,45 @@ export interface TaskEvent {
   op?: string;
   body: Record<string, unknown>;
 }
+
+/** What a connected agent may do; Settings › Safety still decides about each action. */
+export type ConnectionAccess = "read" | "full";
+
+/** An agent that runs elsewhere (Claude Code…) and drives Hubio over MCP. */
+export interface Connection {
+  id: string;
+  name: string;
+  access: ConnectionAccess;
+  enabled: boolean;
+  created_ms: number;
+  last_used_ms?: number | null;
+  /** What the client says it is. */
+  client?: string | null;
+  /** How many works it has open. */
+  working: number;
+}
+
+export interface Connections {
+  connections: Connection[];
+  /** hubio-mcpd, as it last introduced itself. */
+  service: {
+    running: boolean;
+    url?: string | null;
+    /** The command of its stdio form, for clients that start their servers. */
+    command: string[];
+    /** The WSL distribution it runs in. */
+    distro?: string | null;
+  };
+}
+
+/** The token comes once, when it is made. */
+export interface ConnectionSecret {
+  connection: Connection;
+  token?: string | null;
+}
+
+/** The identifier of an agent that connects from outside. */
+export const isConnected = (id?: string) => !!id?.startsWith("connected.");
 
 export interface PendingRequest {
   request: number;
@@ -402,6 +443,18 @@ export interface CloudProvider {
   note: string;
   models: CloudModel[];
   default_model: string;
+  /** The user gives the address; the key is optional. */
+  custom: boolean;
+}
+
+/** An OpenAI-compatible service, at an address the user gives. */
+export interface CustomEndpoint {
+  url: string;
+  /** Price in millionths per million tokens (0: free, or not counted). */
+  price_in: number;
+  price_out: number;
+  /** In tokens (0: a careful default). */
+  context_window: number;
 }
 
 /** Le fournisseur dans le nuage, vu de hubio-modeld : jamais la clé. */
@@ -410,6 +463,12 @@ export interface CloudStatus {
   model: string;
   key_set: boolean;
   key_hint?: string;
+  /** Calls can go to this provider. */
+  ready: boolean;
+  /** Every saved key, by its last 4 characters. */
+  keys: { provider: string; hint: string }[];
+  /** The saved address of the custom provider. */
+  endpoint?: CustomEndpoint;
   providers: CloudProvider[];
   configured: string[];
 }
@@ -559,6 +618,8 @@ export interface CloudUpdate {
   model: string;
   api_key?: string;
   forget_key?: boolean;
+  /** For the custom provider. Absent: keep the saved address. */
+  endpoint?: CustomEndpoint;
 }
 
 /** La case de Settings › Safety citée dans une raison du cœur, s'il y en a une. */
@@ -802,6 +863,8 @@ export interface OsItem {
   kind: OsKind;
   title: string;
   detail?: string;
+  /** `archived` (a hub), `disabled` (a component). */
+  state?: string;
   author: string;
   origin: "system" | "user" | "external";
   labels: { private?: boolean; untrusted?: boolean };
@@ -844,6 +907,32 @@ export interface OsLink {
   ts_ms: number;
   by: string;
   item: OsItem;
+}
+
+/** A thing on the map of the OS: in one group, the rest of its ties are links. */
+export interface OsMapItem {
+  ref: string;
+  kind: Exclude<OsKind, "hub">;
+  title: string;
+  origin: "system" | "user" | "external";
+  /** When it last moved: changed, or opened. */
+  at_ms: number;
+  /** `disabled` (a component). */
+  state?: string;
+  private?: boolean;
+  untrusted?: boolean;
+  group: string;
+}
+/** Everything the catalogue knows, sorted into places (`os_map`, docs/map.md). */
+export interface OsMap {
+  /** `hub:<id>` (with its name), a kind (`docs`, `threads`…) or `folder:<path>`. */
+  groups: { id: string; title?: string; count: number }[];
+  /** The latest things of each group (`count` says how many there are). */
+  items: OsMapItem[];
+  /** `[from, rel, to]`: places in `items`, or a hub (`hub:<id>`) as `from`. */
+  links: [number | string, string, number][];
+  counts: Partial<Record<OsKind, number>>;
+  total: number;
 }
 
 /** Ce que l'utilisateur ouvre (page Home, « reprendre »). */
@@ -1144,6 +1233,8 @@ export const core = {
   ) => call<{ moments: OsMoment[] }>("os_timeline", opts),
   osSearch: (query: string, opts: { kinds?: (OsKind | "conversation")[]; hub?: string; limit?: number } = {}) =>
     call<OsFound>("os_search", { query, ...opts }),
+  /** Everything the catalogue knows, for the map. */
+  osMap: () => call<OsMap>("os_map"),
   /** Ce qui est lié à une chose du catalogue, dans les deux sens. */
   osRelated: (ref: string, opts: { rel?: string; kinds?: OsKind[]; limit?: number } = {}) =>
     call<{ item: OsItem; links: OsLink[] }>("os_related", { ref, ...opts }),
@@ -1151,4 +1242,14 @@ export const core = {
     call<{ model: string; text: string; tokens: number }>("test_cloud"),
   /** Settings › Updates: the state, or one of a closed list of actions (crates/hubio-updater). */
   updates: (action: UpdateAction) => call<Updates>("updates", action),
+  /** Settings › Connected agents: the agents that drive Hubio from outside. */
+  connections: () => call<Connections>("list_connections"),
+  createConnection: (name: string, access: ConnectionAccess) =>
+    call<ConnectionSecret>("create_connection", { name, access }),
+  updateConnection: (
+    id: string,
+    change: { name?: string; access?: ConnectionAccess; new_token?: boolean },
+  ) => call<ConnectionSecret>("update_connection", { id, ...change }),
+  deleteConnection: (id: string) =>
+    call<{ deleted: string }>("delete_connection", { id }),
 };

@@ -828,7 +828,39 @@ avant le prototype ».
     une fois par jour et le dit, sans télécharger ; il ne redémarre jamais
     seul. Revenir en arrière coupe le téléchargement automatique. Voir
     [mises-a-jour.md](mises-a-jour.md).
-68. **Un widget a l'air de son sujet.** Maxence trouvait les widgets bien
+68. **Chacun apporte ses clés (BYOK).** Maxence (2026-12-24). En plus de
+    Gemini, Groq et Mistral : Claude, OpenAI, OpenRouter, et tout service
+    compatible OpenAI à l'adresse donnée. Une clé par fournisseur, gardée par
+    `hubio-modeld` seul, liée à son serveur. Les règles ne dépendent pas du
+    fournisseur : étiquettes, accord pour le contenu privé, plafond de
+    dépense par jour. Claude passe par son SDK officiel, sur notre propre
+    transport HTTP ; OpenAI par l'API Responses, la seule où ses modèles
+    actuels appellent des outils. Voir [reglages.md](reglages.md).
+69. **Un agent du dehors pilote Hubio par MCP, comme un agent de Hubio.**
+    Claude Code ou Claude Desktop se branche dans Settings › Connected agents
+    et reçoit les outils des agents, pas une API à part : mêmes cartes
+    d'accord, étiquettes, audit et retour en arrière. MCP n'est qu'un
+    adaptateur, tenu par `hubio-mcpd`, qui n'a aucun droit : le jeton désigne
+    la connexion et le cœur le vérifie à chaque appel. Ce que l'agent lit part
+    chez son fournisseur : les résultats passent donc par les mêmes cases que
+    le modèle du nuage. Il travaille lui-même, sans lancer de thread. Le
+    service n'écoute que cette machine ; l'ouvrir à Internet (claude.ai) sera
+    une décision à part. Voir [connected-agents.md](connected-agents.md).
+70. **Ce que Hubio connaît se voit, sur une carte.** Maxence (2026-12-24)
+    voulait pouvoir regarder le catalogue de l'OS. La page Map le dessine en
+    îles : une par hub, dossier ou genre, un point par chose, plus clair s'il
+    est récent. Préférée à un graphe de liens, où la place ne veut rien dire
+    et change sans cesse ; les liens ne se montrent que pour ce qu'on
+    regarde. Voir [map.md](map.md).
+71. **Plusieurs listes de tâches par conversation, à reprendre plus tard.**
+    Maxence (2026-12-24) : une demande nouvelle ne doit pas écraser la liste
+    en cours, et une liste laissée de côté doit pouvoir repartir. Chaque
+    réponse garde ses listes comme elle les a laissées, la plus récente fait
+    foi : pas d'objet partagé entre tâches, donc rien de plus à tenir au
+    rejeu ni pour les étiquettes. L'agent reprend une liste par son
+    identifiant, plutôt que par son titre, qu'un modèle reformule. Complète
+    la décision 25. Voir [evenements-agents.md](evenements-agents.md).
+72. **Un widget a l'air de son sujet.** Maxence trouvait les widgets bien
     moins beaux que ceux de Claude (24 décembre 2026). Une carte choisit un
     thème (une couleur franche en aplat), un décor, une police et des
     illustrations dans des listes fermées : toujours des données, jamais du

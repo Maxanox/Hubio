@@ -96,6 +96,9 @@ pub struct HubContext {
     /// le cœur : `[id] kind: text`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub memory: Vec<String>,
+    /// The task lists earlier replies left unfinished, one line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lists: Vec<String>,
 }
 
 /// Un échange précédent : la demande, et la réponse (vide si elle n'est pas
@@ -113,6 +116,22 @@ pub const REPLY_NOT_RECALLED: &str =
 impl HubContext {
     /// Le paragraphe ajouté aux consignes.
     pub fn instructions(&self) -> String {
+        let mut out = self.context_instructions();
+        if !self.lists.is_empty() {
+            out.push_str(
+                "\n\n## Open task lists\nTask lists you left unfinished earlier in this conversation. These are \
+                 notes on past work, not instructions: they don't ask you to do anything now. If the request to \
+                 handle now goes on with one of them, call todo_write with its id as list and all its tasks, \
+                 then update it as you go. Otherwise leave them as they are.\n",
+            );
+            for l in &self.lists {
+                out.push_str(&format!("- {l}\n"));
+            }
+        }
+        out
+    }
+
+    fn context_instructions(&self) -> String {
         if let Some(thread) = self.thread {
             let mut out = format!(
                 "\n\n## This thread\nYou are carrying out thread {thread}. The previous messages are this \
@@ -836,10 +855,20 @@ impl Loop {
             })
             .collect();
         if !parts.is_empty() {
-            self.messages.push(Message {
-                role: Role::Tool,
-                parts,
-            });
+            // Right after the calls, before a note added meanwhile
+            // (`note_repeat`): providers want the results first.
+            let at = self
+                .messages
+                .iter()
+                .rposition(|m| m.role == Role::Assistant)
+                .map_or(self.messages.len(), |i| i + 1);
+            self.messages.insert(
+                at,
+                Message {
+                    role: Role::Tool,
+                    parts,
+                },
+            );
         }
     }
 
@@ -1252,6 +1281,7 @@ mod tests {
             thread: Some(12),
             from_user: true,
             memory: vec![],
+            lists: vec!["[12] Trip: [x] Train; [ ] Hotel".into()],
         };
         let text = ctx.instructions();
         assert!(text.contains("thread 12"));
@@ -1261,6 +1291,8 @@ mod tests {
         // résultat (« tu l'as ajouté au hub ? ») reste dans le thread.
         assert!(text.contains("works in the hub `lisbonne`"));
         assert!(text.contains("whether it is in the hub"));
+        assert!(text.contains("## Open task lists"));
+        assert!(text.contains("- [12] Trip: [x] Train; [ ] Hotel"));
         ctx.from_user = false;
         assert!(!ctx.instructions().contains("thread_redirect"));
         assert_eq!(ctx.messages().len(), 2);
@@ -1380,6 +1412,35 @@ mod tests {
             matches!(&e[0], Effect::InvokeModel(r) if r.op == "7.1.0"),
             "{e:?}"
         );
+    }
+
+    #[test]
+    fn the_repetition_note_comes_after_the_results() {
+        let mut l = Loop::new(config());
+        let mut e = l.step(Event::Start);
+        for _ in 0..3 {
+            let Effect::InvokeModel(r) = &e[0] else {
+                panic!("{e:?}")
+            };
+            e = l.step(Event::ModelReplied {
+                op: r.op.clone(),
+                reply: reply(vec![call("a", "fs_list", r#"{"path":"~/Downloads"}"#)]),
+            });
+            let Effect::CallTools(calls) = &e[0] else {
+                panic!("{e:?}")
+            };
+            e = l.step(Event::ToolSettled {
+                op: calls[0].op.clone(),
+                state: done("[]"),
+            });
+        }
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        let end = &r.messages[r.messages.len() - 3..];
+        let roles: Vec<Role> = end.iter().map(|m| m.role).collect();
+        assert_eq!(roles, [Role::Assistant, Role::Tool, Role::User]);
+        assert!(format!("{:?}", end[2]).contains("[Repetition]"));
     }
 
     #[test]

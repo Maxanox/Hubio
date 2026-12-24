@@ -35,11 +35,14 @@ use crate::core::{Core, Step, budget_reason};
 use crate::journal::blob_ref;
 use crate::labels;
 use crate::policy::Decision;
-use crate::protocol::{Labels, RequestState, Response, TaskEvent, TaskId};
+use crate::protocol::{Labels, Response, TaskEvent, TaskId};
 use crate::safety::{Cell, Choice};
 
 /// Délai d'un appel de modèle par défaut.
 pub const DEFAULT_TIMEOUT_MS: u32 = 120_000;
+/// The same in the cloud, where a large model may think for minutes; giving
+/// up early would pay for the call and lose the reply.
+pub const CLOUD_TIMEOUT_MS: u32 = 240_000;
 
 /// État du relais.
 #[derive(Default)]
@@ -163,24 +166,7 @@ impl Core {
     /// La carte « Send to the cloud? » d'une tâche privée sans modèle local :
     /// une demande en attente (une seule par tâche), que la boucle attend
     /// avant de refaire la même op.
-    fn ask_cloud_consent(
-        &mut self,
-        component: &ComponentId,
-        task: TaskId,
-        op: &str,
-    ) -> anyhow::Result<Step> {
-        let capability: Capability = crate::core::CLOUD_PRIVATE.parse()?;
-        if let Some(request) = self.requests.iter().find_map(|(id, (p, state))| {
-            (p.task == task
-                && p.capability == capability
-                && matches!(state, RequestState::Pending { .. }))
-            .then_some(*id)
-        }) {
-            return reply(ModelState::Pending {
-                request,
-                reason: "waiting for your answer: send this task to the cloud?".into(),
-            });
-        }
+    fn ask_cloud_consent(&mut self, component: &ComponentId, task: TaskId) -> anyhow::Result<Step> {
         let t = self.task(task)?;
         let read = match (&t.untrusted_from, t.labels.untrusted) {
             (Some(from), true) => format!("your private files and untrusted content ({from})"),
@@ -191,27 +177,17 @@ impl Core {
             "This task read {read} and there is no local model: send it to the cloud model \
              chosen in Settings to continue? Only for this task."
         );
-        let request = self.next_request;
-        let state = RequestState::Pending {
-            request,
-            reason: "private task without a local model".into(),
-        };
-        let hash = self.journal.put_blob(&reason)?;
-        self.emit(
+        let (request, new) = self.cloud_consent_card(
+            component,
             task,
-            "capability_requested",
-            json!({"request": request, "component": component, "capability": capability,
-                   "reason": blob_ref(&hash), "state": state}),
+            &reason,
+            "private task without a local model",
         )?;
-        self.audit(
-            component.as_str(),
-            json!({"type": "capability_requested", "request": request, "task": task, "op": op,
-                   "capability": capability, "reason": reason}),
-        )?;
-        self.audit(
-            "core",
-            json!({"type": "decision", "request": request, "decision": "ask", "why": "private task without a local model"}),
-        )?;
+        let reason = if new {
+            reason
+        } else {
+            "waiting for your answer: send this task to the cloud?".into()
+        };
         reply(ModelState::Pending { request, reason })
     }
 
@@ -345,7 +321,7 @@ impl Core {
                     && !(t.labels.untrusted
                         && self.policy.safety.get(Cell::ModelBoth) == Choice::Deny) =>
             {
-                return self.ask_cloud_consent(component, task, &op);
+                return self.ask_cloud_consent(component, task);
             }
             Err(reason) => {
                 let reason = if t.cloud_consent == Some(false) {
@@ -509,10 +485,10 @@ impl Core {
             messages,
             tools,
             max_output_tokens,
-            timeout_ms: if self.models.timeout_ms == 0 {
-                DEFAULT_TIMEOUT_MS
-            } else {
-                self.models.timeout_ms
+            timeout_ms: match (self.models.timeout_ms, location) {
+                (0, Location::Cloud) => CLOUD_TIMEOUT_MS,
+                (0, Location::Local) => DEFAULT_TIMEOUT_MS,
+                (chosen, _) => chosen,
             },
         };
 

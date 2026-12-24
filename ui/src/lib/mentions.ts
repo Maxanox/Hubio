@@ -49,6 +49,14 @@ const chosenObjects = new Map<string, CitedObject>();
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Names an object in a message as if it had been chosen in the menu: what
+ *  to write in the field (`encoder` turns it into the object's tag). */
+export function mention(object: CitedObject, sign: Sign): string {
+	const label = net(object.label) || object.tag;
+	chosenObjects.set(sign + label, { ...object, label });
+	return sign + label;
+}
+
 /** Remplace chaque « @Nom » ou « #Nom » choisi dans le menu par la balise
  *  de l'objet, en une passe : les plus longs d'abord (« #Budget 2027 » avant
  *  « #Budget »), seulement en mot entier (« #Budgets » reste du texte), et

@@ -1,28 +1,48 @@
 <script lang="ts">
 	// La liste de tâches qu'un agent publie (outil todo_write) : où il en
 	// est d'un travail long. Trois états : à faire (cercle en pointillé), en
-	// cours (anneau qui tourne), fait (coché, titre barré).
-	import type { TodoItem } from '#lib';
+	// cours (anneau qui tourne), fait (coché, titre barré). Une conversation
+	// peut en avoir plusieurs, chacune avec son titre (#lib/todo-lists.ts).
+	import type { TodoList } from '#lib/agent-events.js';
+	import { doneCount as countDone } from '#lib/todo-lists.js';
 
 	let {
-		items,
+		list,
+		/** Picked up from an earlier reply. */
+		resumed = false,
 		/** Une carte restée dans l'historique : plus rien n'y tourne. */
 		frozen = false
-	}: { items: TodoItem[]; frozen?: boolean } = $props();
+	}: { list: TodoList; resumed?: boolean; frozen?: boolean } = $props();
 
-	const doneCount = $derived(items.filter((i) => i.status === 'done').length);
+	const items = $derived(list.items);
+	const doneCount = $derived(countDone(list));
+	/** Left unfinished: a later reply can go on with it. */
+	const paused = $derived(frozen && doneCount < items.length);
+
+	/** A long list folds to its first lines; it starts open. */
+	const FOLDED = 5;
+	let folded = $state(false);
+	const foldable = $derived(items.length > FOLDED + 2);
+	const shown = $derived(foldable && folded ? items.slice(0, FOLDED) : items);
 </script>
 
-<section class="todo" aria-label="Agent tasks: {doneCount} of {items.length} done">
+<section class="todo" data-list={list.id} aria-label="{list.title ?? 'Agent tasks'}: {doneCount} of {items.length} done">
+	{#if list.title || resumed || paused}
+		<header>
+			<span class="name">{list.title ?? 'Tasks'}</span>
+			{#if paused}<span class="state">Paused</span>{:else if resumed && !frozen}<span class="state">Picked up again</span>{/if}
+			<span class="count">{doneCount}/{items.length}</span>
+		</header>
+	{/if}
 	<ul>
-		{#each items as item, i (i)}
+		{#each shown as item, i (i)}
 			<li class={item.status}>
 				{#if item.status === 'done'}
 					<span class="mark done" aria-hidden="true">
-						<svg viewBox="0 0 12 12" data-n="todo-{i}"><path d="M3 6.2 5.2 8.4 9 4.2" /></svg>
+						<svg viewBox="0 0 12 12" data-n="todo-{list.id}-{i}"><path d="M3 6.2 5.2 8.4 9 4.2" /></svg>
 					</span>
 				{:else if item.status === 'in_progress'}
-					<span class={['mark', 'ongoing', !frozen && 'hb-spin']} aria-hidden="true"></span>
+					<span class={['mark', 'ongoing', frozen ? 'still' : 'hb-spin']} aria-hidden="true"></span>
 				{:else}
 					<span class="mark" aria-hidden="true"></span>
 				{/if}
@@ -30,6 +50,9 @@
 			</li>
 		{/each}
 	</ul>
+	{#if foldable}
+		<button class="fold" aria-expanded={!folded} onclick={() => (folded = !folded)}>{folded ? `Show all ${items.length}` : 'Show less'}</button>
+	{/if}
 </section>
 
 <style>
@@ -39,6 +62,44 @@
 		border-radius: var(--hb-radius-md);
 		background: var(--hb-surface);
 		border: 1px solid var(--hb-line);
+	}
+	header {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+		margin-bottom: 0.5rem;
+		font-size: var(--hb-text-sm);
+		line-height: 1.45;
+	}
+	.name {
+		flex: 1;
+		min-width: 0;
+		font-weight: 500;
+		color: var(--hb-text);
+	}
+	.state,
+	.count {
+		flex: none;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.count {
+		font-variant-numeric: tabular-nums;
+	}
+	.fold {
+		margin: 0.5rem 0 0 1.5rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		font-family: inherit;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-3);
+		cursor: pointer;
+		transition: color var(--hb-motion-1) var(--hb-ease-out);
+	}
+	.fold:hover,
+	.fold:focus-visible {
+		color: var(--hb-text);
 	}
 	ul {
 		display: flex;
@@ -80,6 +141,11 @@
 	.mark.ongoing {
 		border-style: solid;
 		border-color: var(--hb-accent);
+		border-right-color: transparent;
+	}
+	/* Left where it was: no longer the accent of something under way. */
+	.mark.still {
+		border-color: var(--hb-text-3);
 		border-right-color: transparent;
 	}
 	.mark.done {
