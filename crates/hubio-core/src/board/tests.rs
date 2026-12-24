@@ -124,7 +124,7 @@ fn hubio_composes_and_new_things_still_show() {
     s.days = vec![day("e1", "Move", 60, true, true)];
     let files = [doc("List", 1, LIST), doc("Notes", 2, "Some words.")];
     let tiles = tiles_of(&s, &files);
-    let tokens = tokens_of(&s, &tiles);
+    let tokens = tokens_of(&s, &tiles, &names_of(&tiles));
     assert_eq!(tokens["days"].0, "60");
     assert_eq!(tokens["steps.left"].1, 2.0);
     let mut board = Board::default();

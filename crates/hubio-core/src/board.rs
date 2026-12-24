@@ -107,7 +107,14 @@ pub struct Composition {
     pub left_out: Vec<String>,
     #[serde(default)]
     pub cards: BTreeMap<String, Card>,
+    /// The tile each family of tokens (`steps`, `money2`) stood for when it
+    /// was written: another list never takes its place.
+    #[serde(default)]
+    bound: Names,
 }
+
+/// A family of tokens, and the tile its figures come from.
+type Names = BTreeMap<String, String>;
 
 /// One hub's overview.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -117,6 +124,9 @@ pub struct Board {
     /// The one before, for Undo.
     #[serde(default)]
     pub before: Option<Composition>,
+    /// The pass that took its place.
+    #[serde(default)]
+    before_task: Option<TaskId>,
     /// The user lets what this hub's files say go to the cloud model for its
     /// overview, without asking each time.
     #[serde(default)]
@@ -162,6 +172,9 @@ pub struct Boards {
     /// What the Home was told of each hub last, for Hubio's passes there.
     #[serde(skip)]
     glances: BTreeMap<String, Value>,
+    /// The Home's brief already said to be out of date.
+    #[serde(skip)]
+    home_told: Option<u64>,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -193,6 +206,14 @@ struct Day {
     about: bool,
     /// Its words may be told to a model.
     private: bool,
+}
+
+impl Day {
+    /// The day the hub is about: what is due "two weeks before" counts from
+    /// it, never from the next visit or call.
+    fn is_the_day(&self) -> bool {
+        self.event && self.about
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -459,7 +480,7 @@ fn noon(day: NaiveDate) -> Option<i64> {
 /// How many steps should be done by now, when the parts of the list count
 /// from the day.
 fn late_steps(steps: &Steps, day: Option<&Day>, now: u64) -> usize {
-    let Some(day) = day.filter(|d| d.event) else {
+    let Some(day) = day.filter(|d| d.is_the_day()) else {
         return 0;
     };
     steps
@@ -476,7 +497,7 @@ fn steps_data(steps: &Steps, day: Option<&Day>, now: u64) -> Value {
         .iter()
         .map(|st| {
             let mut v = json!(st);
-            if let (Some(lead), Some(d)) = (st.lead, day.filter(|d| d.event))
+            if let (Some(lead), Some(d)) = (st.lead, day.filter(|d| d.is_the_day()))
                 && let Some(by) = due(date(d.at_ms), lead)
             {
                 v["late"] = json!(by < date(now));
@@ -568,13 +589,13 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             .collect();
         then.sort_by_key(|d| d.at_ms);
         // What the lists say is to be done by then, part by part.
-        let mut marks: Vec<(NaiveDate, &str, usize)> = files
+        let mut marks: Vec<(NaiveDate, &str, usize, &str)> = files
             .iter()
-            .filter_map(|r| r.insight.steps.as_ref())
-            .flat_map(|st| &st.leads)
-            .filter_map(|(lead, name, n)| {
-                let by = due(date(day.filter(|d| d.event)?.at_ms), *lead)?;
-                (by >= date(now)).then_some((by, name.as_str(), *n))
+            .filter_map(|r| Some((r.insight.steps.as_ref()?, r.member.target.as_str())))
+            .flat_map(|(st, path)| st.leads.iter().map(move |l| (l, path)))
+            .filter_map(|((lead, name, n), path)| {
+                let by = due(date(day.filter(|d| d.is_the_day())?.at_ms), *lead)?;
+                (by >= date(now)).then_some((by, name.as_str(), *n, path))
             })
             .collect();
         marks.sort_by_key(|m| m.0);
@@ -584,8 +605,8 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             score,
             why: if late.is_empty() { "Coming up" } else { "Late" }.into(),
             data: json!({"day": day.map(shown), "late": late.len(),
-                         "marks": marks.iter().take(4).map(|(by, name, n)| json!({
-                             "name": name, "left": n, "by_ms": noon(*by)})).collect::<Vec<_>>(),
+                         "marks": marks.iter().take(4).map(|(by, name, n, path)| json!({
+                             "name": name, "left": n, "by_ms": noon(*by), "path": path})).collect::<Vec<_>>(),
                          "then": then.iter().take(5).map(|d| shown(d)).collect::<Vec<_>>()}),
         });
     }
@@ -708,9 +729,35 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
     out
 }
 
+/// The families of tokens, in the order of the tiles' names.
+fn names_of(tiles: &[Tile]) -> Names {
+    let mut named: Vec<&Tile> = tiles.iter().collect();
+    named.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut out = Names::new();
+    for t in named {
+        let Some(kind) = family(t.block.kind) else {
+            continue;
+        };
+        let n = seen.entry(kind).or_insert(0);
+        *n += 1;
+        out.insert(if *n == 1 { kind.to_owned() } else { format!("{kind}{n}") }, t.id.clone());
+    }
+    out
+}
+
+fn family(kind: BlockKind) -> Option<&'static str> {
+    match kind {
+        BlockKind::Steps => Some("steps"),
+        BlockKind::Figures => Some("money"),
+        BlockKind::States => Some("answers"),
+        _ => None,
+    }
+}
+
 /// The figures of the hub that can be named. The first list, budget and
 /// table give `steps.*`, `money.*`, `answers.*`; the next ones `steps2.*`…
-fn tokens_of(s: &Snapshot, tiles: &[Tile]) -> Tokens {
+fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
     let mut t = Tokens::new();
     let mut put = |k: String, n: f64| {
         t.insert(k, (format!("{n}"), n));
@@ -718,21 +765,14 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile]) -> Tokens {
     if let Some(d) = main_day(s) {
         put("days".into(), days_to(s.now, d.at_ms) as f64);
     }
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     let mut texts: Vec<(String, String, f64)> = Vec::new();
-    // In the order of the names: the same from one time to the next.
-    let mut named: Vec<&Tile> = tiles.iter().collect();
-    named.sort_by(|a, b| a.id.cmp(&b.id));
-    for tile in named {
-        let kind = match tile.block.kind {
-            BlockKind::Steps => "steps",
-            BlockKind::Figures => "money",
-            BlockKind::States => "answers",
-            _ => continue,
+    for (of, id) in names {
+        let Some(tile) = tiles.iter().find(|t| t.id == *id) else {
+            continue;
         };
-        let n = seen.entry(kind).or_insert(0);
-        *n += 1;
-        let of = if *n == 1 { kind.to_owned() } else { format!("{kind}{n}") };
+        let Some(kind) = family(tile.block.kind) else {
+            continue;
+        };
         let num = |k: &str| tile.data[k].as_f64();
         match kind {
             "steps" => {
@@ -902,9 +942,10 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
 }
 
 /// A hub in one look, and how pressing it is.
-fn look(s: &Snapshot) -> (f64, Value) {
+fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
     let files = read_files(s);
-    let tiles = tiles_of(s, &files);
+    let mut tiles = tiles_of(s, &files);
+    tiles.retain(|t| !hidden.contains(&t.id));
     let score = |t: &Tile| match t.block.kind {
         // The Home has the threads already.
         BlockKind::Threads | BlockKind::Member | BlockKind::Resources | BlockKind::Web => 0.0,
@@ -932,7 +973,12 @@ fn look(s: &Snapshot) -> (f64, Value) {
     let share = tiles.iter().find(|t| t.block.kind == BlockKind::Steps).map(|t| {
         json!({"done": t.data["done"], "all": t.data["all"]})
     });
+    let open = first
+        .as_ref()
+        .and_then(|f| f["text"].as_str())
+        .or(call.first().copied());
     let v = json!({
+        "key": open.map(|w| format!("{:x}", hash(w))),
         "hub": s.hub.id, "name": s.hub.name, "day": day, "steps": share, "first": first,
         "call": call,
         // The days have their own place.
@@ -950,7 +996,10 @@ fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
             let d = &t.data;
             match t.block.kind {
                 BlockKind::Next => format!("{} {}", d["day"]["id"], d["late"]),
-                BlockKind::Steps => format!("{} {} {} {}", t.id, d["all"], d["done"], d["late"]),
+                BlockKind::Steps => {
+                    format!("{} {} {} {} {}", t.id, d["all"], d["done"], d["late"], d["next"][0]["text"])
+                }
+                BlockKind::States => format!("{} {} {:?}", t.id, d["all"], waiting_names(d)),
                 BlockKind::Figures => format!("{} {} {} {}", t.id, d["planned"], d["spent"], d["cap"]),
                 BlockKind::Threads => s
                     .threads
@@ -1096,7 +1145,12 @@ struct Standing {
 fn view(s: &Snapshot, board: &Board, now: &Standing) -> (Value, u64, bool) {
     let files = read_files(s);
     let all = tiles_of(s, &files);
-    let tokens = tokens_of(s, &all);
+    let visible: Vec<Tile> = all
+        .iter()
+        .filter(|t| !board.hidden.contains(&t.id))
+        .cloned()
+        .collect();
+    let tokens = tokens_of(s, &visible, &board.now.bound);
     let signature = signature(s, &all);
     let glance = glance(s, &all);
     let own = s.hub.blocks.as_ref().filter(|b| !b.is_empty());
@@ -1112,7 +1166,10 @@ fn view(s: &Snapshot, board: &Board, now: &Standing) -> (Value, u64, bool) {
         None => composed,
     };
     let open = subjects(&all, false);
-    let stale = (board.now.brief.as_ref()).is_some_and(|b| b.about.iter().any(|a| !open.contains(a)));
+    let stale = (board.now.brief.as_ref()).is_some_and(|b| {
+        b.about.iter().any(|a| !open.contains(a))
+            || std::iter::once(&b.headline).chain(&b.points).any(|l| fill(l, &tokens).is_err())
+    });
     let brief = board.now.brief.as_ref().filter(|_| !stale).and_then(|b| {
         // Yesterday's words are not today's.
         let fresh = days_to(b.at_ms, s.now) == 0;
@@ -1284,10 +1341,13 @@ impl Core {
         let snapshots = hubs
             .into_iter()
             .take(MAX_GLANCES)
-            .map(|h| self.board_snapshot(&h.id, now))
+            .map(|h| {
+                let hidden = self.boards.hubs.get(&h.id).map(|b| b.hidden.clone());
+                Ok((self.board_snapshot(&h.id, now)?, hidden.unwrap_or_default()))
+            })
             .collect::<anyhow::Result<Vec<_>>>()?;
         Ok(Step::Work(Work::new(move || {
-            let mut all: Vec<(f64, Value)> = snapshots.iter().map(look).collect();
+            let mut all: Vec<(f64, Value)> = snapshots.iter().map(|(s, hidden)| look(s, hidden)).collect();
             all.sort_by(|a, b| b.0.total_cmp(&a.0));
             let list: Vec<Value> = all.into_iter().map(|(_, v)| v).collect();
             Box::new(move |core| {
@@ -1299,7 +1359,10 @@ impl Core {
                 let done = points
                     .filter_map(|p| Some((p.hub.as_deref()?, p.first.clone())))
                     .any(|(hub, first)| first.is_some() && first != core.hub_first(hub));
-                if done {
+                // Said once: the brief is off the page until it is written again.
+                let said = core.home.brief.as_ref().map(|b| b.updated_ms);
+                if done && core.boards.home_told != said {
+                    core.boards.home_told = said;
                     core.home_note_event("what the brief said to do first is done");
                 }
                 Response::ok(json!({"hubs": list}))
@@ -1333,11 +1396,10 @@ impl Core {
                     "days_left": g["day"]["days"], "no_answer_from": g["call"]}))
     }
 
-    /// What is to be done first in a hub, as the Home was told last.
+    /// What is to be done first in a hub, as the Home was told last: a mark
+    /// to know it again, not its words.
     pub(crate) fn hub_first(&self, id: &str) -> Option<String> {
-        let g = self.boards.glances.get(id)?;
-        let call = g["call"][0].as_str().map(|w| format!("? {w}"));
-        g["first"]["text"].as_str().map(str::to_owned).or(call)
+        self.boards.glances.get(id)?["key"].as_str().map(str::to_owned)
     }
 
     /// Something is late in a hub, as the Home was told last.
@@ -1360,7 +1422,7 @@ impl Core {
         // Read every few seconds while it is open: kept in memory, and on
         // the disk when Hubio runs.
         let b = self.boards.hubs.entry(id.to_owned()).or_default();
-        if b.seen != signature || !stale {
+        if b.seen != signature || !stale || b.stale_ms.is_none() {
             b.stale_ms = stale.then_some(now);
         }
         b.seen = signature;
@@ -1462,9 +1524,12 @@ impl Core {
             if running(self, b) || hub.archived {
                 return None;
             }
-            let looked = now.saturating_sub(b.seen_ms) < MINUTE && b.seen != b.signature;
+            // One pass for words out of date, not one after another.
+            let stale = b
+                .stale_ms
+                .is_some_and(|t| now.saturating_sub(t) >= STALE_WAIT_MS && b.last_run_ms < t);
+            let looked = now.saturating_sub(b.seen_ms) < MINUTE && (stale || b.seen != b.signature);
             let since = now.saturating_sub(b.last_run_ms);
-            let stale = b.stale_ms.is_some_and(|t| now.saturating_sub(t) >= STALE_WAIT_MS);
             let due = looked && !spent && (since >= MIN_GAP_MS || (stale && since >= STALE_GAP_MS));
             // Nothing to compose: an empty hub needs no words.
             let full = !hub.docs.is_empty()
@@ -1485,9 +1550,8 @@ impl Core {
             )?;
         }
         let description = format!(
-            "Compose the overview of the hub “{}” ({}). Call overview_get, then overview_set once. \
-             Then say in one line what you did.",
-            self.hub_name(&hub),
+            "Compose the overview of the hub the user has just opened ({}). Call overview_get, \
+             then overview_set once. Then say in one line what you did.",
             LocalTime::at(now).describe()
         );
         let id = self.next_task;
@@ -1573,19 +1637,24 @@ impl Core {
             .into_iter()
             .filter(|t| !board.hidden.contains(&t.id))
             .collect();
-        let tokens = tokens_of(&s, &tiles);
+        let tokens = tokens_of(&s, &tiles, &names_of(&tiles));
         let tells = self.board_tells(&board);
-        let mut told = false;
+        let from_outside = |path: &str| self.labels.of_path(path).untrusted;
+        // What it wrote before came from the same files.
+        let mut told = tells && board.now != Composition::default();
         let listed: Vec<Value> = tiles
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                let mut v = json!({"tile": i + 1, "shows": kind_said(t.block.kind),
-                       "name": title_of(t), "size": t.block.size, "why": t.why});
                 let outside = t.block.member.as_ref().is_some_and(|m| {
-                    matches!(m.kind, MemberKind::Doc | MemberKind::File)
-                        && self.labels.of_path(&m.target).untrusted
+                    matches!(m.kind, MemberKind::Doc | MemberKind::File) && from_outside(&m.target)
                 });
+                let mut v = json!({"tile": i + 1, "shows": kind_said(t.block.kind),
+                       "name": if outside { "(a file from outside)".into() } else { title_of(t) },
+                       "size": t.block.size});
+                if tells {
+                    v["why"] = json!(t.why);
+                }
                 let own = t.block.member.is_none()
                     || matches!(
                         t.block.kind,
@@ -1596,7 +1665,7 @@ impl Core {
                         v["says"] = json!("(something private)");
                     } else if !t.data.is_null() {
                         told = true;
-                        v["says"] = t.data.clone();
+                        v["says"] = told_of(&t.data, &from_outside);
                     }
                 } else if outside {
                     v["says"] = json!("(written outside Hubio: not told)");
@@ -1620,11 +1689,11 @@ impl Core {
             "hub": if words { json!({"name": s.hub.name, "for": s.hub.description}) } else { json!({"name": "(named outside Hubio)"}) },
             "now": LocalTime::at(now).describe(),
             "tiles": listed,
-            "start_here": tells.then(|| start_here(&s, &tiles, &|m| self.labels.of_path(&m.target).untrusted)),
+            "start_here": tells.then(|| start_here(&s, &tiles, &|m| from_outside(&m.target))),
             "tokens": values,
             "threads": {"waiting_for_the_user": count("waiting"), "working": count("working")},
-            "your_brief_now": board.now.brief.as_ref().map(|b| json!({"headline": b.headline, "points": b.points, "written": ago(now, b.at_ms)})),
-            "your_cards_now": board.now.cards.values().map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
+            "your_brief_now": board.now.brief.as_ref().filter(|_| tells).map(|b| json!({"headline": b.headline, "points": b.points, "written": ago(now, b.at_ms)})),
+            "your_cards_now": board.now.cards.values().filter(|_| tells).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
             "arranged_by_the_user": own.then_some("the tiles are the user's: write only the brief"),
             "note": if tells { "What the files say is here: use the tokens for every figure." }
                     else { "The user keeps what their files say from the model: you have the names and the tokens, not the values. Say only what stays true whatever they are." },
@@ -1701,7 +1770,7 @@ impl Core {
                 .map_err(|t| fault(format!("unknown token {{{t}}}: {}", known())))?;
             crate::user_widgets::parse_card(&filled).map_err(|e| fault(format!("{e:#}")))?;
             cards.insert(
-                format!("c{}", i + 1),
+                card_id(&c.name, i, &cards),
                 Card {
                     name: c.name.trim().to_owned(),
                     size: size(c.size.as_deref(), BlockSize::Small),
@@ -1733,6 +1802,7 @@ impl Core {
             order,
             left_out,
             cards,
+            bound: names_of(tiles),
         };
         if own {
             // The page is the user's: the widgets they kept stay as they are.
@@ -1742,7 +1812,10 @@ impl Core {
         }
         let before = std::mem::replace(&mut board.now, next);
         // Undo goes back to before this pass, not to its own first try.
-        board.before = Some(before);
+        if board.before_task != Some(task) {
+            board.before = Some(before);
+            board.before_task = Some(task);
+        }
         self.save_boards()
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         let _ = self.audit(
@@ -1755,6 +1828,35 @@ impl Core {
             labels: Labels::default(),
             undo: None,
         })
+    }
+}
+
+/// What a tile shows, without what comes from files from outside.
+fn told_of(data: &Value, outside: &dyn Fn(&str) -> bool) -> Value {
+    let mut v = data.clone();
+    if let Some(marks) = v["marks"].as_array_mut() {
+        marks.retain(|m| !m["path"].as_str().is_some_and(outside));
+    }
+    if let Some(targets) = v["targets"].as_array_mut() {
+        targets.retain(|t| !t.as_str().is_some_and(outside));
+    }
+    v
+}
+
+/// A card goes by its name: hiding one never hides another.
+fn card_id(name: &str, i: usize, cards: &BTreeMap<String, Card>) -> String {
+    let slug: String = fold(name)
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .chars()
+        .take(40)
+        .collect();
+    if slug.is_empty() || cards.contains_key(&slug) {
+        format!("{slug}-{}", i + 1)
+    } else {
+        slug
     }
 }
 

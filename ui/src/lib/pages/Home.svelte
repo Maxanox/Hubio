@@ -286,7 +286,7 @@
 	const done = $derived(
 		!!home?.brief?.points.some((p) => {
 			const g = p.first && glances.find((x) => x.hub === p.hub);
-			return g && (g.first?.text ?? (g.call[0] ? `? ${g.call[0]}` : undefined)) !== p.first;
+			return g && g.key !== p.first;
 		})
 	);
 	const brief = $derived(home?.brief && !answered && !done && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
@@ -449,9 +449,10 @@
 <!-- Le contenu de chaque genre de bloc ; la grille les pose dans l'ordre de
      l'arrangement (le sien, sinon celui par défaut). -->
 {#snippet matters(room: number)}
-	{#if lateHubs.length && room > 0}
+	{@const left = lateHubs.filter((g) => !brief?.points.some((p) => p.hub === g.hub))}
+	{#if left.length && room > 0}
 		<ul class="points">
-			{#each lateHubs.slice(0, room) as g (g.hub)}
+			{#each left.slice(0, room) as g (g.hub)}
 				<li>
 					<button onclick={() => goto(resolve('/hub') + '?id=' + encodeURIComponent(g.hub))}>
 						<span class="bullet late"></span>

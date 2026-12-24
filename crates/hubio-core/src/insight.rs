@@ -185,6 +185,11 @@ fn lead_of(heading: &str) -> Option<Lead> {
         .filter(|w| !w.is_empty())
         .collect();
     let has = |w: &str| words.contains(&w);
+    // "À" is no "a": the words as they are written.
+    let written = heading.to_lowercase();
+    let one = written
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| matches!(w, "un" | "une" | "one" | "a"));
     let before = has("before") || has("avant");
     let on_the_day = (has("jour") && has("j")) || folded.contains("the day") || folded.contains("moving day");
     if before {
@@ -207,11 +212,7 @@ fn lead_of(heading: &str) -> Option<Lead> {
             })
             .filter(|n| (1..=36).contains(n))
             .min()
-            // "à" is no "a": only one word may stand for the count.
-            .or_else(|| {
-                let one = ["un", "une", "one", "a"];
-                one.iter().any(|w| has(w)).then_some(1)
-            })?;
+            .or_else(|| (one || folded.contains("day before")).then_some(1))?;
         return Some(Lead {
             months: months * count,
             days: days * count,
@@ -251,10 +252,10 @@ fn steps_of(doc: &str) -> Option<Steps> {
                     let title = start.starts_with("# ");
                     part = (!title && !heading.is_empty())
                         .then(|| (unnumbered(&heading).to_owned(), lead_of(&heading)));
-                } else if let Some((_, said)) = box_of(line) {
+                } else if let Some((column, said)) = box_of(line) {
                     let nth = steps.all;
                     steps.all += 1;
-                    if !line[..line.len() - said.len()].contains("[ ]") {
+                    if !line[column..].starts_with("[ ]") {
                         steps.done += 1;
                         continue;
                     }
@@ -341,6 +342,25 @@ fn tables_of(doc: &str) -> Vec<Cells> {
     out
 }
 
+fn words(folded: &str) -> Vec<&str> {
+    folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// A line that adds up the others, or says what is left of them. "Solde
+/// traiteur" and "Sommier" are lines like the others.
+fn sums_up(folded: &str) -> bool {
+    let w = words(folded);
+    w.iter()
+        .any(|w| matches!(*w, "total" | "totaux" | "totals" | "subtotal" | "somme" | "sum"))
+        || (matches!(w.first(), Some(&("solde" | "reste" | "remaining" | "balance" | "left")))
+            && w.get(1).is_none_or(|x| {
+                matches!(*x, "a" | "to" | "restant" | "final" | "disponible" | "budget" | "left")
+            }))
+}
+
 fn any(folded: &str, words: &[&str]) -> bool {
     words.iter().any(|w| folded.contains(w))
 }
@@ -351,7 +371,6 @@ const NOT_AN_AMOUNT: &[&str] = &[
 ];
 const PLANNED: &[&str] = &[
     "plan", "budget", "prevu", "previs", "estim", "expected", "forecast", "alloue", "allocated",
-    "quote", "devis",
 ];
 const SPENT: &[&str] = &[
     "spent", "actual", "reel", "depens", "paid", "paye", "regle",
@@ -388,7 +407,14 @@ fn figures_of(cells: &Cells) -> Option<Figures> {
         })
     };
     let spent = column(SPENT, None);
-    let planned = column(PLANNED, spent).or_else(|| column(PRICE, spent));
+    // Prices side by side are a budget when they are added up, spent, or
+    // said to be expenses: three quotes for one job are not.
+    let expenses = any(&heads[label], &["depense", "expense", "poste", "categor", "item", "cost"])
+        || rows
+            .iter()
+            .any(|r| r.get(label).is_some_and(|x| sums_up(&fold(&x.0))));
+    let planned = column(PLANNED, spent)
+        .or_else(|| (expenses || spent.is_some()).then(|| column(PRICE, spent)).flatten());
     let main = planned.or(spent)?;
     let number = |r: &[(String, Option<f64>)], c: Option<usize>| c.and_then(|c| r.get(c)?.1);
     let mut cap = None;
@@ -399,14 +425,14 @@ fn figures_of(cells: &Cells) -> Option<Figures> {
             continue;
         }
         let said = fold(name);
-        let total = any(&said, &["total", "somme"]) || said == "sum";
+        let total = sums_up(&said);
         let budget = said.contains("budget");
         let whole = budget && (total || said == "budget" || any(&said, &["initial", "max", "allou", "alloc", "overall", "global"]));
         if whole {
             cap = cap.or(number(r, Some(main)));
             continue;
         }
-        if total || any(&said, &["solde", "reste", "remaining", "balance"]) || said == "left" {
+        if total {
             continue;
         }
         let part = Part {
@@ -446,19 +472,47 @@ fn figures_of(cells: &Cells) -> Option<Figures> {
     (!figures.parts.is_empty()).then_some(figures)
 }
 
-/// What an answer means: good, still to come, bad.
+/// What an answer means: good, still to come, bad. Read word by word:
+/// "Présent" is not "sent", and "non confirmé" not "confirmé".
 fn tone_of(said: &str) -> Tone {
     let f = fold(said);
-    let is = |list: &[&str]| list.iter().any(|w| f == *w);
-    if is(&["no", "non", "ko"])
-        || any(&f, &["refus", "declin", "annul", "cancel", "blocked", "bloque", "late", "retard", "absent", "failed", "rejet", "reject"])
+    let w = words(&f);
+    let is = |list: &[&str]| w.iter().any(|w| list.contains(w));
+    let starts = |list: &[&str]| w.iter().any(|w| list.iter().any(|s| w.starts_with(s)));
+    if matches!(f.as_str(), "no" | "non" | "ko") {
+        return Tone::Bad;
+    }
+    // "À confirmer", "to book".
+    if matches!(w.first(), Some(&("a" | "to" | "todo"))) || f.contains('?') {
+        return Tone::Waiting;
+    }
+    if is(&["not", "non", "pas", "no", "sans", "never", "jamais"]) {
+        return if is(&["coming", "vient", "viendra", "attending", "available", "disponible", "going"]) {
+            Tone::Bad
+        } else {
+            Tone::Waiting
+        };
+    }
+    if is(&["late", "lost", "perdu"])
+        || starts(&[
+            "refus", "declin", "annul", "cancel", "block", "bloqu", "retard", "absent", "fail",
+            "rejet", "reject", "unavail", "indispo", "overdue",
+        ])
     {
         Tone::Bad
-    } else if any(&f, &["attente", "pending", "wait", "maybe", "peut-etre", "to do", "todo", "a faire", "doing", "en cours", "progress", "not ", "pas ", "started", "invite", "envoye", "sent", "?"])
+    } else if is(&["sent", "doing", "maybe", "cours", "open", "ouvert"])
+        || starts(&[
+            "attente", "attend", "pending", "wait", "await", "peut", "progress", "start",
+            "commenc", "invit", "envoy", "unpaid", "impay", "incompl", "inachev", "unconfirm",
+            "tentative",
+        ])
     {
         Tone::Waiting
-    } else if is(&["yes", "oui", "ok", "x", "fait", "done"])
-        || any(&f, &["confirm", "accept", "termin", "done", "paid", "paye", "booked", "reserv", "present", "valid", "approved", "finished", "complete"])
+    } else if is(&["yes", "oui", "ok", "x", "fait", "faite", "done", "paid", "signed", "signe"])
+        || starts(&[
+            "confirm", "accept", "termin", "paye", "book", "reserv", "present", "valid",
+            "approv", "finish", "complet",
+        ])
     {
         Tone::Good
     } else {
@@ -690,5 +744,40 @@ mod tests {
         assert!(!of_doc("# Notes\n\nhello").empty);
         assert!(of_table(&cells(&[&["Item", "Price"], &["", ""]])).empty);
         assert!(of_table(&cells(&[])).empty);
+    }
+
+    /// What a reviewer found: a space after the words, accents, words in
+    /// other words, prices that are no budget.
+    #[test]
+    fn ordinary_words_are_not_taken_for_others() {
+        let s = of_doc("- [ ] Écrire au propriétaire \n- [x] Payé \n").steps.unwrap();
+        assert_eq!((s.done, s.all), (1, 2));
+        assert_eq!(lead_of("À faire avant le jour J"), None);
+        assert_eq!(lead_of("The day before"), Some(Lead { months: 0, days: 1 }));
+        for (said, tone) in [
+            ("À confirmer", Tone::Waiting),
+            ("Non confirmé", Tone::Waiting),
+            ("Unpaid", Tone::Waiting),
+            ("Impayé", Tone::Waiting),
+            ("Présent", Tone::Good),
+            ("Incomplete", Tone::Waiting),
+            ("Ne vient pas", Tone::Bad),
+            ("Not paid yet", Tone::Waiting),
+            ("Confirmé", Tone::Good),
+            ("En attente", Tone::Waiting),
+            ("Refusé", Tone::Bad),
+        ] {
+            assert_eq!(tone_of(said), tone, "{said}");
+        }
+        let quotes = cells(&[&["Mover", "Quote"], &["Alpha", "800 €"], &["Beta", "950 €"]]);
+        assert_eq!(of_table(&quotes).figures, None);
+        let budget = cells(&[
+            &["Poste", "Prévu"],
+            &["Solde traiteur", "3000 €"],
+            &["Sommier", "400 €"],
+            &["Total", "3400 €"],
+        ]);
+        let f = of_table(&budget).figures.unwrap();
+        assert_eq!((f.planned, f.lines), (Some(3400.0), 2));
     }
 }

@@ -254,8 +254,8 @@ pub struct BriefPoint {
     pub thread: Option<TaskId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
-    /// What was to be done first in that hub when it was written: once it is
-    /// done, the brief is out of date.
+    /// What was to be done first in that hub when it was written (a mark, not
+    /// the words): once it is done, the brief is out of date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -266,6 +266,9 @@ pub struct BriefPoint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Brief {
     pub headline: String,
+    /// Written knowing what the user's files say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub subline: String,
     #[serde(default)]
@@ -1015,7 +1018,14 @@ impl Core {
                    "note": "the user asked you: do what they asked; pinned blocks still never move"})
         };
         let waiting = self.waiting_requests();
+        // Its words come from the user's files: only for a pass that may know
+        // them.
+        let hold = |b: &Brief| b.private && !(scheduled && self.hubs_told());
         let brief = self.home.brief.as_ref().map(|b| {
+            if hold(b) {
+                return json!({"headline": "(written from what the user's files say: not told)",
+                              "written": ago(now, b.updated_ms)});
+            }
             let mut v = json!({"headline": b.headline, "subline": b.subline, "points": b.points,
                    "written": ago(now, b.updated_ms)});
             if b.approvals.iter().any(|r| !waiting.contains(r)) {
@@ -1035,7 +1045,8 @@ impl Core {
         }
         let told = facts["hubs"]
             .as_array()
-            .is_some_and(|l| l.iter().any(|h| !h["now"].is_null()));
+            .is_some_and(|l| l.iter().any(|h| !h["now"].is_null()))
+            || self.home.brief.as_ref().is_some_and(|b| b.private && !hold(b));
         let output = json!({
             "now": local.describe(),
             "blocks": shown,
@@ -1334,9 +1345,19 @@ impl Core {
                         .is_some_and(|x| self.thread_status(x) == "done")
                 })
         };
+        // A point that names a hub is about it, said or not.
+        let about = |p: &hubio_tools::home::BriefPoint| {
+            p.hub.clone().or_else(|| {
+                let named = |h: &&crate::hubs::Hub| {
+                    p.thread.is_none() && !h.archived && !h.name.is_empty() && p.text.contains(&h.name)
+                };
+                self.hubs.hubs.values().find(named).map(|h| h.id.clone())
+            })
+        };
         let late = self.hubs_late();
         self.home.brief = Some(Brief {
             headline: a.headline.trim().to_owned(),
+            private: self.tasks.get(&task).is_some_and(|t| t.labels.private),
             // Not while something is late.
             subline: if late && a.subline.to_lowercase().contains("on track") {
                 String::new()
@@ -1350,8 +1371,8 @@ impl Core {
                 .map(|p| BriefPoint {
                     text: p.text.trim().to_owned(),
                     thread: p.thread.map(|t| self.thread_root(t).unwrap_or(t)),
-                    first: p.hub.as_deref().and_then(|h| self.hub_first(h)),
-                    hub: p.hub.clone(),
+                    first: about(p).and_then(|h| self.hub_first(&h)),
+                    hub: about(p),
                     waiting: p.waiting,
                 })
                 .collect(),

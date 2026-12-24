@@ -82,6 +82,8 @@ export interface Board {
 
 /** A hub in one look (`hub_glances`), the most pressing first. */
 export interface HubGlance {
+	/** A mark for what is to be done first: another once it is done. */
+	key?: string | null;
 	hub: string;
 	name: string;
 	day: { title: string; days: number; at_ms: number; event: boolean } | null;
