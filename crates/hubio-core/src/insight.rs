@@ -135,6 +135,9 @@ pub struct Insight {
     pub figures: Option<Figures>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub states: Option<States>,
+    /// What it says is to be done by a day.
+    #[serde(skip)]
+    pub promises: Vec<Promise>,
     /// There is nothing in it yet.
     pub empty: bool,
     /// How a doc begins, without its title.
@@ -599,6 +602,131 @@ fn states_of(cells: &Cells) -> Option<States> {
     })
 }
 
+/// Something a doc says is to be done by a day: "Send her two ideas before
+/// 29 December".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Promise {
+    /// What, without the day.
+    pub text: String,
+    pub day: u32,
+    pub month: u32,
+    /// Absent when the doc doesn't say it.
+    pub year: Option<i32>,
+}
+
+const MONTHS: [&[&str]; 12] = [
+    &["january", "janvier", "jan"],
+    &["february", "fevrier", "feb", "fev"],
+    &["march", "mars", "mar"],
+    &["april", "avril", "apr", "avr"],
+    &["may", "mai"],
+    &["june", "juin", "jun"],
+    &["july", "juillet", "jul", "juil"],
+    &["august", "aout", "aug"],
+    &["september", "septembre", "sep", "sept"],
+    &["october", "octobre", "oct"],
+    &["november", "novembre", "nov"],
+    &["december", "decembre", "dec"],
+];
+
+/// A day written in full, at the start of `w`: "Tuesday 29 December",
+/// "January 15th, 2027", "le 1er mars". "Friday" alone is not one: it
+/// depends on the day it was written.
+fn day_in(w: &[&str]) -> Option<(u32, u32, Option<i32>)> {
+    let skipped = w
+        .iter()
+        .take_while(|x| {
+            matches!(**x, "the" | "le" | "of")
+                || [
+                    "mon", "tue", "wed", "thu", "fri", "sat", "sun", "lundi", "mardi", "mercredi",
+                    "jeudi", "vendredi", "samedi", "dimanche",
+                ]
+                .iter()
+                .any(|d| x.starts_with(d))
+        })
+        .count();
+    let w = w.get(skipped..)?;
+    let number = |x: &str| -> Option<u32> {
+        let digits = x.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let rest = &x[digits.len()..];
+        (matches!(rest, "" | "st" | "nd" | "rd" | "th" | "er"))
+            .then(|| digits.parse().ok())
+            .flatten()
+            .filter(|n| (1..=31).contains(n))
+    };
+    let month = |x: &str| MONTHS.iter().position(|m| m.contains(&x)).map(|m| m as u32 + 1);
+    let (a, b) = (*w.first()?, *w.get(1)?);
+    let after = if b == "of" { *w.get(2)? } else { b };
+    let (day, month, used) = match (number(a), month(after)) {
+        (Some(d), Some(m)) => (d, m, if b == "of" { 3 } else { 2 }),
+        _ => (number(b)?, month(a)?, 2),
+    };
+    let year = w
+        .get(used)
+        .and_then(|y| y.parse::<i32>().ok())
+        .filter(|y| (2000..2100).contains(y));
+    Some((day, month, year))
+}
+
+/// What a doc promises, in its order. What is ticked is done.
+fn promises_of(doc: &str) -> Vec<Promise> {
+    const BY: &[&str] = &[
+        "before", "by", "until", "due", "deadline", "avant", "ici", "pour", "echeance", "limite",
+    ];
+    let mut out: Vec<Promise> = Vec::new();
+    let lines = doc.lines().map(str::trim).filter(|l| {
+        !l.starts_with(['#', '|', '>']) && !l.contains("[x]") && !l.contains("[X]")
+    });
+    for said in lines.flat_map(|l| l.split_inclusive(". ")) {
+        let said = plain(said.trim_start_matches(['-', '*', '+', '[', ']', ' ']));
+        let said = said.trim().trim_end_matches(['.', ';']);
+        // Each word, and where it is.
+        let mut at = 0;
+        let spans: Vec<(usize, String)> = said
+            .split(|c: char| !c.is_alphanumeric())
+            .map(|w| {
+                let from = at;
+                at += w.len();
+                at += said[at..].chars().next().map_or(0, char::len_utf8);
+                (from, fold(w))
+            })
+            .filter(|(_, w)| !w.is_empty())
+            .collect();
+        let folded: Vec<&str> = spans.iter().map(|(_, w)| w.as_str()).collect();
+        let found = (1..folded.len()).find_map(|i| {
+            BY.contains(&folded[i])
+                .then(|| day_in(&folded[i + 1..]))
+                .flatten()
+                .map(|d| (i, d))
+        });
+        let Some((i, (day, month, year))) = found else {
+            continue;
+        };
+        // "due by", "d'ici le", "au plus tard avant".
+        let mut cut = i;
+        while cut > 1 && (BY.contains(&folded[cut - 1]) || folded[cut - 1] == "d") {
+            cut -= 1;
+        }
+        let text = said[..spans[cut].0]
+            .trim()
+            .trim_end_matches([',', ':', '-', '('])
+            .trim();
+        if text.chars().count() < 6 || out.iter().any(|p| p.text == text) {
+            continue;
+        }
+        out.push(Promise {
+            text: text.chars().take(120).collect(),
+            day,
+            month,
+            year,
+        });
+        if out.len() == 6 {
+            break;
+        }
+    }
+    out
+}
+
 /// What a Markdown doc says.
 pub fn of_doc(doc: &str) -> Insight {
     let tables = tables_of(doc);
@@ -616,6 +744,7 @@ pub fn of_doc(doc: &str) -> Insight {
         steps: steps_of(doc),
         figures: tables.iter().find_map(figures_of),
         states: tables.iter().find_map(states_of),
+        promises: promises_of(doc),
         empty: !words,
         short: start.chars().count() <= MAX_START && !start.is_empty(),
         start: start.chars().take(MAX_START).collect(),

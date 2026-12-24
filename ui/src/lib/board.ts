@@ -40,8 +40,15 @@ export interface BoardDay {
 	event: boolean;
 	days: number;
 }
+/** Something a doc of the hub says is to be done by a day. */
+export interface PromiseData extends BoardDay {
+	/** The doc that says it. */
+	path: string;
+}
 export interface NextData {
-	day?: BoardDay | null;
+	/** With a `path`: the hub has no date of its own, its first promise is. */
+	day?: BoardDay | PromiseData | null;
+	promises: PromiseData[];
 	late: number;
 	then: BoardDay[];
 	/** What the lists of the hub want done before the day. */

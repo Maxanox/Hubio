@@ -66,7 +66,7 @@ class AgendaStore {
 		await this.#calendars(done);
 		if (action.action === 'add') void this.#soon();
 		if (name)
-			this.#say('agenda:calendar', [{ text: name, data: true }, { text: ' is off the agenda' }], async () => {
+			this.say('agenda:calendar', [{ text: name, data: true }, { text: ' is off the agenda' }], async () => {
 				await this.#calendars(await core.calendars({ action: 'restore', id: action.action === 'remove' ? action.id : '' }));
 			});
 		return done.id;
@@ -105,7 +105,7 @@ class AgendaStore {
 			return item;
 		}
 		const at = item.at_ms === undefined ? '' : whenText(new Date(item.at_ms), !!item.all_day, null, session.now);
-		this.#say(
+		this.say(
 			'agenda:added',
 			[{ text: item.title, data: true }, { text: at ? ` · ${at}` : ' is in your agenda' }],
 			async () => {
@@ -122,13 +122,14 @@ class AgendaStore {
 		const { version } = await core.agendaMark(id, mark, minutes);
 		await this.read();
 		if (say && (mark === 'delete' || mark === 'done'))
-			this.#say(`agenda:${mark}`, [{ text: title, data: true }, { text: mark === 'done' ? ' is done' : ' is deleted' }], async () => {
+			this.say(`agenda:${mark}`, [{ text: title, data: true }, { text: mark === 'done' ? ' is done' : ' is deleted' }], async () => {
 				await core.agendaUndo(version);
 				await this.read();
 			});
 	}
 
-	#say(key: string, parts: { text: string; data?: boolean }[], undo: () => Promise<void>) {
+	/** In the bar, with Undo. */
+	say(key: string, parts: { text: string; data?: boolean }[], undo: () => Promise<void>) {
 		pulse.say({
 			key,
 			class: 'message',

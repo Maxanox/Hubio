@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Days, Local, Months, NaiveDate, TimeZone};
+use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate, TimeZone};
 use hubio_manifest::ComponentId;
 use hubio_protocol::protocol::{AgendaKind as Kind, BlockKind, BlockSize, HubBlock, HubMember, Labels, MemberKind};
 
@@ -244,6 +244,8 @@ struct Snapshot {
     page_ms: u64,
     /// The apps whose widget has something to say, and how much it matters.
     apps: Vec<(String, f64)>,
+    /// The promises the user has put away.
+    put_away: Vec<String>,
     ctx: Option<Arc<ToolContext>>,
 }
 
@@ -532,6 +534,40 @@ fn waiting_in(s: &States) -> usize {
         .sum()
 }
 
+/// What the docs of the hub promise for these days, the soonest first. What
+/// is past stays a few days: nobody said it was done.
+fn promised(s: &Snapshot, files: &[Read]) -> Vec<(NaiveDate, Value)> {
+    let today = date(s.now);
+    let mut out: Vec<(NaiveDate, Value)> = Vec::new();
+    for r in files.iter().filter(|r| r.member.kind == MemberKind::Doc) {
+        for p in &r.insight.promises {
+            let written = date(r.modified_ms);
+            // Without a year: the first one after it was written.
+            let on = match p.year {
+                Some(y) => NaiveDate::from_ymd_opt(y, p.month, p.day),
+                None => NaiveDate::from_ymd_opt(written.year(), p.month, p.day)
+                    .filter(|d| (written - *d).num_days() < 30)
+                    .or_else(|| NaiveDate::from_ymd_opt(written.year() + 1, p.month, p.day)),
+            };
+            let Some(on) = on.filter(|d| (-3..=60).contains(&(*d - today).num_days())) else {
+                continue;
+            };
+            let id = format!("promise:{:x}", hash(&format!("{} {on}", fold(&p.text))));
+            if s.put_away.contains(&id) || out.iter().any(|(_, v)| v["id"] == id) {
+                continue;
+            }
+            out.push((
+                on,
+                json!({"id": id, "title": p.text, "at_ms": noon(on), "day": on.to_string(), "all_day": true,
+                       "event": false, "days": (on - today).num_days(), "path": r.member.target}),
+            ));
+        }
+    }
+    out.sort_by_key(|(on, _)| *on);
+    out.truncate(4);
+    out
+}
+
 /// Everything worth showing, the most useful first.
 fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
     let now = s.now;
@@ -575,8 +611,14 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
         .iter()
         .filter(|d| !d.event && if d.all_day { days_to(now, d.at_ms) < 0 } else { d.at_ms < now })
         .collect();
-    if day.is_some() || !late.is_empty() {
-        let left = day.map(|d| days_to(now, d.at_ms));
+    let mut promises = promised(s, files);
+    if day.is_some() || !late.is_empty() || !promises.is_empty() {
+        let days = promises.first().map(|(on, _)| (*on - date(now)).num_days());
+        let left = day
+            .map(|d| days_to(now, d.at_ms))
+            .into_iter()
+            .chain(days)
+            .min();
         let score = match left {
             _ if !late.is_empty() => 0.95,
             Some(..=1) => 0.98,
@@ -607,12 +649,17 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             })
             .collect();
         marks.sort_by_key(|m| m.0);
+        // With no date of its own, the hub goes to the first thing promised.
+        let big = day
+            .map(shown)
+            .or_else(|| (late.is_empty() && !promises.is_empty()).then(|| promises.remove(0).1));
         out.push(Tile {
             id: "next".into(),
             block: block(BlockKind::Next, None, BlockSize::Small),
             score,
             why: if late.is_empty() { "Coming up" } else { "Late" }.into(),
-            data: json!({"day": day.map(shown), "late": late.len(),
+            data: json!({"day": big, "late": late.len(),
+                         "promises": promises.into_iter().map(|(_, p)| p).collect::<Vec<_>>(),
                          "marks": marks.iter().take(4).map(|(by, name, n, path)| json!({
                              "name": name, "left": n, "by_ms": noon(*by), "path": path})).collect::<Vec<_>>(),
                          "then": then.iter().take(5).map(|d| shown(d)).collect::<Vec<_>>()}),
@@ -915,6 +962,14 @@ fn fill_card(card: &Value, tokens: &Tokens) -> Result<Value, String> {
     })
 }
 
+/// The soonest thing a doc promises, in the data of the "next" tile.
+fn first_promise(data: &Value) -> Option<&Value> {
+    if data["day"]["path"].is_string() {
+        return Some(&data["day"]);
+    }
+    data["promises"].as_array()?.first()
+}
+
 /// What there is to know, when Hubio has not said it itself: facts only.
 fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
     let mut out = Vec::new();
@@ -935,6 +990,16 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
             BlockKind::Next => {
                 if let Some(n @ 1..) = t.data["late"].as_u64() {
                     say(many(n, "thing late", "things late"), "bad", &t.id);
+                }
+                if let Some(p) = first_promise(&t.data).filter(|p| p["days"].as_i64() <= Some(7)) {
+                    let by = match p["days"].as_i64().unwrap_or(0) {
+                        ..0 => "Was due".to_owned(),
+                        0 => "Due today".into(),
+                        1 => "Due tomorrow".into(),
+                        n => format!("Due in {n} days"),
+                    };
+                    let what = short(p["title"].as_str().unwrap_or_default(), 48);
+                    say(format!("{by}: {what}"), "soon", &t.id);
                 }
             }
             BlockKind::Steps => {
@@ -988,6 +1053,11 @@ fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
         BlockKind::Threads | BlockKind::Member | BlockKind::Resources | BlockKind::Web => 0.0,
         _ => t.score,
     };
+    // What was promised for these days goes before a step with no day.
+    let promise = tiles.iter().find_map(|t| {
+        let p = first_promise(&t.data).filter(|p| p["days"].as_i64() <= Some(7))?;
+        Some(json!({"text": p["title"], "path": p["path"], "late": false, "by_ms": p["at_ms"]}))
+    });
     let first = tiles.iter().find_map(|t| {
         if t.block.kind != BlockKind::Steps {
             return None;
@@ -998,6 +1068,10 @@ fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
         v["by_ms"] = next["by_ms"].clone();
         Some(v)
     });
+    let first = match first {
+        Some(step) if step["late"] == true => Some(step),
+        step => promise.or(step),
+    };
     let call = tiles
         .iter()
         .filter(|t| t.block.kind == BlockKind::States)
@@ -1032,7 +1106,7 @@ fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
         .map(|t| {
             let d = &t.data;
             match t.block.kind {
-                BlockKind::Next => format!("{} {}", d["day"]["id"], d["late"]),
+                BlockKind::Next => format!("{} {} {}", d["day"]["id"], d["late"], d["promises"][0]["id"]),
                 BlockKind::Steps => {
                     format!("{} {} {} {} {}", t.id, d["all"], d["done"], d["late"], d["next"][0]["text"])
                 }
@@ -1078,6 +1152,10 @@ fn subjects(tiles: &[Tile], first: bool) -> Vec<u64> {
                 .filter_map(|x| x["text"].as_str())
                 .collect(),
             BlockKind::States => waiting_names(&t.data),
+            BlockKind::Next => first_promise(&t.data)
+                .and_then(|p| p["title"].as_str())
+                .into_iter()
+                .collect(),
             BlockKind::Figures if !t.data["over"].is_null() => vec!["over"],
             _ => continue,
         };
@@ -1420,6 +1498,15 @@ impl Core {
                 })
             })
             .collect();
+        let put_away = self
+            .boards
+            .hubs
+            .get(&hub.id)
+            .into_iter()
+            .flat_map(|b| &b.hidden)
+            .filter(|h| h.starts_with("promise:"))
+            .cloned()
+            .collect();
         Ok(Snapshot {
             now,
             hub,
@@ -1428,6 +1515,7 @@ impl Core {
             pages: pages.len(),
             page_ms: pages.into_iter().max().unwrap_or(0),
             apps,
+            put_away,
             ctx: self.broker.ctx.clone(),
         })
     }
@@ -1999,6 +2087,13 @@ fn told_of(data: &Value, outside: &dyn Fn(&str) -> bool) -> Value {
     if let Some(targets) = v.get_mut("targets").and_then(Value::as_array_mut) {
         targets.retain(|t| !t.as_str().is_some_and(outside));
     }
+    let from = |p: &Value| p["path"].as_str().is_some_and(outside);
+    if let Some(promises) = v.get_mut("promises").and_then(Value::as_array_mut) {
+        promises.retain(|p| !from(p));
+    }
+    if from(&v["day"]) {
+        v["day"] = Value::Null;
+    }
     v
 }
 
@@ -2053,6 +2148,26 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
                 let who = waiting_names(d);
                 if !who.is_empty() {
                     out.push(format!("No answer yet from: {}", who.join(", ")));
+                }
+            }
+            BlockKind::Next => {
+                let own = Some(&d["day"]).filter(|p| p["path"].is_string());
+                for p in own.into_iter().chain(d["promises"].as_array().into_iter().flatten()) {
+                    let Some(path) = p["path"].as_str() else {
+                        continue;
+                    };
+                    let from = HubMember {
+                        kind: MemberKind::Doc,
+                        target: path.to_owned(),
+                    };
+                    if !outside(&from) {
+                        out.push(format!(
+                            "“{}” says: {}, by {}",
+                            name_of(path),
+                            p["title"].as_str().unwrap_or_default(),
+                            p["day"].as_str().unwrap_or_default()
+                        ));
+                    }
                 }
             }
             BlockKind::Member => {

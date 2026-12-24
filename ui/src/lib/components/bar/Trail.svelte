@@ -117,7 +117,7 @@
 			let t: SegmentLabel | null = null;
 			if (h) {
 				const tab = h.tabs.find((x) => x.key === h.tab) ?? h.tabs[0];
-				if (tab) t = { key: tab.key, label: tab.label, icon: tab.key.startsWith('file:') ? iconOfPath(tab.key.slice(5)) : ICONS[tab.icon] };
+				if (tab) t = { key: tab.key, label: tab.label, icon: tab.key.startsWith('file:') ? (iconOfPath(tab.key.slice(5)) as typeof FolderIcon) : ICONS[tab.icon] };
 			} else {
 				// The next hub's page has not said its tabs yet: keep the one
 				// asked for (it only rolls if it really changes).

@@ -48,7 +48,7 @@
 				</span>
 				{#if line(g)}<span class="line">{line(g)}</span>{/if}
 				<span class="foot">
-					{#each g.glance.slice(0, 2) as x (x.tile + x.text)}<span class={['chip', x.tone]}>{x.text}</span>{/each}
+					{#each g.glance.slice(0, 2) as x (x.tile + x.text)}<span class={['chip', x.tone]}>{x.text.split(": ")[0]}</span>{/each}
 				</span>
 				{#if g.steps && g.steps.all > 0}
 					<span class="bar" title="{g.steps.done} of {g.steps.all} done"><i style:width="{(g.steps.done / g.steps.all) * 100}%"></i></span>

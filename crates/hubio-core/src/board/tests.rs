@@ -23,6 +23,7 @@ fn snapshot(name: &str) -> Snapshot {
         pages: 0,
         page_ms: 0,
         apps: Vec::new(),
+        put_away: Vec::new(),
         ctx: None,
     }
 }
@@ -243,4 +244,53 @@ fn what_a_doc_promises() {
         ["Send a first draft of chapter 1 before 15 January."]
     );
     assert_eq!(promises("Envoyer le devis avant le 3 février").len(), 1);
+}
+
+#[test]
+fn what_is_promised_comes_with_the_date() {
+    let of = |text: &str| -> Vec<(String, u32, u32, Option<i32>)> {
+        insight::of_doc(text)
+            .promises
+            .iter()
+            .map(|p| (p.text.clone(), p.day, p.month, p.year))
+            .collect()
+    };
+    let one = |t: &str, d, m, y| vec![(t.to_owned(), d, m, y)];
+    assert_eq!(
+        of("Nour wants two languages. Send her two colour ideas before Tuesday 29 December."),
+        one("Send her two colour ideas", 29, 12, None)
+    );
+    assert_eq!(
+        of("- [ ] Envoyer le **devis** au traiteur, d'ici le 1er février 2027"),
+        one("Envoyer le devis au traiteur", 1, 2, Some(2027))
+    );
+    assert_eq!(of("Pay the deposit by January 15th, 2027!"), one("Pay the deposit", 15, 1, Some(2027)));
+    // Ticked, a title, a day that depends on when it was written, no promise.
+    for none in [
+        "- [x] Send it before 3 May",
+        "## Before 3 May",
+        "Call her before Friday",
+        "We met on 3 May and talked for 12 hours",
+        "By 3 May",
+    ] {
+        assert!(of(none).is_empty(), "{none}");
+    }
+
+    // The soonest is the day of a hub that has none, and leads the others.
+    let said = |n: i64| date(at(n)).format("%-d %B %Y").to_string();
+    let text = format!("Send the plan before {}.\nBook the room by {}.", said(12), said(3));
+    let mut s = snapshot("Launch");
+    let tiles = tiles_of(&s, &[doc("Call", 0, &text)]);
+    let next = tiles.iter().find(|t| t.id == "next").unwrap();
+    assert_eq!(next.data["day"]["title"], "Book the room");
+    assert_eq!(next.data["promises"][0]["title"], "Send the plan");
+    assert_eq!(glance(&s, &tiles)[0]["text"], "Due in 3 days: Book the room");
+    // Not told when the doc comes from outside.
+    let told = told_of(&next.data, &|_| true);
+    assert_eq!((&told["day"], &told["promises"]), (&json!(null), &json!([])));
+    // Put away, it is gone.
+    s.put_away = vec![next.data["day"]["id"].as_str().unwrap().to_owned()];
+    let tiles = tiles_of(&s, &[doc("Call", 0, &text)]);
+    let next = tiles.iter().find(|t| t.id == "next").unwrap();
+    assert_eq!(next.data["day"]["title"], "Send the plan");
 }

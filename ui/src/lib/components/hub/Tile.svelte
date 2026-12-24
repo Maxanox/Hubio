@@ -9,7 +9,8 @@
 <script lang="ts">
 	import type { PendingRequest, Resolution } from '#lib';
 	import { core } from '#lib/core.js';
-	import { money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type StatesData, type StepsData, type Tone } from '#lib/board.js';
+	import { agenda } from '#lib/agenda.svelte.js';
+	import { board, money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type PromiseData, type StatesData, type StepsData, type Tone } from '#lib/board.js';
 	import { memberName, type Hub, type HubMember, type BlockSize, type NameOf } from '#lib/hubs.js';
 	import { hubTheme, hubTint, hue, ink } from '#lib/palette.svelte.js';
 	import ApprovalRow from './ApprovalRow.svelte';
@@ -19,6 +20,7 @@
 	import { blockLook } from '../widget/block-look.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
+	import BellIcon from '@lucide/svelte/icons/bell';
 
 	let {
 		tile,
@@ -83,7 +85,7 @@
 		];
 		return known.find(([re]) => re.test(words))?.[1] ?? 'calendar';
 	});
-	const lines = $derived(!!next && (next.then.length > 0 || next.marks.length > 0));
+	const lines = $derived(!!next && (next.then.length > 0 || next.marks.length > 0 || next.promises.length > 0));
 	const dress = $derived.by(() => {
 		if (kind !== 'next') return '';
 		const t = look.tokens;
@@ -98,6 +100,35 @@
 
 	/** Lines that fit under the day. */
 	const room = $derived(high ? 5 : 2);
+
+	// ---- What a doc promises
+	const vow = $derived(next?.day && 'path' in next.day ? next.day : null);
+	const vows = $derived(next?.promises.slice(0, room) ?? []);
+	let kept = $state.raw<Record<string, boolean>>({});
+	const put = (id: string, away: boolean) => board.act(hub.id, away ? 'hide' : 'show', id);
+	/** Done, or not worth it: it goes, and the bar can bring it back. */
+	async function keepVow(p: PromiseData) {
+		kept = { ...kept, [p.id]: true };
+		try {
+			await put(p.id, true);
+			agenda.say(`promise:${p.id}`, [{ text: p.title, data: true }, { text: ' is done' }], async () => {
+				await put(p.id, false);
+				kept = { ...kept, [p.id]: false };
+				onchanged();
+			});
+		} catch {
+			kept = { ...kept, [p.id]: false };
+		}
+		setTimeout(onchanged, 700);
+	}
+	/** Into the agenda, which reminds the user that day. */
+	async function remind(p: PromiseData) {
+		await agenda.add({ kind: 'todo', title: p.title, hub: hub.id, at_ms: new Date(p.at_ms).setHours(0, 0, 0, 0), all_day: true });
+		await put(p.id, true).catch(() => {});
+		onchanged();
+	}
+	const openVow = (p: PromiseData) => onopen({ kind: 'doc', target: p.path });
+	const docName = (path: string) => (path.split('/').pop() ?? path).replace(/\.md$/, '');
 
 	const weeks = $derived(Math.floor((next?.day?.days ?? 0) / 7));
 
@@ -314,22 +345,37 @@
 				<span class="title ellipsis">{next.day.title}</span>
 				<span class="small">{dayYear.format(next.day.at_ms)}{next.day.all_day ? '' : `, ${hour(next.day.at_ms)}`}</span>
 			</div>
+			{#if vow}
+				<div class="vow">
+					<button class="hb-btn" onclick={() => remind(vow)}><BellIcon class="size-3.5" color={look.tokens.text} data-n={n()} /> Remind me</button>
+					<button class="hb-btn quiet" onclick={() => keepVow(vow)}>Done</button>
+					<button class="from ellipsis" title="Open" onclick={() => openVow(vow)}>{docName(vow.path)}</button>
+				</div>
+			{/if}
 		{:else}
 			<div class="event"><span class="title">Late</span></div>
 		{/if}
 		{#if next.day && (high || (wide && !lines))}
 			<svg class={['picture', !high && 'aside']} viewBox="0 0 {artWidth(picture)} 100" data-n={n()}>{@html art(picture, undefined, look.bright ? look.tokens.text : undefined)}</svg>
 		{/if}
-		{#if next.then.length || next.marks.length}
+		{#if lines}
 			<ul class="then">
-				{#each next.then.slice(0, room) as d (d.id)}
+				{#each vows as p (p.id)}
+					<li class={['promise', kept[p.id] && 'done']}>
+						<button class="box" title="Done" aria-label="Done" onclick={() => keepVow(p)}>{#if kept[p.id]}<CheckIcon class="size-2.5" color={look.tokens.text} strokeWidth={3} data-n={n()} />{/if}</button>
+						<button class="words ellipsis" title="From {docName(p.path)}" onclick={() => openVow(p)}>{p.title}</button>
+						<button class="bell" title="Remind me that day" aria-label="Remind me that day" onclick={() => remind(p)}><BellIcon class="size-3" color={look.tokens.accent} data-n={n()} /></button>
+						<span class={['num', p.days < 0 && 'bad']}>by {short.format(p.at_ms)}</span>
+					</li>
+				{/each}
+				{#each next.then.slice(0, Math.max(0, room - vows.length)) as d (d.id)}
 					<li>
 						<CalendarIcon class="size-3" color={d.days < 0 ? look.tokens.danger : look.tokens.accent} data-n={n()} />
 						<span class="ellipsis">{d.title}</span>
 						<span class={['num', d.days < 0 && 'bad']}>{day.format(d.at_ms)}</span>
 					</li>
 				{/each}
-				{#each next.marks.slice(0, Math.max(0, room - next.then.length)) as k (k.name)}
+				{#each next.marks.slice(0, Math.max(0, room - vows.length - next.then.length)) as k (k.name)}
 					<li>
 						<span class="count-left">{k.left}</span>
 						<span class="ellipsis">{k.name}</span>
@@ -710,6 +756,70 @@
 		margin-top: auto;
 		padding-top: 0.625rem;
 		border-top: 1px solid var(--track);
+	}
+	.promise button {
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: inherit;
+		cursor: pointer;
+	}
+	.promise .words {
+		flex: 1;
+		min-width: 0;
+		text-align: left;
+	}
+	.promise .words:hover,
+	.vow .from:hover {
+		text-decoration: underline;
+	}
+	.promise .box {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 0.9375rem;
+		height: 0.9375rem;
+		border: 1px solid var(--hb-text-2);
+		border-radius: 0.25rem;
+	}
+	.promise .bell {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1.375rem;
+		height: 1.25rem;
+		border-radius: 0.375rem;
+	}
+	.promise .bell:hover,
+	.promise .box:hover {
+		background: var(--track);
+	}
+	.promise.done .words {
+		text-decoration: line-through;
+		opacity: 0.6;
+	}
+	.vow {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+		min-width: 0;
+		margin-top: auto;
+	}
+	.vow :global(.hb-btn) {
+		border-color: var(--track);
+		background: var(--track);
+	}
+	.vow .from {
+		min-width: 0;
+		margin-left: auto;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-2);
+		cursor: pointer;
 	}
 	.count-left {
 		flex: none;
