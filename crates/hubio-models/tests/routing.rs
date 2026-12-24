@@ -407,7 +407,19 @@ fn a_yes_to_the_cloud_holds_for_the_same_file_in_the_conversation() {
 
     // After a no, everything is asked again.
     let t = ask(&mut core);
-    assert_eq!(invoke(&mut core, t, "1")["status"], "pending");
+    let r = invoke(&mut core, t, "1");
+    assert_eq!(r["status"], "pending");
+    let pending = call(&mut core, json!({"method": "list_pending"}));
+    let card = pending
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["request"] == r["request"])
+        .unwrap();
+    assert_eq!(
+        card["says"],
+        "Let the cloud model go on with this conversation, which knows things from your files"
+    );
 }
 
 /// La page Réglages : passer au nuage suffit (pas de règle à écrire), une

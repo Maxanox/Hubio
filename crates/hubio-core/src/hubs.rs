@@ -1479,9 +1479,7 @@ impl Core {
         labels = labels.union(recalled);
         let until_ms = last_agreed + crate::models::AGREED_FOR_MS;
         let agreed = agreed
-            .filter(|files| {
-                !files.is_empty() && !recalled.private && crate::core::now_ms() < until_ms
-            })
+            .filter(|_| !recalled.private && crate::core::now_ms() < until_ms)
             .map(|files| crate::models::CloudAgreed { files, until_ms });
         let current = self.task(task)?.labels;
         // A wake already private may recall more than was agreed: say so.

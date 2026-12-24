@@ -1627,7 +1627,50 @@ impl Core {
         self.private_reads_in(task, usize::MAX)
     }
 
-    /// The same, in its first events only.
+    /// Whether what is private in this task was all said earlier in its
+    /// conversation: it looked at nothing itself.
+    pub(crate) fn private_from_history(&self, task: TaskId) -> bool {
+        let events = self.events.get(&task).map(Vec::as_slice).unwrap_or(&[]);
+        !self.birth_labels(task).private
+            && events.iter().any(|e| {
+                e.kind == "labels_added"
+                    && e.body["from"]
+                        .as_str()
+                        .is_some_and(|f| f.ends_with("_history"))
+            })
+            && !events
+                .iter()
+                .any(|e| e.kind == "tool_returned" && e.body["labels"]["private"] == true)
+    }
+
+    /// The words this task searched the user's things for, when a search gave
+    /// it something private.
+    pub(crate) fn private_searches(&self, task: TaskId) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for e in self.events.get(&task).into_iter().flatten() {
+            if e.kind != "tool_returned" {
+                continue;
+            }
+            let Ok(r) = serde_json::from_value::<Returned>(e.body.clone()) else {
+                continue;
+            };
+            let Some(call) = self.broker.ops.get(&(task, r.op)) else {
+                continue;
+            };
+            let words = match call.tool.as_str() {
+                "os_search" => &call.arguments["query"],
+                "fs_search" => &call.arguments["pattern"],
+                _ => continue,
+            };
+            let words = words.as_str().unwrap_or_default().trim();
+            if r.labels.private && !words.is_empty() && !out.iter().any(|w| w == words) {
+                out.push(words.to_owned());
+            }
+        }
+        out
+    }
+
+    /// [`Core::private_reads`], in the task's first events only.
     pub(crate) fn private_reads_in(&self, task: TaskId, first: usize) -> (Vec<String>, bool) {
         let asked_by = self.tasks.get(&task).and_then(|t| t.parent);
         let mut more = asked_by

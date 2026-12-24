@@ -521,7 +521,22 @@ impl Core {
             return None;
         }
         let (files, more) = self.private_reads(p.task);
-        let mut words = if files.is_empty() {
+        let searched = self.private_searches(p.task);
+        let mut words = if files.is_empty() && !searched.is_empty() {
+            vec![
+                t("Let the cloud model read what a search for “"),
+                d(&searched[0], 40),
+                t(if searched.len() > 1 {
+                    "”, and more, found in your files"
+                } else {
+                    "” found in your files"
+                }),
+            ]
+        } else if files.is_empty() && self.private_from_history(p.task) {
+            vec![t(
+                "Let the cloud model go on with this conversation, which knows things from your files",
+            )]
+        } else if files.is_empty() {
             vec![t(
                 "Let the cloud model read what this task found in your files",
             )]
