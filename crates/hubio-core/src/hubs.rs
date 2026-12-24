@@ -1738,6 +1738,10 @@ impl Core {
                 }
                 continue;
             }
+            // A new Word file beside a doc of the hub (its other right).
+            if name == hubio_tools::doc::EXPORT_TOOL && cap.action() == "write" {
+                continue;
+            }
             if matches!(name, "fs_write" | "sheet_create")
                 && cap.action() == "write"
                 && required.len() == 1

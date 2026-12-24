@@ -89,7 +89,8 @@
 	let contextRead: Promise<unknown> = Promise.resolve();
 
 	/** La demande à laquelle Hubio travaille. */
-	const running = $derived(session.exchanges.find((e) => e.working && !e.queued));
+	// One that waits for an approval is stopped by its Deny.
+	const running = $derived(session.exchanges.find((e) => e.working && !e.queued && !session.waitingTasks.has(e.task.id)));
 
 	/** Ouvert à l'image d'avant : on n'agit que sur un vrai changement (pas au montage). */
 	let wasOpen = false;
@@ -326,6 +327,17 @@
 		if (e.key === 'Escape' && session.modal) {
 			e.preventDefault();
 			session.closeModal();
+			return;
+		}
+		// After a click elsewhere (Allow, a passage…), what is typed still goes
+		// in the field.
+		const at = document.activeElement;
+		const elsewhere = !at || at === document.body || (at instanceof HTMLButtonElement && e.key !== ' ');
+		if (session.modal && field && elsewhere && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.defaultPrevented) {
+			e.preventDefault();
+			field.focus();
+			field.setRangeText(e.key, field.value.length, field.value.length, 'end');
+			field.dispatchEvent(new Event('input', { bubbles: true }));
 		}
 	}
 

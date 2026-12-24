@@ -304,6 +304,8 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 			return `${s('path') ? 'Write ' + name(s('path')) : 'Write a file'}`;
 		case 'doc_edit':
 			return s('path') ? `Edit ${name(s('path'))}` : 'Edit a document';
+		case 'doc_export':
+			return s('path') ? `Make a Word file of ${name(s('path'))}` : 'Make a Word file';
 		case 'fs_move':
 			return s('from') ? `Move ${name(s('from'))}` : 'Move a file';
 		case 'fs_mkdir':

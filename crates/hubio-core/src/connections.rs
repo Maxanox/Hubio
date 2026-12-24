@@ -101,6 +101,7 @@ const CONTROL_TOOLS: &[&str] = &[
     "fs_move",
     "fs_trash",
     "doc_edit",
+    "doc_export",
     "sheet_create",
     "sheet_edit",
     "hub_create",

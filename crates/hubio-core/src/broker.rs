@@ -361,9 +361,18 @@ impl Core {
             }
         }
         match result {
-            Ok(run) => Ok(Response::ok(
-                serde_json::from_str::<Value>(&run.output).unwrap_or(Value::String(run.output)),
-            )),
+            Ok(run) => {
+                let out =
+                    serde_json::from_str::<Value>(&run.output).unwrap_or(Value::String(run.output));
+                // The same words in another file: what is said of them goes along.
+                if name == hubio_tools::doc::EXPORT_TOOL
+                    && let (Some(from), Some(to)) = (required.first(), out["path"].as_str())
+                    && self.labels.copy(from.scope(), to)
+                {
+                    self.save_moved_labels()?;
+                }
+                Ok(Response::ok(out))
+            }
             Err(e) => Ok(Response::err(e)),
         }
     }

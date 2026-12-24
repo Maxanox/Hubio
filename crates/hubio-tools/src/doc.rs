@@ -55,7 +55,7 @@ const READ_BUDGET: usize = 12 * 1024;
 const MAX_EDITS: usize = 50;
 
 pub(crate) fn tools() -> Vec<Arc<dyn Tool>> {
-    vec![Arc::new(DocRead), Arc::new(DocEdit)]
+    vec![Arc::new(DocRead), Arc::new(DocEdit), Arc::new(DocExport)]
 }
 
 // ---- Empreintes -------------------------------------------------------------
@@ -1403,6 +1403,7 @@ pub(crate) fn app_tools() -> Vec<Arc<dyn Tool>> {
         Arc::new(DocBlocks),
         Arc::new(DocSave),
         Arc::new(DocVersions),
+        Arc::new(DocExport),
     ]
 }
 
@@ -1912,6 +1913,133 @@ pub fn prune_edits(
         }
     }
     Ok(gone)
+}
+
+// ---- doc_export -------------------------------------------------------------
+
+pub const EXPORT_TOOL: &str = "doc_export";
+/// Where the pictures of the docs are kept, and where the user keeps theirs.
+const DOCS: &str = "~/Documents/Docs/";
+const PICTURES: &str = "~/Pictures/";
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ExportArgs {
+    /// The document, for example "~/Documents/Docs/Trip.md".
+    path: String,
+}
+
+/// Writes a document as a Word file beside it. Nothing is ever replaced: a
+/// second time gives « Trip (1).docx ».
+struct DocExport;
+
+impl Tool for DocExport {
+    fn name(&self) -> &'static str {
+        EXPORT_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Makes a Word file (.docx) of a Markdown document, beside it, with its pictures, lists and tables: to send it to someone. The document stays as it is. Undoable."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<ExportArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn reversible(&self) -> bool {
+        true
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read", "write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: ExportArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        Ok(vec![
+            path.capability("read")?,
+            folder_of(&path)?.capability("write")?,
+        ])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        doc_export(ctx, args, &[DOCS, PICTURES])
+    }
+    /// An agent only had the document in its rights: a picture elsewhere is
+    /// left out, and said.
+    fn run_for_task(
+        &self,
+        ctx: &ToolContext,
+        _task: u64,
+        args: &Value,
+    ) -> Result<ToolRun, ToolError> {
+        doc_export(ctx, args, &[DOCS])
+    }
+}
+
+fn folder_of(path: &HomePath) -> Result<HomePath, ToolError> {
+    let tilde = path.tilde();
+    HomePath::parse(tilde.rsplit_once('/').map_or("~", |(dir, _)| dir))
+}
+
+fn doc_export(ctx: &ToolContext, args: &Value, folders: &[&str]) -> Result<ToolRun, ToolError> {
+    const MAX_PICTURE: u64 = 48 * 1024 * 1024;
+    let a: ExportArgs = parse(args)?;
+    let path = HomePath::parse(&a.path)?;
+    check_path(&path)?;
+    let text = load(ctx, &path)?;
+    let dir = folder_of(&path)?;
+    let name = path.file_name().unwrap_or("Document");
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let mut picture = |to: &str| {
+        let to = url::form_urlencoded::parse(format!("p={}", to.replace('+', "%2B")).as_bytes())
+            .next()
+            .map(|(_, v)| v.into_owned())
+            .filter(|v| !v.contains('\u{fffd}'))
+            .unwrap_or_else(|| to.to_owned());
+        let at = if to.starts_with("~/") {
+            HomePath::parse(&to)
+        } else {
+            HomePath::parse(&format!("{}/{}", dir.tilde(), to.trim_start_matches("./")))
+        }
+        .ok()?;
+        if !folders.iter().any(|f| at.tilde().starts_with(f)) {
+            return None;
+        }
+        let meta = ctx.home().metadata(at.relative()).ok()?;
+        (meta.is_file() && meta.len() <= MAX_PICTURE)
+            .then(|| ctx.home().read(at.relative()).ok())
+            .flatten()
+    };
+    let word = hubio_documents::word::write(&text, stem, &mut picture)
+        .map_err(|e| ToolError::Failed(format!("{}: {e}", path.tilde())))?;
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    for n in 0..1000 {
+        let target = dir.join(&match n {
+            0 => format!("{stem}.docx"),
+            n => format!("{stem} ({n}).docx"),
+        })?;
+        let mut file = match ctx.home().open_with(target.relative(), &options) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if let Err(e) = std::io::Write::write_all(&mut file, &word.bytes) {
+            let _ = ctx.home().remove_file(target.relative());
+            return Err(e.into());
+        }
+        let mut out = json!({"path": target.tilde(), "size": word.bytes.len()});
+        if word.left_out > 0 {
+            out["pictures_left_out"] = json!(word.left_out);
+        }
+        let mut done = ok(out);
+        done.undo = Some(crate::UndoEntry::Remove {
+            path: target.tilde(),
+        });
+        return Ok(done);
+    }
+    Err(ToolError::Failed(format!(
+        "{stem}.docx: too many files with this name"
+    )))
 }
 
 #[cfg(test)]

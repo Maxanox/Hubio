@@ -10,6 +10,7 @@ le réécrire en entier. Décision 49. Code : `crates/hubio-tools/src/doc.rs`.
 |---|---|---|
 | `doc_read` | rend le document en blocs, chacun précédé de `<!-- id -->` ; `view: "outline"` rend une ligne par bloc (id, genre, premiers mots) ; `from` reprend la lecture d'un long document | `fs:<chemin>:read` |
 | `doc_edit` | applique une liste d'opérations, tout ou rien | `fs:<chemin>:read` et `fs:<chemin>:write` (le résultat dit quelque chose du contenu : la tâche en prend les étiquettes) |
+| `doc_export` | fait un fichier Word (`.docx`) du document, à côté de lui, avec ses images, listes et tableaux ; ne remplace jamais rien (`Trip (1).docx`) ; `pictures_left_out` dit combien d'images manquent. Un agent n'y met que les images de `~/Documents/Docs` | `fs:<chemin>:read` et `fs:<dossier>:write` |
 
 Opérations de `doc_edit` :
 

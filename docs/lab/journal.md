@@ -144,6 +144,12 @@ dans un petit champ qui montrait ses signes Markdown.
 - **Des images** : on colle une capture, ou `/picture` et on choisit un fichier.
   Elles se voient aussi dans l'aperçu de Files et dans un hub. Un clic puis
   Suppr l'enlève du doc (le fichier reste).
+- **« Word file »** fait un `.docx` du doc, avec ses images, ses listes et ses
+  tableaux, pour l'envoyer à quelqu'un. On peut aussi le demander à Hubio.
+  Vérifié avec LibreOffice, pas avec Word lui-même.
+
+![Le même doc en fichier Word](word-file.webp)
+
 - Un long doc montre son plan dans la marge ; un clic y mène.
 - Les docs changés en dernier sont en haut de la liste. Et un agent qui
   remplace un mot par un autre de même longueur se voit tout de suite : avant,

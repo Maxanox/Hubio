@@ -47,7 +47,7 @@ provides = ["task:general", "task:write-note"]
 
 [agent]
 tier = "default"
-tools = ["fs_list", "fs_read", "fs_write", "doc_read", "doc_edit", "sheet_create", "sheet_read", "sheet_edit", "os_search", "os_related", "os_open", "hub_add", "web_search", "web_read"]
+tools = ["fs_list", "fs_read", "fs_write", "doc_read", "doc_edit", "doc_export", "sheet_create", "sheet_read", "sheet_edit", "os_search", "os_related", "os_open", "hub_add", "web_search", "web_read"]
 plan = "never"
 
 [agent.limits]

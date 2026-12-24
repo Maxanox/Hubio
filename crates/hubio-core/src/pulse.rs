@@ -1570,7 +1570,7 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
     let some = |k: &str| a[k].as_str().is_some_and(|v| !v.is_empty());
     // La ligne dit tout l'effet : Allow peut se donner sur place.
     let whole = match p.tool.as_deref() {
-        Some("fs_write" | "fs_save" | "doc_edit" | "fs_mkdir") => some("path"),
+        Some("fs_write" | "fs_save" | "doc_edit" | "doc_export" | "fs_mkdir") => some("path"),
         Some("fs_move") => some("from") && some("to"),
         Some("hub_add") => some("target"),
         Some("hub_create") => some("name"),
@@ -1578,6 +1578,9 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
     };
     let parts = match p.tool.as_deref() {
         Some("fs_write" | "fs_save") if some("path") => vec![t("Write "), name("path"), t("?")],
+        Some("doc_export") if some("path") => {
+            vec![t("Make a Word file of "), name("path"), t("?")]
+        }
         Some("doc_edit") if some("path") => vec![t("Edit "), name("path"), t("?")],
         Some("fs_move") if some("from") && some("to") => {
             vec![t("Move "), name("from"), t(" to "), name("to"), t("?")]

@@ -53,6 +53,39 @@ pub(crate) fn read_small(bytes: Vec<u8>, side: u32) -> anyhow::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// A picture ready to go in a document: as it is when any program can show it
+/// (a PNG, a JPEG the right way up) and it isn't heavy, else as [`SIDE`] says.
+/// With its extension, and its width and height.
+pub(crate) fn ready(bytes: Vec<u8>) -> anyhow::Result<(Vec<u8>, &'static str, (u32, u32))> {
+    const LIGHT: usize = 2 * 1024 * 1024;
+    let reader = ImageReader::new(Cursor::new(&bytes)).with_guessed_format()?;
+    let ext = match reader.format() {
+        Some(image::ImageFormat::Png) => Some("png"),
+        Some(image::ImageFormat::Jpeg) => Some("jpeg"),
+        _ => None,
+    };
+    let mut decoder = reader.into_decoder()?;
+    let size = decoder.dimensions();
+    let upright = matches!(
+        decoder.orientation(),
+        Ok(image::metadata::Orientation::NoTransforms)
+    );
+    drop(decoder);
+    if let Some(ext) = ext
+        && upright
+        && bytes.len() <= LIGHT
+        && size.0 > 0
+        && size.1 > 0
+    {
+        return Ok((bytes, ext, size));
+    }
+    let small = crate::picture(bytes)?;
+    let size = ImageReader::new(Cursor::new(&small))
+        .with_guessed_format()?
+        .into_dimensions()?;
+    Ok((small, "jpeg", size))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

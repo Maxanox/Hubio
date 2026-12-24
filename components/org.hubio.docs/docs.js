@@ -34,7 +34,7 @@ const ui = {
   title: $("title"), path: $("path"), state: $("state"), preview: $("preview"),
   editor: $("editor"), toggle: $("toggle"), save: $("save"),
   trash: $("trash"), remove: $("remove"), message: $("message"), place: $("place"),
-  history: $("history"), outline: $("outline"),
+  history: $("history"), export: $("export"), outline: $("outline"),
 };
 
 /** Les docs connus : chemin (~/…) → { path, name, size, content, title, excerpt }. */
@@ -82,11 +82,19 @@ const hubsOf = (path) => state.hubs.filter((h) => h.members.some((m) => m.target
 // ---- Petits outils -------------------------------------------------------------
 
 let messageTimer = 0;
-function message(text, error = false) {
+/** `action`: { label, run }, a button beside the words. */
+function message(text, error = false, action = null) {
   ui.message.textContent = text;
+  if (action) {
+    const button = document.createElement("button");
+    button.className = "hb-btn quiet";
+    button.textContent = action.label;
+    button.addEventListener("click", action.run);
+    ui.message.append(button);
+  }
   ui.message.className = error ? "error" : "";
   clearTimeout(messageTimer);
-  messageTimer = setTimeout(() => ui.message.classList.add("is-hidden"), error ? 6000 : 2500);
+  messageTimer = setTimeout(() => ui.message.classList.add("is-hidden"), error || action ? 6000 : 2500);
 }
 
 const stripAccents = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -1288,6 +1296,7 @@ function renderHead() {
   ui.remove.classList.toggle("is-hidden", !HUB || !state.current);
   ui.toggle.textContent = state.edition ? "Done" : "Source";
   ui.history.classList.toggle("is-hidden", !state.current || state.edition);
+  ui.export.classList.toggle("is-hidden", !state.current || state.edition);
   ui.history.textContent = state.history ? "Close history" : "History";
 }
 
@@ -1558,6 +1567,26 @@ async function saveAll() {
   if (state.current || !done) message(done ? "Saved" : UNSAVED, !done);
 }
 
+/** A Word file of the doc, beside it, to send to someone. */
+async function exportToWord() {
+  if (!state.current) return;
+  if (!(await writing.finish())) return message(UNSAVED, true);
+  ui.export.disabled = true;
+  try {
+    const made = await hubio.call("doc_export", { path: state.current });
+    const n = made.pictures_left_out || 0;
+    const missing = n ? ` without ${n} picture${n > 1 ? "s" : ""} that can't be read` : "";
+    message(`Saved as ${nameOf(made.path)}${missing}`, false, {
+      label: "Show",
+      run: () => hubio.openFile(made.path).catch((e) => message(e.message, true)),
+    });
+  } catch (e) {
+    message(`Couldn't make the Word file: ${e.message}`, true);
+  } finally {
+    ui.export.disabled = false;
+  }
+}
+
 async function moveToTrash() {
   if (!state.current) return;
   if (!(await writing.finish())) return message(UNSAVED, true);
@@ -1640,6 +1669,7 @@ ui.history.addEventListener("click", () => {
   else openHistory();
 });
 ui.save.addEventListener("click", save);
+ui.export.addEventListener("click", exportToWord);
 ui.trash.addEventListener("click", moveToTrash);
 ui.remove.addEventListener("click", removeFromHub);
 

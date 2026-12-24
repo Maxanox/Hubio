@@ -268,7 +268,7 @@ impl Core {
         Ok(())
     }
 
-    fn save_moved_labels(&self) -> anyhow::Result<()> {
+    pub(crate) fn save_moved_labels(&self) -> anyhow::Result<()> {
         if let Some(dir) = &self.file_manager.dir {
             crate::files::write_atomic(
                 &dir.join(LABELS_FILE),

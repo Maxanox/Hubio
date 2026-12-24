@@ -3247,6 +3247,7 @@ dependencies = [
  "hayro-interpret",
  "image",
  "kurbo",
+ "pulldown-cmark",
  "quick-xml 0.38.4",
  "rustix 1.1.6",
  "zip",
@@ -6358,6 +6359,17 @@ name = "psl-types"
 version = "2.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
 
 [[package]]
 name = "pulley-interpreter"

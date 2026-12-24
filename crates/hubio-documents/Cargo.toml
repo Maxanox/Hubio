@@ -17,6 +17,7 @@ hayro-interpret = "0.10"
 kurbo = "0.13"
 hayro = { version = "0.10", optional = true }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+pulldown-cmark = { version = "0.13", default-features = false }
 quick-xml = "0.38"
 rustix = { version = "1", features = ["process"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }

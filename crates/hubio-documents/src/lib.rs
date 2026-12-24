@@ -13,6 +13,7 @@ pub mod apart;
 mod office;
 pub mod pdf;
 pub mod picture;
+pub mod word;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
