@@ -62,7 +62,7 @@ export class OverApp {
 
 	#behind({ list, visit }: { list: WindowInfo[]; visit: unknown }) {
 		this.#app = inFront(list);
-		this.active = this.#app !== null || !!visit || list.some((w) => w.floating);
+		this.active = this.#app !== null || !!visit || list.some((w) => w.floating || w.beside);
 		if (this.active) OverApp.#shown = this;
 		else if (OverApp.#shown) {
 			// Left by what was there before.

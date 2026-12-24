@@ -852,9 +852,7 @@
 		color: var(--hb-text-2);
 	}
 
-	@media (max-width: 60rem) {
-		.side {
-			display: none;
-		}
+	:global(.is-tight) .side {
+		display: none;
 	}
 </style>

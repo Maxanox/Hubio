@@ -304,6 +304,7 @@ function renderList() {
 // ---- Ouvrir, créer, fermer ---------------------------------------------------------
 
 async function open(path, sheet = null) {
+  $("app").classList.add("opened");
   if (state.edition) await commitEdit();
   state.current = path;
   state.data = null;
@@ -686,6 +687,7 @@ function reviewBar() {
 function renderWorkbook(error) {
   const open = !!state.current;
   ui.empty.classList.toggle("is-hidden", open);
+  if (!(open)) $("app").classList.remove("opened");
   ui.table.classList.toggle("is-hidden", !open);
   if (!open) return;
   const t = tables.get(state.current);
@@ -1585,3 +1587,6 @@ loop();
 reportBox();
 window.addEventListener("resize", reportBox);
 setInterval(reportBox, 2000);
+
+// Little room: the list or what is open, one at a time (tables.css).
+$("toList").addEventListener("click", () => $("app").classList.remove("opened"));

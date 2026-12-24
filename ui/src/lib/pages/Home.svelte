@@ -1389,19 +1389,17 @@
 		white-space: nowrap;
 	}
 
-	/* Fenêtre étroite : une colonne. */
-	@media (max-width: 1000px) {
-		.tile-grid,
-		.blocks {
-			grid-template-columns: minmax(0, 1fr);
-		}
-		.tile-grid > *,
-		.blocks > * {
-			grid-column: 1 !important;
-			grid-row: auto !important;
-		}
-		.threads > :global(*) {
-			position: static;
-		}
+	/* Little room (a small window, an app beside): the threads under the
+	   blocks, two small blocks side by side. */
+	:global(.is-tight) .blocks {
+		grid-column: 1 / -1;
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+	}
+	:global(.is-tight) .threads {
+		grid-column: 1 / -1;
+		min-height: 0;
+	}
+	:global(.is-tight) .threads > :global(*) {
+		position: static;
 	}
 </style>

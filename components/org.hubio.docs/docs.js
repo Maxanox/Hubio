@@ -1202,6 +1202,7 @@ function renderList() {
 
 function renderDoc() {
   ui.empty.classList.toggle("is-hidden", state.isOpen);
+  if (!(state.isOpen)) $("app").classList.remove("opened");
   ui.doc.classList.toggle("is-hidden", !state.isOpen);
   if (!state.isOpen) return;
   const title = markdown.title(state.draft);
@@ -1384,6 +1385,7 @@ async function leaveDoc() {
 }
 
 async function open(path) {
+  $("app").classList.add("opened");
   if (path === state.current && state.isOpen) return;
   if (!(await leaveDoc())) return;
   const doc = docs.get(path);
@@ -1667,3 +1669,6 @@ window.addEventListener("focus", () => {
 });
 // Servo ne signale pas toujours la sélection : on regarde aussi de temps en temps.
 setInterval(reportContext, 1000);
+
+// Little room: the list or what is open, one at a time (docs.css).
+$("toList").addEventListener("click", () => $("app").classList.remove("opened"));

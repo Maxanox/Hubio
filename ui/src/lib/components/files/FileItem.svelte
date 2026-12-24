@@ -216,4 +216,7 @@
 	.tile :global(.hb-input) {
 		flex: none;
 	}
+	:global(.is-tight) .meta.wide {
+		display: none;
+	}
 </style>

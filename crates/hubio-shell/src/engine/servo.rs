@@ -163,8 +163,6 @@ fn pick_scale(forced: Option<&str>, system: f64, screen_width: u32) -> (f32, &'s
 struct View {
     webview: WebView,
     context: Rc<OffscreenRenderingContext>,
-    /// Son propre tampon (une app qui sait flotter), pas le tampon commun.
-    own: bool,
     /// A page of the Web: a visit, a page of a Web tab, a Web app.
     web: bool,
 }
@@ -317,10 +315,6 @@ fn theme() -> Theme {
 struct State {
     home: RefCell<Option<View>>,
     apps: RefCell<Vec<(u64, View)>>,
-    /// Le tampon commun des apps (un seul WebRender pour toutes) : une
-    /// WebView a toujours la taille de son tampon, et seule l'app du premier
-    /// plan y est visible.
-    apps_context: RefCell<Option<Rc<OffscreenRenderingContext>>>,
     servo: Servo,
     /// Le script injecté dans chaque page (accueil et apps) : les contrôles
     /// que Servo délègue à l'embarqueur, dessinés dans la page.
@@ -337,6 +331,11 @@ struct State {
     shown: Cell<Option<u64>>,
     /// Les apps qui flottent, de la plus basse à la plus haute.
     floating: RefCell<Vec<FloatArea>>,
+    /// The app beside what the home page shows, and its place.
+    beside: Cell<Option<(u64, Area)>>,
+    /// The last click, menus apart, was in it: once what opened over the
+    /// rest closes, it has the keyboard again.
+    worked_beside: Cell<bool>,
     /// La visite montrée au dernier tour : sa vue (rangée avec celles des
     /// apps) et sa feuille.
     visit: Cell<Option<FloatArea>>,
@@ -438,7 +437,6 @@ impl State {
         View {
             webview,
             context,
-            own: false,
             web,
         }
     }
@@ -508,6 +506,12 @@ impl State {
             .filter(|v| v.id == view)
             .map(|v| v.content)
             .or_else(|| {
+                self.beside
+                    .get()
+                    .filter(|(id, _)| *id == view)
+                    .map(|(_, area)| area)
+            })
+            .or_else(|| {
                 self.floating
                     .borrow()
                     .iter()
@@ -548,9 +552,33 @@ impl State {
     /// The page of the Web in front, if there is one: the visit, or the page
     /// or the Web app shown.
     fn web_in_front(&self) -> Option<u64> {
-        let id = self.visit.get().map(|v| v.id).or(self.shown.get())?;
+        let id = self
+            .visit
+            .get()
+            .map(|v| v.id)
+            .or_else(|| self.beside_in_use())
+            .or(self.shown.get())?;
         let apps = self.apps.borrow();
         apps.iter().any(|(i, v)| *i == id && v.web).then_some(id)
+    }
+
+    /// This view is gone: the keyboard does not wait for it.
+    fn left(&self, id: u64) {
+        if self
+            .clicked
+            .get()
+            .is_some_and(|(t, _)| t == Target::App(id))
+        {
+            self.clicked.set(None);
+        }
+    }
+
+    /// The app beside, if the last click was in it: it has the keyboard, and
+    /// what is asked of « the app in front ».
+    fn beside_in_use(&self) -> Option<u64> {
+        let (id, _) = self.beside.get()?;
+        let (target, then) = self.clicked.get()?;
+        (target == Target::App(id) && then == self.shown.get()).then_some(id)
     }
 
     /// Where a view is, in the home page's pixels.
@@ -705,28 +733,13 @@ impl State {
                         page,
                         asks: Rc::clone(&self.asks),
                     };
-                    // Une app qui sait flotter a son propre tampon (elle
-                    // peut être visible en même temps qu'une autre) ; les
-                    // autres partagent le tampon commun.
-                    let own = view.pip.is_some();
-                    let context = if own {
-                        Rc::new(
-                            self.rendering_context
-                                .offscreen_context(self.app_area().size()),
-                        )
-                    } else {
-                        self.apps_context
-                            .borrow_mut()
-                            .get_or_insert_with(|| {
-                                Rc::new(
-                                    self.rendering_context
-                                        .offscreen_context(self.app_area().size()),
-                                )
-                            })
-                            .clone()
-                    };
-                    let mut created = self.new_view(url, context, delegate);
-                    created.own = own;
+                    // A buffer of its own: two apps can be on screen side by
+                    // side. It only takes room while the app is shown.
+                    let context = Rc::new(
+                        self.rendering_context
+                            .offscreen_context(PhysicalSize::new(1, 1)),
+                    );
+                    let created = self.new_view(url, context, delegate);
                     created.webview.hide();
                     self.apps.borrow_mut().push((view.id, created));
                 }
@@ -741,6 +754,7 @@ impl State {
                     if self.shown.get() == Some(id) {
                         self.shown.set(None);
                     }
+                    self.left(id);
                     self.visible.borrow_mut().retain(|i| *i != id);
                 }
                 ViewCommand::OpenVisit { id, url } => {
@@ -772,8 +786,7 @@ impl State {
                         self.rendering_context
                             .offscreen_context(self.app_area().size()),
                     );
-                    let mut created = self.new_view(url, context, delegate);
-                    created.own = true;
+                    let created = self.new_view(url, context, delegate);
                     created.webview.hide();
                     self.apps.borrow_mut().push((id, created));
                 }
@@ -793,6 +806,7 @@ impl State {
                     // instant plus tard (ForgetVisit).
                     self.apps.borrow_mut().retain(|(i, _)| *i != id);
                     self.visible.borrow_mut().retain(|i| *i != id);
+                    self.left(id);
                     let mut seen = views.closed_seen(id);
                     // A page of a hub's Web tab: closed in the core's list
                     // too (whoever closed it: the sidebar, Ctrl+W, the page
@@ -972,13 +986,6 @@ impl State {
         let area = self.app_area();
         if self.area.get() != Some(area) {
             self.area.set(Some(area));
-            // Redimensionne le tampon commun, donc toutes les apps qui le
-            // partagent.
-            if let Some((_, view)) = self.apps.borrow().iter().find(|(_, v)| !v.own) {
-                view.webview.resize(area.size());
-            } else if let Some(context) = self.apps_context.borrow().as_ref() {
-                context.resize(area.size());
-            }
             changed = true;
         }
 
@@ -988,6 +995,13 @@ impl State {
             .visit_frame()
             .map(|(id, f)| FloatArea::new(id, f, self.scale.get()))
             .filter(|v| self.apps.borrow().iter().any(|(i, _)| *i == v.id));
+        let beside = views
+            .beside()
+            .filter(|(id, _)| self.apps.borrow().iter().any(|(i, _)| i == id))
+            .map(|(id, v)| {
+                let scale = self.scale.get() as f64;
+                (id, Area::from_css(scale, v.x, v.y, v.width, v.height))
+            });
         let floating: Vec<FloatArea> = views
             .floating()
             .into_iter()
@@ -1000,9 +1014,10 @@ impl State {
             let find = |id| apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
             let mut sized: Vec<(u64, Area)> = floating.iter().map(|f| (f.id, f.content)).collect();
             sized.extend(focused.map(|id| (id, area)));
+            sized.extend(beside);
             sized.extend(visit.map(|v| (v.id, v.content)));
             for (id, place) in sized {
-                if let Some(v) = find(id).filter(|v| v.own)
+                if let Some(v) = find(id)
                     && v.context.size() != place.size()
                 {
                     v.webview.resize(place.size());
@@ -1012,6 +1027,7 @@ impl State {
 
             let wanted: Vec<u64> = focused
                 .into_iter()
+                .chain(beside.map(|(id, _)| id))
                 .chain(floating.iter().map(|f| f.id))
                 .chain(visit.map(|v| v.id))
                 .collect();
@@ -1020,6 +1036,7 @@ impl State {
                 if let Some(v) = find(*id) {
                     v.webview.hide();
                     v.webview.set_focused(false);
+                    v.context.resize(PhysicalSize::new(1, 1));
                 }
             }
             for id in wanted.iter().filter(|i| !visible.contains(i)) {
@@ -1044,6 +1061,9 @@ impl State {
                 *visible = wanted;
                 changed = true;
             }
+        }
+        if self.beside.replace(beside) != beside {
+            changed = true;
         }
         if *self.floating.borrow() != floating {
             self.floating.replace(floating);
@@ -1081,6 +1101,7 @@ impl State {
                 radius: (p.radius * scale) as f32,
             }
         });
+        let over = (self.popup.get(), self.find_bar.get());
         let had = self.popup.replace(popup);
         if had != popup {
             changed = true;
@@ -1115,6 +1136,28 @@ impl State {
                     }
                     view.webview.set_focused(true);
                 }
+            }
+        }
+        // What was over the rest closed: back to the app beside, if one was
+        // working there.
+        if popup.is_none()
+            && bar.is_none()
+            && self.worked_beside.get()
+            && match self.clicked.get() {
+                None => over.0.is_some() || over.1.is_some(),
+                Some((Target::Home, _)) => over.1.is_some(),
+                _ => false,
+            }
+        {
+            let apps = self.apps.borrow();
+            if let Some((id, _)) = beside
+                && let Some((_, view)) = apps.iter().find(|(i, _)| *i == id)
+            {
+                self.clicked.set(Some((Target::App(id), focused)));
+                if let Some(home) = self.home.borrow().as_ref() {
+                    home.webview.set_focused(false);
+                }
+                view.webview.set_focused(true);
             }
         }
         let overlay = self.overlay_area();
@@ -1231,6 +1274,13 @@ impl State {
         }
         if let Some(app) = app {
             app.webview.paint();
+        }
+        let beside = self
+            .beside
+            .get()
+            .and_then(|(id, area)| Some((find(id)?, area)));
+        if let Some((view, _)) = beside {
+            view.webview.paint();
         }
         // Les fenêtres par-dessus, de la plus basse à la plus haute : les
         // apps qui flottent, puis la visite, qui assombrit tout le reste.
@@ -1359,6 +1409,9 @@ impl State {
                 k.restore(&gl, target, r);
             }
         }
+        if let Some((view, area)) = beside {
+            blit(view, area);
+        }
         for (index, ((f, ..), shape)) in layers.iter().zip(&shapes).enumerate() {
             let view = find(f.id);
             if view.is_none() && f.id != 0 {
@@ -1478,6 +1531,12 @@ impl State {
                 }
                 return (Target::Home, p);
             }
+        }
+        if let Some((id, area)) = self.beside.get().filter(|(_, a)| a.contains(p)) {
+            return (
+                Target::App(id),
+                DevicePoint::new(p.x - area.x as f32, p.y - area.y as f32),
+            );
         }
         if let Some(id) = self.shown.get() {
             let area = self.area.get().unwrap_or_else(|| self.app_area());
@@ -1660,7 +1719,17 @@ impl State {
                     self.tell_home("__hubioHome", &serde_json::Value::Null);
                 }
                 ShortcutAction::NextWindow => views.next(),
-                ShortcutAction::CloseApp => views.close_focused(),
+                ShortcutAction::CloseApp => {
+                    match self.beside_in_use().filter(|_| self.visit.get().is_none()) {
+                        Some(id) => {
+                            views.close(id);
+                        }
+                        None => views.close_focused(),
+                    }
+                }
+                ShortcutAction::Beside if self.visit.get().is_none() => {
+                    self.tell_home("__hubioBeside", &serde_json::Value::Null);
+                }
                 ShortcutAction::Float => views.toggle_float(),
                 ShortcutAction::Anywhere => self.ask("anywhere"),
                 ShortcutAction::AddTab => self.ask("add_tab"),
@@ -1764,6 +1833,12 @@ impl State {
                     ElementState::Pressed => {
                         self.grab.set(Some(target));
                         self.clicked.set(Some((target, self.shown.get())));
+                        let menu = self.popup.get().is_some()
+                            || self.find_bar.get().is_some_and(|b| b.contains(cursor));
+                        if !menu {
+                            let beside = self.beside.get().map(|(id, _)| Target::App(id));
+                            self.worked_beside.set(Some(target) == beside);
+                        }
                         // Le geste qui permet à une app Web d'ouvrir un
                         // lien sortant en visite.
                         if let (Target::App(id), Some(views)) = (target, &self.views) {
@@ -2853,9 +2928,10 @@ impl ApplicationHandler<WakerEvent> for App {
             apps: RefCell::new(Vec::new()),
             bridge: Arc::clone(bridge),
             views: views.clone(),
-            apps_context: RefCell::new(None),
             shown: Cell::new(None),
             floating: RefCell::new(Vec::new()),
+            beside: Cell::new(None),
+            worked_beside: Cell::new(false),
             visit: Cell::new(None),
             asks: Rc::default(),
             popup: Cell::new(None),
@@ -2920,7 +2996,6 @@ impl ApplicationHandler<WakerEvent> for App {
                 state.painter.borrow_mut().take();
                 state.apps.borrow_mut().clear();
                 state.home.borrow_mut().take();
-                state.apps_context.borrow_mut().take();
                 if Rc::strong_count(&state) > 1 {
                     eprintln!("hubio-shell: state still referenced, Servo shutdown not guaranteed");
                 }

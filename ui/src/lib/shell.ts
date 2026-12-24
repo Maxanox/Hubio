@@ -34,6 +34,8 @@ export interface WindowInfo {
 	pip?: { width: number; height: number; min_width: number; min_height: number };
 	/** Elle flotte, dans ce cadre (pixels CSS de l'accueil, barre de titre comprise). */
 	floating?: FloatFrame;
+	/** It is beside what the home page shows, there (docs/cote-a-cote.md). */
+	beside?: Rect | null;
 	/** A Web page of a hub's Web tab (app_id WEB_PAGE_APP), not an app. */
 	web?: WebPageInfo;
 	/** The first error the app did not catch, in its own words. */
@@ -439,6 +441,9 @@ export const shell = {
 		}
 		return (await call('float', undefined, query)).result;
 	},
+	/** Puts an app beside what the home page shows, there, or moves it. */
+	beside: (id: number, r: Rect) =>
+		call('beside', undefined, `?id=${id}&x=${Math.round(r.x)}&y=${Math.round(r.y)}&w=${Math.round(r.width)}&h=${Math.round(r.height)}`),
 	/** Settings › Shortcuts enregistre une touche : le shell laisse passer
 	 *  ses raccourcis jusqu'à la page (`on`), puis les reprend. */
 	pauseShortcuts: (paused: boolean) => call('shortcuts_paused', undefined, paused ? '?on=1' : ''),

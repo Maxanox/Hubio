@@ -217,6 +217,7 @@ fn shortcuts_reply(overrides: &ShortcutOverrides) -> Value {
                 "id": a.id(),
                 "name": a.name(),
                 "combos": keymap.bindings[a.id()],
+                "on_a_page": a.on_a_page(),
                 "defaults": a.defaults().iter().map(|c| c.parse::<Combo>().map(|c| c.to_string()).unwrap_or_default()).collect::<Vec<_>>(),
                 "changed": overrides.contains_key(a.id()),
             })

@@ -73,7 +73,7 @@
 	const home = $derived(hubId === '');
 	const front = $derived(views.find((w) => w.focused));
 	/** The page shown: the one in front, or the last one (behind a menu or Hubio). */
-	const current = $derived(front ?? views.find((w) => w.id === lastPage[hubId]));
+	const current = $derived(front ?? views.find((w) => w.id === lastPage[hubId] && !w.beside));
 
 	// The hub's pages as the core remembers them (lot W2): kept ones, open
 	// ones (archived after a while), closed ones. A page asleep (after a
@@ -233,14 +233,14 @@
 			const asked = untrack(
 				() => askedPage && askedShown[hubId] !== askedPage && records.find((r) => r.id === askedPage)
 			);
-			const p = untrack(() => current ?? views[views.length - 1]);
+			const p = untrack(() => current ?? views.findLast((w) => !w.beside));
 			if (asked) {
 				askedShown[hubId] = asked.id;
 				wake(asked);
 			} else if (p) {
 				if (!p.focused) shell.focus(p.id).catch(() => {});
 			} else {
-				const r = untrack(() => [...records].sort((a, b) => b.used_ms - a.used_ms)[0]);
+				const r = untrack(() => [...records].filter((x) => !views.some((v) => v.beside && v.web?.page === x.id)).sort((a, b) => b.used_ms - a.used_ms)[0]);
 				if (r) wake(r);
 				else openField(false);
 			}
@@ -248,7 +248,8 @@
 		const poll = setInterval(refresh, 700);
 		const pollRecords = setInterval(loadRecords, 15_000);
 		const w = window as unknown as { __hubioWebSidebar?: () => void; __hubioReopenPage?: () => void; __hubioOpenLink?: typeof openLink };
-		w.__hubioOpenLink = openLink;
+		const elsewhere = w.__hubioOpenLink;
+		w.__hubioOpenLink = (link) => (views.some((v) => v.id === link.view) ? openLink(link) : elsewhere?.(link)) as Promise<void>;
 		w.__hubioWebSidebar = toggleFocus;
 		w.__hubioReopenPage = reopenLast;
 		return () => {
@@ -256,7 +257,7 @@
 			clearInterval(pollRecords);
 			delete w.__hubioWebSidebar;
 			delete w.__hubioReopenPage;
-			delete w.__hubioOpenLink;
+			w.__hubioOpenLink = elsewhere;
 			shell.overlay(null).catch(() => {});
 			pulse.site = null;
 		};
@@ -264,6 +265,18 @@
 
 	$effect(() => {
 		if (front) lastPage[hubId] = front.id;
+	});
+	// The page on screen went beside: another one comes, or the field.
+	$effect(() => {
+		const gone = views.find((w) => w.beside);
+		if (!gone || lastPage[hubId] !== gone.id) return;
+		untrack(() => {
+			delete lastPage[hubId];
+			if (front) return;
+			const next = [...rows].reverse().find((r) => r.view && !r.view.beside);
+			if (next) void choose(next);
+			else openField(false);
+		});
 	});
 
 	// Another page asked for while the tab is open (a page Hubio cited).

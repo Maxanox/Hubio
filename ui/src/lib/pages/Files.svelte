@@ -782,4 +782,26 @@
 		font-weight: 600;
 		cursor: pointer;
 	}
+
+	/* Little room: what is known of the file goes under the list, its kind
+	   (its icon says it) leaves. */
+	:global(.is-tight) .files {
+		grid-template-columns: 10.5rem minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	:global(.is-tight) nav {
+		grid-row: 1 / -1;
+	}
+	:global(.is-tight) aside {
+		grid-column: 2;
+		max-height: 17rem;
+		border-left: 0;
+		border-top: 1px solid var(--hb-line);
+	}
+	:global(.is-tight) .head.kind {
+		display: none;
+	}
+	:global(.is-tight) .search {
+		width: 8rem;
+	}
 </style>

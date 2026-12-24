@@ -22,6 +22,8 @@
 	import DragGhost from '#lib/components/DragGhost.svelte';
 	import { downloads } from '#lib/downloads.svelte.js';
 	import { windows } from '#lib/floating.svelte.js';
+	import { beside } from '#lib/beside.svelte.js';
+	import Beside from '#lib/components/home/Beside.svelte';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import '../app.css';
 
@@ -90,11 +92,13 @@
 		const stopSession = session.watch();
 		const stopWindows = windows.watch();
 		const stopPulse = pulse.watch();
+		const stopBeside = beside.watch();
 		window.addEventListener('click', settingsLink, true);
 		return () => {
 			stopSession();
 			stopWindows();
 			stopPulse();
+			stopBeside();
 			window.removeEventListener('click', settingsLink, true);
 		};
 	});
@@ -107,6 +111,8 @@
 	// La barre système appartient au layout : passer des hubs aux apps (ou à
 	// une app ouverte seule) ne change que la page dessous, la barre et ses
 	// icônes restent en place. Elle est la même sur toutes les pages.
+	/** What the pages have for themselves: narrow, they fold (`.is-tight`). */
+	let width = $state(typeof window === 'undefined' ? 1440 : window.innerWidth);
 	const route = $derived(page.route.id);
 	const base = $derived(basePage(route));
 
@@ -134,7 +140,9 @@
 
 <!-- Toujours le même cadre : les pages de base y restent montées même quand
      une autre page (un hub, les réglages) est à l'écran. -->
-<div class="frame">
+<svelte:window bind:innerWidth={width} />
+
+<div class={['frame', width - (beside.view ? beside.width : 0) < 1000 && 'is-tight']} style:--beside="{beside.view ? beside.width : 0}px">
 	<div class="bar">
 			<TopBar
 				now={session.now}
@@ -158,6 +166,7 @@
 			{/key}
 		</div>
 	{/if}
+	<Beside />
 	<!-- Les apps qui flottent, par-dessus tout, sur toutes les pages. -->
 	<FloatingFrames />
 	<!-- Une page Web en visite, par-dessus tout (apps flottantes comprises),
@@ -192,7 +201,7 @@
 	   qu'un dessin. */
 	.base {
 		position: absolute;
-		inset: 0;
+		inset: 0 var(--beside) 0 0;
 	}
 	.base.is-hidden {
 		visibility: hidden;
@@ -201,12 +210,12 @@
 	/* Une page qui n'est pas de base (un hub, Components…) : sous la barre. */
 	.under-bar {
 		position: absolute;
-		inset: var(--hb-topbar) 0 0 0;
+		inset: var(--hb-topbar) var(--beside) 0 0;
 	}
 	/* L'app : toute la hauteur (elle laisse elle-même la place de la barre). */
 	.full {
 		position: absolute;
-		inset: 0;
+		inset: 0 var(--beside) 0 0;
 	}
 	.under-bar :global(.hb-page) {
 		height: 100%;

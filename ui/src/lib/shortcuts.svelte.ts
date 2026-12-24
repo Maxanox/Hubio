@@ -21,6 +21,7 @@ export type ShortcutAction =
 	| 'web_sidebar'
 	| 'add_tab'
 	| 'clipboard'
+	| 'beside'
 	| 'find_in_page'
 	| 'reload_page'
 	| 'reopen_page'
@@ -35,6 +36,8 @@ export interface ShortcutRow {
 	name: string;
 	combos: string[];
 	defaults: string[];
+	/** Taken only over a Web page: elsewhere, the key stays the app's. */
+	on_a_page?: boolean;
 	changed: boolean;
 }
 
@@ -59,6 +62,7 @@ const DEFAULTS: Record<ShortcutAction, string[]> = {
 	web_sidebar: ['Ctrl+S', 'Super+B', 'Ctrl+Alt+B'],
 	add_tab: ['Ctrl+Shift+A', 'Super+A', 'Ctrl+Alt+A'],
 	clipboard: ['Ctrl+Shift+V', 'Super+V', 'Ctrl+Alt+V'],
+	beside: ['Ctrl+Shift+D', 'Super+D', 'Ctrl+Alt+D'],
 	find_in_page: ['Ctrl+F', 'F3'],
 	reload_page: ['Ctrl+R', 'F5'],
 	reopen_page: ['Ctrl+Shift+T'],

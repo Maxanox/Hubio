@@ -53,6 +53,10 @@ pub struct AppView {
     /// Elle flotte, dans ce cadre (pixels CSS de l'accueil).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub floating: Option<FloatFrame>,
+    /// It is beside what one does, at the right of the screen, in this part
+    /// of the home page (docs/cote-a-cote.md). One view at most.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beside: Option<Viewport>,
     /// A Web page open as a tab of a hub (its Web tab), not an app: the
     /// shell follows its address, title and history for the sidebar.
     #[serde(skip)]
@@ -555,8 +559,13 @@ impl Views {
         pip: Option<PipSizes>,
     ) -> u64 {
         self.change(|s| {
-            if let Some(view) = s.open.iter().find(|v| v.app_id == app_id && v.url == url) {
+            if let Some(view) = s
+                .open
+                .iter_mut()
+                .find(|v| v.app_id == app_id && v.url == url)
+            {
                 if view.floating.is_none() {
+                    view.beside = None;
                     s.focused = Some(view.id);
                 }
                 return view.id;
@@ -572,6 +581,7 @@ impl Views {
                 content: None,
                 pip,
                 floating: None,
+                beside: None,
                 web: None,
                 error: None,
                 version: None,
@@ -631,6 +641,7 @@ impl Views {
                 .max(pip.min_height + frame.bar + FloatFrame::BORDER);
             let mut view = s.open.remove(i);
             view.floating = Some(frame);
+            view.beside = None;
             // La dernière de la liste est dessinée par-dessus les autres.
             s.open.push(view);
             if s.focused == Some(id) {
@@ -650,6 +661,31 @@ impl Views {
             }
             _ => false,
         })
+    }
+
+    /// Puts the view `id` beside what the home page shows, in this part of
+    /// it, or moves it there. What was beside before goes back behind.
+    pub fn put_beside(&self, id: u64, place: Viewport) -> bool {
+        self.change(|s| {
+            if !s.open.iter().any(|v| v.id == id) {
+                return false;
+            }
+            for view in &mut s.open {
+                view.beside = (view.id == id).then_some(place);
+                if view.id == id {
+                    view.floating = None;
+                }
+            }
+            if s.focused == Some(id) {
+                s.focused = None;
+            }
+            true
+        })
+    }
+
+    /// The view beside, and where.
+    pub fn beside(&self) -> Option<(u64, Viewport)> {
+        self.read(|s| s.open.iter().find_map(|v| Some((v.id, v.beside?))))
     }
 
     /// Super+P : l'app du premier plan flotte (si elle le sait) ; sinon la
@@ -748,7 +784,9 @@ impl Views {
             let clicked = s
                 .app_click
                 .is_some_and(|(id, at)| id == app && at.elapsed() <= GESTURE);
-            if !clicked || s.visit.is_some() || s.popup.is_some() || s.focused != Some(app) {
+            let on_screen =
+                s.focused == Some(app) || s.open.iter().any(|v| v.id == app && v.beside.is_some());
+            if !clicked || s.visit.is_some() || s.popup.is_some() || !on_screen {
                 return None;
             }
             s.app_click = None;
@@ -1015,6 +1053,7 @@ impl Views {
         self.change(|s| match s.open.iter_mut().find(|v| v.id == id) {
             Some(v) => {
                 v.floating = None;
+                v.beside = None;
                 s.focused = Some(id);
                 true
             }
@@ -1038,7 +1077,7 @@ impl Views {
             let ids: Vec<u64> = s
                 .open
                 .iter()
-                .filter(|v| v.floating.is_none())
+                .filter(|v| v.floating.is_none() && v.beside.is_none())
                 .map(|v| v.id)
                 .collect();
             s.focused = match s.focused.and_then(|f| ids.iter().position(|i| *i == f)) {
@@ -1115,6 +1154,7 @@ impl Views {
                 content: None,
                 pip: None,
                 floating: None,
+                beside: None,
                 error: None,
                 version: None,
                 web: Some(WebPage {
@@ -1352,7 +1392,7 @@ impl Views {
                     "id": v.id, "title": v.title, "app_id": v.app_id,
                     "home": false, "focused": s.focused == Some(v.id),
                     "hub": v.hub, "open": v.open, "content": v.content,
-                    "pip": v.pip, "floating": v.floating,
+                    "pip": v.pip, "floating": v.floating, "beside": v.beside,
                     "web": v.web.as_ref().map(|w| w.json(self.sites.zoom(&w.url))),
                     "error": v.error,
                 })
@@ -1741,6 +1781,42 @@ mod tests {
         assert!(views.unfloat(timer));
         assert!(!views.unfloat(timer));
         assert!(views.close(timer));
+    }
+
+    #[test]
+    fn an_app_beside_what_one_does() {
+        let views = Views::new();
+        let docs = views.open("org.hubio.docs", "Docs", "hubio://app/docs/");
+        let tables = views.open("org.hubio.tables", "Tables", "hubio://app/tables/");
+        let place = Viewport {
+            x: 720.0,
+            y: 74.0,
+            width: 720.0,
+            height: 826.0,
+        };
+        // The one in front goes beside: the home page is in front.
+        assert!(views.put_beside(tables, place));
+        assert_eq!(views.beside(), Some((tables, place)));
+        assert_eq!(views.focused(), None);
+        assert!(!views.put_beside(99, place));
+        assert_eq!(views.beside(), Some((tables, place)));
+
+        // The switcher leaves it there.
+        views.next();
+        assert_eq!(views.focused(), Some(docs));
+        views.next();
+        assert_eq!(views.focused(), None);
+
+        // Only one at a time: the other goes back behind.
+        views.focus(docs);
+        assert!(views.put_beside(docs, place));
+        assert_eq!(views.beside(), Some((docs, place)));
+        assert_eq!(views.windows_json()[2]["beside"], Value::Null);
+
+        // Opened again, it takes the whole screen.
+        views.open("org.hubio.docs", "Docs", "hubio://app/docs/");
+        assert_eq!(views.focused(), Some(docs));
+        assert_eq!(views.beside(), None);
     }
 
     #[test]

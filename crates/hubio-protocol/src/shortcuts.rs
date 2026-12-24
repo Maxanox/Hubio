@@ -48,6 +48,9 @@ pub enum ShortcutAction {
     AddTab,
     /// Super+V: what was copied lately, to paste again.
     Clipboard,
+    /// Super+D: the app in front goes to the right of the screen, beside what
+    /// one does next; again, it takes the whole screen back.
+    Beside,
     /// Find words in the Web page in front. These last ones, like the Web
     /// sidebar's, are taken only over a Web page ([`Self::on_a_page`]).
     FindInPage,
@@ -61,7 +64,7 @@ pub enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 20] = [
+    pub const ALL: [ShortcutAction; 21] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -74,6 +77,7 @@ impl ShortcutAction {
         Self::WebSidebar,
         Self::AddTab,
         Self::Clipboard,
+        Self::Beside,
         Self::FindInPage,
         Self::ReloadPage,
         Self::ReopenPage,
@@ -115,6 +119,7 @@ impl ShortcutAction {
             Self::WebSidebar => "web_sidebar",
             Self::AddTab => "add_tab",
             Self::Clipboard => "clipboard",
+            Self::Beside => "beside",
             Self::FindInPage => "find_in_page",
             Self::ReloadPage => "reload_page",
             Self::ReopenPage => "reopen_page",
@@ -145,6 +150,7 @@ impl ShortcutAction {
             Self::WebSidebar => "Show or hide the Web sidebar",
             Self::AddTab => "Go to or add a tab (in a hub)",
             Self::Clipboard => "Paste something copied earlier",
+            Self::Beside => "Put the app beside",
             Self::FindInPage => "Find in the Web page",
             Self::ReloadPage => "Reload the Web page",
             Self::ReopenPage => "Bring back the Web page closed last",
@@ -172,6 +178,7 @@ impl ShortcutAction {
             Self::WebSidebar => &["Ctrl+S", "Super+B", "Ctrl+Alt+B"],
             Self::AddTab => &["Ctrl+Shift+A", "Super+A", "Ctrl+Alt+A"],
             Self::Clipboard => &["Ctrl+Shift+V", "Super+V", "Ctrl+Alt+V"],
+            Self::Beside => &["Ctrl+Shift+D", "Super+D", "Ctrl+Alt+D"],
             Self::FindInPage => &["Ctrl+F", "F3"],
             Self::ReloadPage => &["Ctrl+R", "F5"],
             Self::ReopenPage => &["Ctrl+Shift+T"],

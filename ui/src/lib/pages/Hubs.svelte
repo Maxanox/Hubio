@@ -198,18 +198,16 @@
 		font-size: var(--hb-text-sm);
 		color: var(--hb-danger);
 	}
-	@media (max-width: 900px) {
-		.columns {
-			display: block;
-			overflow-y: auto;
-		}
-		.main-part,
-		.lateral {
-			overflow: visible;
-		}
-		.lateral {
-			border-left: 0;
-			border-top: 1px solid var(--hb-line);
-		}
+	:global(.is-tight) .columns {
+		display: block;
+		overflow-y: auto;
+	}
+	:global(.is-tight) .main-part,
+	:global(.is-tight) .lateral {
+		overflow: visible;
+	}
+	:global(.is-tight) .lateral {
+		border-left: 0;
+		border-top: 1px solid var(--hb-line);
 	}
 </style>

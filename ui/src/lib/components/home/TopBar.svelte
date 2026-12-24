@@ -8,6 +8,8 @@
 	import { shell, findView } from '#lib';
 	import { windows } from '#lib/floating.svelte.js';
 	import PictureInPicture2Icon from '@lucide/svelte/icons/picture-in-picture-2';
+	import { beside } from '#lib/beside.svelte.js';
+	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
 	import { showThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.svelte.js';
@@ -83,6 +85,11 @@
 	<Pulse />
 
 	<div class="flex items-center justify-end gap-0.5">
+		{#if beside.front && !session.modal && !session.settingsModal}
+			<button class="chip" onclick={() => beside.toggle()} title="Put it beside what you do next ({shortcutKey('beside', '+')})" aria-label="Put it beside">
+				<PanelRightIcon class="size-3.5" color={ink.muted} />
+			</button>
+		{/if}
 		<DownloadsMenu />
 		<!-- Le centre (Pulse) dit déjà « Search or ask Hubio » : ici, l'icône seule. -->
 		<button class="chip" onclick={() => session.openModal('chat')} title="Chat with Hubio ({shortcutKey('chat', '+')})">

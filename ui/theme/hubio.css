@@ -579,6 +579,12 @@ html.hb-reduce-motion .hb-breathe {
 	border-left: 1px solid var(--hb-line);
 }
 
+/* Selected text, in the accent, readable on both themes. */
+::selection {
+	background: rgb(var(--hb-accent-c) / 0.35);
+	color: var(--hb-text);
+}
+
 /* ---- Texte ------------------------------------------------------------ */
 
 .hb-title {

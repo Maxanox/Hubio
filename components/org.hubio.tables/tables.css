@@ -324,3 +324,14 @@ input:placeholder-shown::selection { background: transparent; }
 .chip.none {
   background: linear-gradient(135deg, transparent 46%, var(--hb-danger) 46%, var(--hb-danger) 54%, transparent 54%);
 }
+
+/* ---- Little room (beside something else): the list, or what is open ---- */
+#toList { display: none; }
+@media (max-width: 760px) {
+  #side { width: auto; flex: 1; border-right: 0; }
+  #main-part { display: none; }
+  .opened #side { display: none; }
+  .opened #main-part, .only #main-part { display: flex; }
+  #toList { display: inline-flex; margin-left: -0.5rem; }
+  .only #toList { display: none; }
+}

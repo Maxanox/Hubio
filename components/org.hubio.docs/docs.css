@@ -354,3 +354,14 @@ input:placeholder-shown::selection { background: transparent; }
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   margin-bottom: 1rem; font-size: var(--hb-text-sm); color: var(--hb-text-2);
 }
+
+/* ---- Little room (beside something else): the list, or what is open ---- */
+#toList { display: none; }
+@media (max-width: 760px) {
+  #side { width: auto; flex: 1; border-right: 0; }
+  #main-part { display: none; }
+  .opened #side { display: none; }
+  .opened #main-part, .only #main-part { display: flex; }
+  #toList { display: inline-flex; margin-left: -0.5rem; }
+  .only #toList { display: none; }
+}

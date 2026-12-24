@@ -13,6 +13,7 @@
 	import { params } from '#lib/navigation.js';
 	import { memo } from '#lib/memo.js';
 	import { session } from '#lib/session.svelte.js';
+	import { windows as storedWindows } from '#lib/floating.svelte.js';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -264,8 +265,8 @@
 			if (wanted && wanted !== requestedMember) {
 				requestedMember = wanted;
 				// Un doc étiqueté par le hub n'est pas un membre, mais s'ouvre pareil.
-				if ([...h.members, ...tagged(h)].some((m) => memberKey(m) === wanted))
-					choose({ kind: 'member', key: wanted });
+				const m = [...h.members, ...tagged(h)].find((x) => memberKey(x) === wanted || x.target === wanted);
+				if (m) choose({ kind: 'member', key: memberKey(m) });
 			}
 			if (change('tasks', t)) tasks = t;
 			if (change('pending', p)) pending = p;
@@ -526,7 +527,7 @@
 		tab = next;
 		// Un doc seule ne se garde pas cachée : sa vue se ferme en partant
 		// (une par doc, sinon autant de « Docs » que de docs visitées).
-		if (left?.open && left.id !== untrack(() => tabView)?.id) {
+		if (left?.open && !storedWindows.list.some((w) => w.id === left.id && w.beside) && left.id !== untrack(() => tabView)?.id) {
 			shell.close(left.id).catch(() => {});
 		}
 		const c = untrack(() => target);

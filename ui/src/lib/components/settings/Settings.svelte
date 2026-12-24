@@ -1158,10 +1158,8 @@
 					<header>
 						<h1 class="hb-title">Shortcuts</h1>
 						<p class="hb-text">
-							They work everywhere, over any app. The Ctrl ones also work in a VM or a window on
-							Windows, which keeps the Windows key (Super) for itself. Hubio takes a shortcut before the
-							app in front: the defaults avoid the usual ones (Ctrl+S, Ctrl+K…), and Settings open with
-							Ctrl and the comma key, as in most apps.
+							Hubio takes these before the app in front. The Ctrl ones also work in a VM or a window on
+							Windows, which keeps the Windows key (Super) for itself.
 						</p>
 					</header>
 					{#if settings}
@@ -1193,6 +1191,14 @@
 	}
 	.settings > .hb-body {
 		height: 100%;
+	}
+	.hb-side {
+		gap: 0.125rem;
+		padding: 1rem 0.75rem;
+	}
+	/* The apps have a page of their own. */
+	.hb-side a.hb-row {
+		margin-top: 0.75rem;
 	}
 	.limit {
 		width: 7rem;

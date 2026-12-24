@@ -1060,6 +1060,35 @@ impl Bridge {
                     ),
                 }
             }
+            // An app beside what the home page shows (docs/cote-a-cote.md).
+            "beside" => {
+                let Some(window) = window_id().filter(|w| *w < GUEST) else {
+                    return BridgeResponse::error(400, "missing view id");
+                };
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                };
+                match (number("x"), number("y"), number("w"), number("h")) {
+                    (Some(x), Some(y), Some(width), Some(height))
+                        if width >= 1.0 && height >= 1.0 =>
+                    {
+                        let place = Viewport {
+                            x,
+                            y,
+                            width,
+                            height,
+                        };
+                        if views.put_beside(window, place) {
+                            ok()
+                        } else {
+                            BridgeResponse::error(404, format!("no view {window}"))
+                        }
+                    }
+                    _ => BridgeResponse::error(400, "x, y, w and h expected (CSS pixels)"),
+                }
+            }
             "viewport" => {
                 let number = |k: &str| {
                     query_param(query, k)

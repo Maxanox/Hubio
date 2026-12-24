@@ -20,6 +20,10 @@
 	let { settings, onchange }: { settings: Settings; onchange: (s: Settings) => void } = $props();
 
 	const rows: ShortcutRow[] = $derived(settings.shortcuts?.actions ?? []);
+	const groups = $derived([
+		{ title: 'Everywhere', rows: rows.filter((l) => !l.on_a_page) },
+		{ title: 'On a Web page', rows: rows.filter((l) => l.on_a_page) }
+	]);
 	const notes = $derived(settings.shortcuts?.notes ?? {});
 	const changed = $derived(rows.some((l) => l.changed));
 
@@ -125,13 +129,16 @@
 
 <svelte:window onkeydowncapture={shortcutKey} />
 
+{#each groups as group (group.title)}
 <section class="flex flex-col gap-1">
-	{#each rows as l (l.id)}
+	<h2 class="hb-label">{group.title}</h2>
+	{#each group.rows as l (l.id)}
 		<div class="row">
 			<div class="name">{l.name}</div>
 			<div class="combos">
 				{#each l.combos as c (c)}
-					{@const taken = warningFor(c)}
+					<!-- One we chose needs no warning; one you added might. -->
+					{@const taken = l.defaults.includes(c) || l.on_a_page ? undefined : warningFor(c)}
 					<span class={['combo', taken && 'taken']} title={taken ? `Also used by apps: ${taken}` : undefined}>
 						<span class="touches">
 							{#each display(c).split(' ') as t, i (i)}<kbd class="hb-kbd">{t}</kbd>{/each}
@@ -177,6 +184,7 @@
 		</div>
 	{/each}
 </section>
+{/each}
 
 <section class="flex flex-col gap-2">
 	<h2 class="hb-label">Always there</h2>

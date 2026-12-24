@@ -26,6 +26,7 @@ mais `main` ignore ce qu'il ne connaît pas (l'agenda, les blocs `agenda` et
   `light theme`, ou quelques lettres du nom d'un fichier ;
 - <kbd>Ctrl</kbd>+<kbd>T</kbd> pour ouvrir une page, puis <kbd>Ctrl</kbd>+<kbd>F</kbd>,
   <kbd>Ctrl</kbd>+<kbd>+</kbd>, un clic du milieu sur un lien, un téléchargement ;
+- <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>D</kbd> dans une app ou une page, puis aller ailleurs ;
 - <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>V</kbd> pour recoller une copie d'avant ;
 - un hub avec un PDF dedans ; Files ; Agenda ; l'icône tout à droite de la barre.
 
@@ -49,6 +50,16 @@ Hubio, Settings, Pulse et les menus de la barre cachaient l'app ou la page
 devant. Ils passent maintenant par-dessus ; l'app reste là, assombrie, et
 retrouve le clavier à la fermeture. La recherche calcule, convertit, note
 dans l'agenda, change le thème et mène à toutes les pages.
+
+### Deux choses côte à côte
+
+![Un doc à gauche, un tableur à droite](beside.webp)
+
+<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>D</kbd> met l'app ou la page devant à droite
+de l'écran, et elle y reste pendant qu'on change d'endroit à gauche. Le même
+raccourci échange les deux, ou rend tout l'écran à celle de droite. Les pages
+de Hubio, Docs et Tables se resserrent quand il reste peu de place
+([côte à côte](../cote-a-cote.md)).
 
 ### Le Web, comme on en a l'habitude
 
