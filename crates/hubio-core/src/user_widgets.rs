@@ -312,6 +312,20 @@ fn bricks(v: &mut Value, path: &str, fixed: &mut Vec<String>) {
 /// La carte d'un agent : remise d'aplomb (`lenient`) puis vérifiée. Les fautes, une par ligne, ou la carte ; les corrections
 /// dans les deux cas.
 fn agent_card(card: &Value, now: u64) -> (Result<PreviewCard, Vec<String>>, Vec<String>) {
+    // One closing brace too many, after a whole object: seen with Gemini.
+    if let Value::String(t) = card
+        && let mut whole = serde_json::Deserializer::from_str(t).into_iter::<Value>()
+        && let Some(Ok(v @ Value::Object(_))) = whole.next()
+        && let rest = t[whole.byte_offset()..].trim()
+        && !rest.is_empty()
+        && rest
+            .chars()
+            .all(|c| matches!(c, '}' | ']') || c.is_whitespace())
+    {
+        let (r, mut fixed) = agent_card(&v, now);
+        fixed.push("card: a closing brace too many at the end".into());
+        return (r, fixed);
+    }
     if let Value::String(t) = card
         && let Err(e) = serde_json::from_str::<Value>(t.trim())
     {
@@ -866,6 +880,10 @@ mod lenient_tests {
             f.contains("closest: cloud,") || f.contains("closest: cloud-"),
             "{f}"
         );
+        let (r, fixed) = agent_card(&json!("{\"value\": \"12\"}\n}"), NOW);
+        assert_eq!(r.unwrap().value.as_deref(), Some("12"));
+        assert_eq!(fixed.len(), 1);
+        assert!(agent_card(&json!("{\"value\": \"12\"}, 3"), NOW).0.is_err());
     }
 
     /// Les exemples du guide de l'agent passent tels quels.
