@@ -518,6 +518,12 @@ mod in_the_core {
         call(&mut core, "hub_glances", Value::Null);
         let id = hub.as_str().unwrap();
         assert!(core.hub_glance_told(id).is_some());
+        let (in_days, fact) = core.hub_presses(id, now_ms()).unwrap();
+        assert_eq!(in_days, 5);
+        assert!(
+            fact.starts_with("By ") && fact.ends_with("for “Launch”: Send Nour two colour ideas"),
+            "{fact}"
+        );
         core.policy
             .exceptions
             .model_sources
@@ -526,6 +532,7 @@ mod in_the_core {
                 model: crate::safety::Choice::LocalOnly,
             });
         assert!(core.hub_glance_told(id).is_none());
+        assert!(core.hub_presses(id, now_ms()).is_none());
     }
 }
 

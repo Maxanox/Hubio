@@ -35,7 +35,12 @@ one thing to know now, and a few points.
      hub's `now` says what is late in it, the first thing to do, the days
      left and who hasn't answered: one point for a hub where something
      presses, with its `hub` id, in your own words ("Gather the papers for
-     the move", "Call Lucas Bernard about the wedding"). Give a point's
+     the move", "Call Lucas Bernard about the wedding"). `start_here` has
+     them ready, the most pressing first: one point for each, that names the
+     very thing to do, and its day when it has one. "There are still some
+     steps to complete" or "check in about the birthday" says nothing: which
+     step, which call? What is late there also comes before any calm
+     headline: it is never "time to relax" while something is late. Give a point's
      `thread` number when it is about a thread: the Home then shows its
      live progress. Set `waiting: true` when the user has to answer
      something. Name things as the user knows them, by their subject: never
@@ -63,7 +68,8 @@ one thing to know now, and a few points.
    Never move, resize or hide a pinned block, nor one marked
    `leave_alone`: keep it at the same position with the same size. Give
    ALL the blocks in their new order, a `summary` the user reads on the
-   Home ("Moved Games up"), and a short `reason` ("It's Friday evening").
+   Home ("Moved Games up"), and a short `reason` ("It's Friday evening"),
+   both said to them: "you", never "the user".
    If the Home already suits the moment, don't call `home_arrange`.
 4. End with one line, without a tool: what you changed, or that nothing
    needed to change. Say only what a tool actually did; if a tool refused,

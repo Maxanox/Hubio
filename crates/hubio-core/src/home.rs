@@ -1233,6 +1233,18 @@ impl Core {
             .filter(|h| !h.archived && !left_out(h.id.as_str()))
             .collect();
         hubs.sort_by_key(|h| std::cmp::Reverse(h.updated_ms));
+        // The most pressing first: one that is late is told, however long ago
+        // the user opened it.
+        let presses: std::collections::BTreeMap<String, (i64, String)> = hubs
+            .iter()
+            .filter_map(|h| Some((h.id.to_string(), self.hub_presses(&h.id, now)?)))
+            .collect();
+        hubs.sort_by_key(|h| presses.get(h.id.as_str()).map_or(i64::MAX, |p| p.0));
+        let start_here: Vec<Value> = hubs
+            .iter()
+            .filter_map(|h| Some(json!({"hub": h.id, "fact": presses.get(h.id.as_str())?.1})))
+            .take(4)
+            .collect();
         let hubs: Vec<Value> = hubs
             .into_iter()
             .take(8)
@@ -1245,6 +1257,7 @@ impl Core {
             })
             .collect();
         json!({
+            "start_here": start_here,
             "approvals_waiting": approvals,
             "agenda": self.agenda_facts(now, &self.kept_hubs()),
             "threads": threads,
@@ -1441,7 +1454,10 @@ impl Core {
                 .iter()
                 .filter(|p| !over(p))
                 .map(|p| BriefPoint {
-                    text: p.text.trim().to_owned(),
+                    text: match about(p) {
+                        Some(h) => without_name(&p.text, &self.hub_name(&h)),
+                        None => p.text.trim().to_owned(),
+                    },
                     thread: p.thread.map(|t| self.thread_root(t).unwrap_or(t)),
                     first: about(p).and_then(|h| self.hub_first(&h)),
                     hub: about(p),
@@ -1673,6 +1689,23 @@ fn ago(now: u64, ms: u64) -> String {
     }
 }
 
+/// "Café Nour: send her two ideas": the page names the hub beside the point.
+fn without_name(text: &str, hub: &str) -> String {
+    let text = text.trim();
+    let rest = text
+        .strip_prefix(hub)
+        .and_then(|r| r.trim_start().strip_prefix(':'))
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    let Some(rest) = rest else {
+        return text.to_owned();
+    };
+    let mut c = rest.chars();
+    c.next()
+        .map(|first| first.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1721,6 +1754,14 @@ mod tests {
         add_hide: true,
         hands_off: &[],
     };
+
+    #[test]
+    fn a_point_does_not_name_its_hub_twice() {
+        let of = |t| without_name(t, "Café Nour");
+        assert_eq!(of("Café Nour: send her two ideas"), "Send her two ideas");
+        assert_eq!(of("Call Café Nour: no answer"), "Call Café Nour: no answer");
+        assert_eq!(of("Café Nour:"), "Café Nour:");
+    }
 
     #[test]
     fn a_valid_arrangement() {

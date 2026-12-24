@@ -67,7 +67,7 @@
 	</div>
 {/if}
 {#if quiet.length}
-	<div class="quiet">
+	<div class={['quiet', telling.length && 'line-one']}>
 		{#each quiet as h (h.id)}
 			<a href={href(h.id)}><HubIcon id={h.id} name={h.name} size="sm" /><span class="name">{h.name}</span>{#if daysTo(h.id) !== undefined}<span class="days">{daysTo(h.id) === 0 ? 'today' : `${daysTo(h.id)} d`}</span>{/if}</a>
 		{/each}
@@ -193,6 +193,11 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.5rem 1rem;
+	}
+	/* Under cards, one row: "All" has the others. */
+	.quiet.line-one {
+		height: 1.5rem;
+		overflow: hidden;
 	}
 	.quiet a {
 		display: inline-flex;

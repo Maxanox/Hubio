@@ -1267,7 +1267,10 @@ fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
         // The days have their own place.
         "glance": glance(s, &tiles).into_iter().filter(|g| g["tile"] != "next" || g["tone"] == "bad").collect::<Vec<_>>(),
     });
-    (tiles.iter().map(score).fold(0.0, f64::max), v)
+    let most = tiles.iter().map(score).fold(0.0, f64::max);
+    // What is late goes before what comes.
+    let late = v["first"]["late"] == true;
+    (if late { 1.0 + most } else { most }, v)
 }
 
 /// What the hub looks like: when it changes, Hubio has something to say.
@@ -1930,6 +1933,42 @@ impl Core {
         }
         b.seen = signature;
         b.seen_ms = now;
+    }
+
+    /// What presses in a hub, in one line to start a brief from, and how much
+    /// (the least first). For whom may know it: see [`Core::hub_glance_told`].
+    pub(crate) fn hub_presses(&self, id: &str, now: u64) -> Option<(i64, String)> {
+        self.hub_glance_told(id)?;
+        let g = self.boards.glances.get(id)?;
+        let name = g["name"].as_str()?;
+        let first = g["first"]["text"].as_str();
+        let by = g["first"]["by_ms"].as_u64();
+        let left = g["day"]["days"].as_i64();
+        let call: Vec<&str> = (g["call"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        if let Some(first) = first {
+            if g["first"]["late"] == true {
+                return Some((-1, format!("Late in “{name}”: {first}")));
+            }
+            if let Some(by) = by.filter(|by| days_to(now, *by) <= 14) {
+                let day = date(by).format("%A %-d %B");
+                return Some((days_to(now, by), format!("By {day}, for “{name}”: {first}")));
+            }
+        }
+        let left = left.filter(|n| (0..=45).contains(n))?;
+        let what = match (first, call.is_empty()) {
+            (Some(first), true) => format!("first to do: {first}"),
+            (Some(first), false) => {
+                format!(
+                    "first to do: {first}; no answer yet from {}",
+                    call.join(", ")
+                )
+            }
+            (None, false) => format!("no answer yet from {}", call.join(", ")),
+            (None, true) => return None,
+        };
+        Some((left, format!("{left} days left in “{name}”; {what}")))
     }
 
     /// `hub_board_act`: what the user does with it: `hide` or `show` a tile,
