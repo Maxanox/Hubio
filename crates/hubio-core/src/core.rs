@@ -2394,6 +2394,7 @@ impl Core {
             Request::FilePreview { path } => return self.file_preview(&path),
             Request::FileData { path } => return self.file_data(&path),
             Request::FileReceive { receive } => return self.file_receive(receive),
+            Request::FilesRecent => Response::ok(self.files_recent()?),
             Request::FilesTrashed => Response::ok(self.files_trashed()?),
             Request::FilesChange { change } => return self.files_change(change),
             Request::FilesUndo { id } => Response::ok(self.files_undo(id)?),

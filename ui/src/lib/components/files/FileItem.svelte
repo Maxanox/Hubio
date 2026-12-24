@@ -121,7 +121,7 @@
 			<span class="meta wide">{entry.from ? nameOf(parentOf(entry.from) ?? '~') : ''}</span>
 			<span class="meta">{entry.at_ms ? dateText(entry.at_ms, session.now) : ''}</span>
 		{:else}
-			<span class="meta wide">{kindName(entry)}</span>
+			<span class="meta wide">{files.inRecent ? nameOf(parentOf(entry.path) ?? '~') : kindName(entry)}</span>
 			<span class="meta">{dateText(entry.modified_ms, session.now)}</span>
 		{/if}
 		<span class="meta size">{entry.dir ? '' : sizeText(entry.size)}</span>

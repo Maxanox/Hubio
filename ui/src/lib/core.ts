@@ -1209,6 +1209,7 @@ export const core = {
   files: (dir: string, hidden = false) =>
     call<{ dir: string; modified_ms: number; entries: FileEntry[]; more: boolean; item?: string }>("files", hidden ? { dir, hidden } : { dir }),
   filePreview: (path: string) => call<FilePreview>("file_preview", { path }),
+  filesRecent: () => call<{ entries: FileEntry[] }>("files_recent"),
   filesTrashed: () => call<{ entries: TrashedFile[] }>("files_trashed"),
   filesChange: (change: FileChange) => call<FileChanged>("files_change", { change }),
   filesUndo: (id: number) => call<{ paths: string[] }>("files_undo", { id }),

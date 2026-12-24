@@ -27,6 +27,8 @@ use crate::hubs::is_doc_path;
 
 /// Entries of a folder shown at most.
 const MAX_ENTRIES: usize = 5_000;
+/// Files shown at most among the latest.
+const MAX_RECENT: usize = 100;
 /// The largest file read whole for a preview (a picture, a PDF).
 const MAX_DATA: u64 = 48 * 1024 * 1024;
 /// The start of a text shown in a preview.
@@ -425,6 +427,27 @@ impl Core {
             Ok(json!({"path": path.tilde(), "size": bytes.len(),
                       "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}))
         }))
+    }
+
+    /// The files changed last, wherever they are: the index knows them all,
+    /// the disk says what is still there.
+    pub(crate) fn files_recent(&mut self) -> anyhow::Result<Value> {
+        let paths: Vec<String> = self
+            .index
+            .conn()?
+            .prepare("SELECT path FROM doc ORDER BY mtime_ms DESC, path LIMIT ?1")?
+            .query_map([MAX_RECENT as i64 * 2], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let home = self.user_home()?;
+        let mut entries: Vec<Value> = paths
+            .iter()
+            .filter_map(|p| self.file_entry(&home, &parse(p).ok()?))
+            .filter(|e| e["dir"] != json!(true))
+            .take(MAX_RECENT)
+            .collect();
+        // Written since the last look at the disk.
+        entries.sort_by_key(|e| std::cmp::Reverse(e["modified_ms"].as_u64()));
+        Ok(json!({"entries": entries}))
     }
 
     /// What is in the trash, the latest first.

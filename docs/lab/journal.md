@@ -176,7 +176,8 @@ modèle plus fort fera mieux.
 
 Le bloc Today de Home dessine la journée de gauche à droite : ce qui est prévu,
 ce qui tombe en même temps, ce qui est libre, et un trait pour l'heure qu'il
-est. Un clic ouvre la chose dans Agenda.
+est. Un clic ouvre la chose dans Agenda, où la même journée est dessinée en
+haut de la page.
 
 ### Des réponses qu'on regarde
 
@@ -205,6 +206,8 @@ de la page une fois qu'on l'a quittée.
   bon ; Settings › Safety revient en arrière.
 - Une demande d'accord sur l'agenda dit ce qui change (« Add Prepare the slides
   on Thu 24 Dec, 15:30? »), et Pulse ne coupe plus le nom de la chose.
+- Dans Files, « Recent » montre les derniers fichiers changés, par toi
+  ou par un agent, où qu'ils soient, et « Show in its folder » mène au vrai.
 - Un fichier que Hubio nomme dans sa réponse s'ouvre d'un clic.
 - Dans la recherche, ce qui porte le nom tapé passe avant ce qui contient juste
   le mot : « dark », Entrée, et le thème change.

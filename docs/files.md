@@ -9,7 +9,7 @@ one click from every file.
 
 - **The core** (`crates/hubio-core/src/file_manager.rs`) does everything to
   files. Only the user reaches these methods (`files`, `file_preview`,
-  `file_data`, `files_trashed`, `files_change`, `files_undo`); agents keep
+  `file_data`, `files_recent`, `files_trashed`, `files_change`, `files_undo`); agents keep
   their `fs_*` tools and their approvals.
 - **`hubio-documents`** (`crates/hubio-documents`) reads documents: the words
   of PDF, Word (.docx), PowerPoint (.pptx) and LibreOffice files, and, for the
@@ -19,6 +19,14 @@ one click from every file.
   (`?thumb=240`), the pages of a PDF (`?pages=1`, `?page=0&width=1200`).
 - **The interface**: `ui/src/lib/pages/Files.svelte`, the store
   `ui/src/lib/files.svelte.ts`, pure helpers in `ui/src/lib/files.ts`.
+
+## Recent
+
+The first place on the left lists the hundred files changed last, whoever
+changed them and wherever they are, with their folder. It reads the index the
+core keeps up to date, then the disk, so a file that is gone never shows. It is
+a view, not a folder: nothing can be put in it, and "Show in its folder" goes
+to the real place.
 
 ## What is promised
 

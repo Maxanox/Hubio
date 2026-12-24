@@ -133,6 +133,7 @@ pub const UI_METHODS: &[&str] = &[
     "agenda_run",
     "files",
     "file_preview",
+    "files_recent",
     "files_trashed",
     "files_change",
     "files_undo",

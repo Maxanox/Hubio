@@ -8,7 +8,7 @@
 	import { core, type FileEntry, type OsItem, type TrashedFile } from '#lib';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { agenda } from '#lib/agenda.svelte.js';
-	import { files, TRASH } from '#lib/files.svelte.js';
+	import { files, RECENT, TRASH } from '#lib/files.svelte.js';
 	import { appFor, howMany, nameOf, parentOf, sorted, trail, type SortKey } from '#lib/files.js';
 	import { copyText } from '#lib/clipboard.js';
 	import { drag } from '#lib/drag.svelte.js';
@@ -19,6 +19,8 @@
 	import FileIcon from '#lib/components/files/FileIcon.svelte';
 	import Details from '#lib/components/files/Details.svelte';
 	import Viewer from '#lib/components/files/Viewer.svelte';
+	import ClockIcon from '@lucide/svelte/icons/clock';
+	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import DownloadIcon from '@lucide/svelte/icons/download';
@@ -242,12 +244,14 @@
 			items.push(
 				{ label: 'Cut', icon: ScissorsIcon, key: 'Ctrl+X', apart: !one, run: () => files.hold(chosenPaths(), true) },
 				{ label: 'Copy', icon: CopyIcon, key: 'Ctrl+C', run: () => files.hold(chosenPaths(), false) },
-				{ label: 'Duplicate', icon: CopyIcon, key: 'Ctrl+D', run: () => void files.copy(chosenPaths(), files.dir) }
+				{ label: 'Duplicate', icon: CopyIcon, key: 'Ctrl+D', run: () => void files.duplicate(chosenPaths()) }
 			);
+			if (one && files.inRecent) items.push({ label: 'Show in its folder', icon: FolderOpenIcon, run: () => void files.go(parentOf(one.path) ?? '~', one.path) });
 			if (one?.dir && files.held) items.push({ label: 'Paste inside', icon: ClipboardPasteIcon, run: () => void files.paste(one.path) });
 			if (one) items.push({ label: 'Copy its path', icon: LinkIcon, run: () => void copyText(one.path).then(() => files.say('Path copied')) });
 			items.push({ label: 'Move to the trash', icon: Trash2Icon, key: 'Delete', danger: true, apart: true, run: () => void files.trash(chosenPaths()) });
-		} else {
+		} else if (files.inRecent) return;
+		else {
 			items.push(
 				{ label: 'New folder', icon: FolderPlusIcon, key: 'Ctrl+Shift+N', run: () => void files.make('folder') },
 				{ label: 'New text', icon: FilePlusIcon, run: () => void files.make('text') }
@@ -304,10 +308,10 @@
 			if (k === 'a') files.selected = files.shown.map((x) => x.path);
 			else if (k === 'c' && files.chosen.length && !files.inTrash) files.hold(chosenPaths(), false);
 			else if (k === 'x' && files.chosen.length && !files.inTrash) files.hold(chosenPaths(), true);
-			else if (k === 'v' && files.held && !files.inTrash) void files.paste();
-			else if (k === 'd' && files.chosen.length && !files.inTrash) void files.copy(chosenPaths(), files.dir);
+			else if (k === 'v' && files.held && files.inFolder) void files.paste();
+			else if (k === 'd' && files.chosen.length && !files.inTrash) void files.duplicate(chosenPaths());
 			else if (k === 'z' && files.said?.undo !== undefined) void files.undo();
-			else if (k === 'n' && e.shiftKey && !files.inTrash) void files.make('folder');
+			else if (k === 'n' && e.shiftKey && files.inFolder) void files.make('folder');
 			else if (k === 'h') toggleHidden();
 			else return;
 			return e.preventDefault();
@@ -351,6 +355,7 @@
 				verb: 'to',
 				accepts: (i) =>
 					!!i.paths &&
+					path !== RECENT &&
 					(path === TRASH || !i.paths.some((p) => path === p || path.startsWith(p + '/') || parentOf(p) === path)),
 				drop: (i) => void (path === TRASH ? files.trash(i.paths!) : files.move(i.paths!, path))
 			});
@@ -367,7 +372,7 @@
 </script>
 
 {#snippet place(path: string, label: string, Icon: typeof FolderIcon)}
-	{@const on = files.dir === path || (path !== '~' && path !== TRASH && files.dir.startsWith(path + '/'))}
+	{@const on = files.dir === path || (path !== '~' && path !== TRASH && path !== RECENT && files.dir.startsWith(path + '/'))}
 	<button class={['place', on && 'on', targeted(path) && 'target']} use:takes={path} onclick={() => files.go(path)}>
 		{#key on}<Icon class="size-4" color={on ? ink.accent : ink.muted} data-n="place-{path}-{on}" />{/key}
 		<span>{label}</span>
@@ -377,6 +382,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="files" bind:this={page} tabindex="-1">
 	<nav aria-label="Folders">
+		{@render place(RECENT, 'Recent', ClockIcon)}
 		{@render place('~', 'Home folder', HouseIcon)}
 		{#each roots as r (r.path)}{@render place(r.path, r.name, ROOT_ICONS[r.name] ?? FolderIcon)}{/each}
 		<span class="space"></span>
@@ -426,7 +432,7 @@
 						<button class="hb-btn" onclick={() => (emptying = true)}>Empty the trash</button>
 					{/if}
 				{/if}
-			{:else}
+			{:else if files.inFolder}
 				<button class="step" title="New folder" aria-label="New folder" onclick={() => files.make('folder')}><FolderPlusIcon class="size-4" color={ink.text} data-n="files-new" /></button>
 			{/if}
 			<button
@@ -438,7 +444,7 @@
 				{#if files.grid}<ListIcon class="size-4" color={ink.text} data-n="files-list" />{:else}<LayoutGridIcon class="size-4" color={ink.text} data-n="files-grid" />{/if}
 			</button>
 		</div>
-		{#if !files.grid && !files.inTrash && files.shown.length}
+		{#if !files.grid && files.inFolder && files.shown.length}
 			<div class="heads">
 				{#each SORTS as s (s.by)}
 					<button class={['head', s.by]} onclick={() => sortBy(s.by)}>{s.label}{files.sort.by === s.by ? (files.sort.back ? ' ↑' : ' ↓') : ''}</button>
@@ -460,13 +466,15 @@
 				</div>
 			{:else if files.loaded && !files.shown.length && !elsewhere.length}
 				<div class="empty">
-					<p class="hb-heading">{files.filter.trim() ? 'Nothing by that name' : files.inTrash ? 'The trash is empty' : 'An empty folder'}</p>
+					<p class="hb-heading">{files.filter.trim() ? 'Nothing by that name' : files.inTrash ? 'The trash is empty' : files.inRecent ? 'Nothing yet' : 'An empty folder'}</p>
 					<p class="hb-text">
 						{files.filter.trim()
 							? 'Hubio also looked inside your files.'
 							: files.inTrash
 								? 'What you or Hubio throw away comes here first.'
-								: 'Drag something here, or make a folder.'}
+								: files.inRecent
+									? 'The files you change show here, wherever they are.'
+									: 'Drag something here, or make a folder.'}
 					</p>
 				</div>
 			{/if}

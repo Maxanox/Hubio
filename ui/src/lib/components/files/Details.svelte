@@ -80,6 +80,9 @@
 			<p class="hb-text">
 				Nothing here is lost: files you or Hubio threw away wait until you delete them for good.
 			</p>
+		{:else if files.inRecent}
+			<p class="hb-heading">Recent</p>
+			<p class="hb-text">The files you or Hubio changed last, wherever they are.</p>
 		{:else}
 			<p class="hb-heading">{nameOf(files.dir)}</p>
 			<p class="hb-text">{files.loaded ? howMany(files.entries.length) : ''}</p>

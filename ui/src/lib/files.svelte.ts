@@ -11,6 +11,8 @@ const EVERY = 2500;
 const KEPT = 'files-view';
 
 export const TRASH = 'trash';
+/** The files changed last, from every folder. */
+export const RECENT = 'recent';
 
 interface Said {
 	text: string;
@@ -20,7 +22,7 @@ interface Said {
 }
 
 class FilesStore {
-	/** The folder on screen, or the trash. */
+	/** The folder on screen, the latest files, or the trash. */
 	dir = $state('~');
 	entries: FileEntry[] = $state.raw([]);
 	trashed: TrashedFile[] = $state.raw([]);
@@ -68,10 +70,17 @@ class FilesStore {
 	get inTrash() {
 		return this.dir === TRASH;
 	}
+	get inRecent() {
+		return this.dir === RECENT;
+	}
+	/** A folder of the disk: things can be put in it. */
+	get inFolder() {
+		return this.dir !== TRASH && this.dir !== RECENT;
+	}
 	shown: FileEntry[] = $derived.by(() => {
 		const all: FileEntry[] = this.dir === TRASH ? this.trashed : this.entries;
 		const list = this.filter.trim() ? all.filter((e) => matches(e.name, this.filter)) : all;
-		return this.dir === TRASH ? list : sorted(list, this.sort);
+		return this.dir === TRASH || this.dir === RECENT ? list : sorted(list, this.sort);
 	});
 	chosen: FileEntry[] = $derived(this.shown.filter((e) => this.selected.includes(e.path)));
 	get canGoBack() {
@@ -91,6 +100,10 @@ class FilesStore {
 				const { entries } = await core.filesTrashed();
 				if (n !== this.#asked) return;
 				this.#set(dir, entries, () => (this.trashed = entries));
+			} else if (dir === RECENT) {
+				const { entries } = await core.filesRecent();
+				if (n !== this.#asked) return;
+				this.#set(dir, entries, () => (this.entries = entries));
 			} else {
 				const { entries, more, item } = await core.files(dir, this.hidden);
 				if (n !== this.#asked) return;
@@ -168,8 +181,8 @@ class FilesStore {
 		void this.#show(dir);
 	}
 	up() {
-		const parent = this.dir === TRASH ? '~' : parentOf(this.dir);
-		if (parent) void this.go(parent, this.dir === TRASH ? undefined : this.dir);
+		const parent = this.inFolder ? parentOf(this.dir) : '~';
+		if (parent) void this.go(parent, this.inFolder ? this.dir : undefined);
 	}
 
 	/** Shows a file or a folder from anywhere in the OS; `open`: whole. */
@@ -204,7 +217,7 @@ class FilesStore {
 		try {
 			const done = await core.filesChange(change);
 			await this.read();
-			const here = done.paths.filter((p) => parentOf(p) === this.dir);
+			const here = done.paths.filter((p) => parentOf(p) === this.dir || this.inRecent);
 			if (here.length) {
 				this.selected = here;
 				this.focus = here[0];
@@ -238,6 +251,11 @@ class FilesStore {
 		this.change({ action: 'rename', path, name }, (d) => `Renamed to ${nameOf(d.paths[0])}`);
 	move = (paths: string[], to: string) =>
 		this.change({ action: 'move', paths, to }, () => `${this.#named(paths)} moved to ${nameOf(to)}`);
+	/** A copy of each, beside it. */
+	duplicate = async (paths: string[]) => {
+		const folders = [...new Set(paths.map((p) => parentOf(p) ?? '~'))];
+		for (const to of folders) await this.copy(paths.filter((p) => (parentOf(p) ?? '~') === to), to);
+	};
 	copy = (paths: string[], to: string) =>
 		this.change({ action: 'copy', paths, to }, () => `${this.#named(paths)} copied`);
 	trash = (paths: string[]) =>
@@ -264,7 +282,7 @@ class FilesStore {
 	}
 	async paste(to = this.dir) {
 		const held = this.held;
-		if (!held || to === TRASH) return;
+		if (!held || to === TRASH || to === RECENT) return;
 		if (held.cut) {
 			this.held = null;
 			await this.move(held.paths, to);

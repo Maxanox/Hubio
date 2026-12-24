@@ -5,6 +5,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { dayName, fallsOn, plusDays, sections, startOfDay } from '#lib/agenda.js';
+	import DayStrip from '#lib/components/agenda/DayStrip.svelte';
 	import QuickAdd from '#lib/components/agenda/QuickAdd.svelte';
 	import AgendaRow from '#lib/components/agenda/AgendaRow.svelte';
 	import Month from '#lib/components/agenda/Month.svelte';
@@ -53,6 +54,7 @@
 				</p>
 			</header>
 			<QuickAdd day={chosen} focus={active} />
+			{#if !chosen}<DayStrip now={session.now} />{/if}
 			{#if chosen}
 				<section>
 					<h2 class="hb-label">{dayName(chosen, session.now)}<button class="all" onclick={() => (chosen = null)}>Show everything</button></h2>

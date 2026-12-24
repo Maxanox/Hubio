@@ -77,6 +77,27 @@ fn a_folder_is_listed_without_its_hidden_files() {
 }
 
 #[test]
+fn the_latest_files_come_from_every_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    put(dir.path(), "Documents/old.md", "a");
+    put(dir.path(), "Trips/new.md", "b");
+    put(dir.path(), "Trips/gone.md", "c");
+    let home = dir.path().join("home");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(home.join("Documents/old.md"))
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    core.scan_files_now().unwrap();
+    std::fs::remove_file(home.join("Trips/gone.md")).unwrap();
+    let recent = asked(&mut core, "files_recent", Value::Null);
+    assert_eq!(names(&recent), ["new.md", "old.md"], "{recent}");
+}
+
+#[test]
 fn renaming_moving_and_throwing_away_can_all_be_undone() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();

@@ -1202,6 +1202,8 @@ pub enum Request {
     FileReceive {
         receive: FileReceive,
     },
+    /// The files changed last, wherever they are.
+    FilesRecent,
     /// What is in the trash.
     FilesTrashed,
     /// The user renames, moves, copies, throws away… The answer gives the
@@ -1579,6 +1581,7 @@ impl Request {
             Request::FilePreview { .. } => "file_preview",
             Request::FileData { .. } => "file_data",
             Request::FileReceive { .. } => "file_receive",
+            Request::FilesRecent => "files_recent",
             Request::FilesTrashed => "files_trashed",
             Request::FilesChange { .. } => "files_change",
             Request::FilesUndo { .. } => "files_undo",
@@ -1708,6 +1711,7 @@ impl Request {
             | Request::FilePreview { .. }
             | Request::FileData { .. }
             | Request::FileReceive { .. }
+            | Request::FilesRecent
             | Request::FilesTrashed
             | Request::FilesChange { .. }
             | Request::FilesUndo { .. }

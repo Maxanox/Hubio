@@ -70,7 +70,7 @@ export function dateText(ms: number, now: Date): string {
 	});
 }
 
-export const nameOf = (path: string) => (path === '~' ? 'Home folder' : (path.split('/').pop() ?? path));
+export const nameOf = (path: string) => (path === '~' ? 'Home folder' : path === 'recent' ? 'Recent' : (path.split('/').pop() ?? path));
 export const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null);
 /** The folders from home to `dir`, itself included. */
 export function trail(dir: string): { path: string; name: string }[] {
