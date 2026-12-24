@@ -47,6 +47,23 @@ export interface PageText {
 	truncated?: boolean;
 }
 
+/** What to write in an input of a page: the first of `values` it takes. */
+export interface FormFill {
+	i: number;
+	key: string;
+	values: string[];
+}
+
+/** The page's answer to `pageForm` (its inputs) or `pageFill` (`done`: the
+ *  ranks written). Data from the site. */
+export interface FormAnswer {
+	pending?: boolean;
+	ok?: boolean;
+	lang?: string;
+	inputs?: unknown[];
+	done?: number[];
+}
+
 export interface WebPageInfo {
 	/** The address on screen; empty until the first page shows. */
 	url: string;
@@ -60,6 +77,8 @@ export interface WebPageInfo {
 	can_go_back: boolean;
 	can_go_forward: boolean;
 	loading: boolean;
+	/** How many loads started here: a quick reload shows only in this. */
+	loads: number;
 	/** Its id in the core's list of pages (`core.webPages`), if it has one. */
 	page?: string | null;
 	/** The sites its main frame has shown (sign-in hops included). */
@@ -98,6 +117,8 @@ export interface VisitInfo {
 	can_go_back: boolean;
 	can_go_forward: boolean;
 	loading: boolean;
+	/** How many loads started here: a quick reload shows only in this. */
+	loads: number;
 	/** Le cadre que l'accueil lui a donné (bandeau compris). */
 	frame: FloatFrame | null;
 }
@@ -243,6 +264,20 @@ export const shell = {
 	pageRead: (id: number) => call('page_read', id),
 	/** What it showed, once read; `{pending: true}` until then. */
 	pageText: async (id: number): Promise<PageText> => (await call('page_text', id)).result,
+	/** Lists the inputs of the Web page or visit `id` (docs/web.md); the
+	 *  number to ask its answer with. */
+	pageForm: async (id: number): Promise<number> => (await call('page_form', id)).result.read,
+	/** Writes in them, if the page is still on the site of `url`; `clear`
+	 *  takes back what was written. */
+	pageFill: async (id: number, url: string, items: FormFill[], clear = false): Promise<number> =>
+		(
+			await call(
+				'page_fill',
+				undefined,
+				`?id=${id}&url=${encodeURIComponent(url)}&items=${encodeURIComponent(JSON.stringify(items))}${clear ? '&clear=1' : ''}`
+			)
+		).result.read,
+	pageFormAnswer: async (read: number): Promise<FormAnswer> => (await call('page_form_answer', read)).result,
 	/** The home page draws itself over this part of the app zone (CSS
 	 *  pixels) and gets its clicks; `null`: nowhere. */
 	overlay: (r: { x: number; y: number; width: number; height: number } | null) =>

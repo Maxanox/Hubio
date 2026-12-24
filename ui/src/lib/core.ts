@@ -612,6 +612,44 @@ export interface Profile {
   unavailable?: string | null;
 }
 
+/** When the form of a Web page is filled with the profile. */
+export type WebFormMode = "auto" | "offer" | "on_request" | "never";
+
+/** Settings › Profile › Web forms (`profile/forms.rs`). */
+export interface WebFormSettings {
+  mode: WebFormMode;
+  /** The sites (registrable domains) with their own choice. */
+  sites: Record<string, WebFormMode>;
+  /** The profile fields never written in a form. */
+  kept_out: string[];
+}
+
+/** What goes in one input of a page. */
+export interface WebFormItem {
+  /** Its rank and its identity in the page (see `shell.pageForm`). */
+  i: number;
+  key: string;
+  fields: string[];
+  /** The ways to write it, the best first. */
+  values: string[];
+  label: string;
+  select: boolean;
+  country: boolean;
+  language: boolean;
+}
+
+export interface WebFormMatch {
+  site: string;
+  /** What applies here: the site's own choice, or the general one. */
+  mode: WebFormMode;
+  general: WebFormMode;
+  site_mode: WebFormMode | null;
+  items: WebFormItem[];
+  /** Asked by the form, empty in the profile (labels). */
+  missing: string[];
+  worth_offering: boolean;
+}
+
 export interface Settings {
   models: ModelPreferences;
   interface: InterfacePreferences;
@@ -1141,6 +1179,21 @@ export const core = {
   setProfileAccess: (field: string, access: ProfileAccess) =>
     call<Profile>("set_profile_access", { field, access }),
   clearProfile: () => call<Profile>("clear_profile"),
+  webFormSettings: () => call<WebFormSettings>("web_form_settings"),
+  /** `site` without `site_mode`: back to the general choice. */
+  setWebFormSettings: (p: {
+    mode?: WebFormMode;
+    site?: string;
+    site_mode?: WebFormMode;
+    field?: string;
+    field_used?: boolean;
+  }) => call<WebFormSettings>("set_web_form_settings", p),
+  /** What the profile puts in these inputs of the page at `url`. */
+  webFormMatch: (p: { url: string; lang: string; inputs: unknown[] }) =>
+    call<WebFormMatch>("web_form_match", p),
+  /** Before writing in the page: checked against the settings, audited. */
+  webFormFill: (p: { url: string; fields: string[]; auto: boolean }) =>
+    call<{ ok: true; site: string }>("web_form_fill", p),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

@@ -907,6 +907,16 @@ avant le prototype ».
     secours. Écarté : du JavaScript qui peint (du code d'agent dans le cadre
     de confiance) et des images générées (floues, lourdes, un modèle de plus).
     Complète la décision 72. Voir [widgets.md](widgets.md).
+78. **Le profil remplit les formulaires Web, et on choisit jusqu'où.**
+    Maxence (24 décembre 2026) : oui, et presque tout doit être réglable. Par
+    défaut Hubio propose, on clique ; « Fill by itself », « Only when I ask »
+    et « Never » existent partout ou site par site, et chaque champ peut être
+    écarté. La reconnaissance des champs est faite de règles dans le cœur, pas
+    d'un modèle : rien de la page ni du profil ne part ailleurs. Restent sans
+    réglage : ni mot de passe, ni carte, ni envoi du formulaire. Écarté :
+    donner les valeurs à Hubio pour qu'il remplisse lui-même (une page lui
+    dicterait quoi écrire). Voir
+    [web.md](web.md#remplir-un-formulaire-avec-le-profil).
 
 ## Choix faits en posant le squelette
 

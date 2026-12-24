@@ -210,6 +210,73 @@ qui change sur place sans refermer la fiche. C'est `pulse.site.card`,
 rempli par l'onglet Web (`HubWeb.svelte`) ; la vue est `{ view: "site" }`
 dans `pulse.svelte.ts`.
 
+## Remplir un formulaire avec le profil
+
+Demande de Maxence (24 décembre 2026), décision 78. Quand une page a un
+formulaire que le [profil](profil.md) sait remplir, la liste de ce qui y
+irait se montre au bas de la barre latérale : on décoche ce qu'on ne veut
+pas, « Fill 9 fields » remplit, « Undo » vide ce qui a été écrit. On envoie
+toujours soi-même.
+
+Le même remplissage se trouve :
+
+- **en visite** : bouton « Fill the form » dans le bandeau, dès qu'un champ
+  est reconnu ;
+- **dans la fiche du site** (Pulse) : « Fill the form », quel que soit le
+  réglage ;
+- **par Hubio** : « fill this form », demandé par-dessus la page. L'outil
+  `web_form_offer` montre la liste sous sa réponse. Hubio ne voit pas les
+  valeurs, ne remplit rien et n'envoie rien.
+
+### Le chemin
+
+1. Le shell exécute un script dans la page (`form.rs`) et liste les champs
+   **visibles** : libellé, titre du groupe, nom, type, `autocomplete`. Ce qui
+   est transparent, hors de la page ou coupé par un bloc replié n'en fait pas
+   partie (un champ recouvert par autre chose, si).
+2. Le cœur (`web_form_match`) dit quel champ du profil va où, d'après les
+   réglages et l'adresse. La reconnaissance est faite de règles en français
+   et en anglais (`hubio-tools/src/form.rs`), sans modèle : rien ne part
+   ailleurs. Il convertit aussi : date dans l'ordre que la page demande,
+   téléphone national ou international. L'interface ajoute le nom du pays
+   dans la langue de la page, en anglais et en français.
+3. L'accueil montre la liste. Au clic, le cœur vérifie de nouveau les
+   réglages et note dans l'audit le site et les champs qu'on va écrire,
+   **jamais les valeurs** (`web_form_fill`) : avant l'écriture, que la page
+   les prenne ou non.
+4. Le shell écrit, seulement si la page est encore à la même origine, puis
+   envoie les événements qu'une frappe enverrait.
+
+Laissés de côté : mot de passe, carte, code reçu, identifiant, et les champs
+qui parlent de quelqu'un d'autre (contact d'urgence, destinataire, deuxième
+passager). Hors du mot de passe, reconnu à son type, cela tient aux mots de la
+page. Jamais par-dessus ce qui est déjà écrit. Seul le formulaire le mieux reconnu de la
+page est rempli, et il n'est proposé de lui-même qu'à partir de deux champs :
+une case « Email » de newsletter ne fait rien apparaître.
+
+### Les réglages (Settings › Profile › Web forms)
+
+| Choix | Ce qui se passe |
+|---|---|
+| **Offer to fill** (défaut) | La liste se montre à côté de la page |
+| **Fill by itself** | Rempli dès que le formulaire paraît, chaque champ une fois par chargement (au plus 5 fois par minute et par page) ; Pulse le dit, avec Undo |
+| **Only when I ask** | Depuis la fiche du site ou Hubio |
+| **Never** | Hubio ne regarde pas les formulaires |
+
+Un site peut avoir son propre choix (aussi depuis la liste), et chaque champ
+du profil peut être écarté des formulaires.
+
+### Limites
+
+- Un site lit ce qui est écrit dans sa page, même sans envoi : c'est pour
+  cela que « Fill by itself » n'est pas le défaut.
+- Les champs dans un cadre intégré (`iframe`) ou un *shadow DOM* ne sont pas
+  vus.
+- Une page peut mentir sur ses libellés. La liste montre ce qui part, pas ce
+  que le site en fera.
+- Les formulaires dans une autre langue que le français ou l'anglais ne sont
+  reconnus que par leurs attributs (`autocomplete`, `type`, `name`).
+
 ## Le mode focus
 
 Ctrl+S (Settings › Shortcuts, action `web_sidebar`) cache la barre latérale :

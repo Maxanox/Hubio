@@ -36,6 +36,8 @@ export interface SiteCard {
   edit: () => void;
   /** Absent when the page has no record yet (nothing to keep). */
   toggleKeep?: () => Promise<void>;
+  /** Shows what the profile can fill in the page's form. */
+  fillForm?: () => void;
 }
 
 /** Ce que montre le centre. */
