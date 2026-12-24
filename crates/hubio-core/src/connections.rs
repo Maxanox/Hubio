@@ -30,9 +30,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::budget::Budget;
-use crate::core::{CLOUD_PRIVATE, Core, MAX_WAIT, Step, Task, TaskState, WaitFor, now_ms};
+use crate::core::{CLOUD_PRIVATE, Core, MAX_WAIT, Step, Task, TaskState, WaitFor, Writer, now_ms};
 use crate::identity::Peer;
 use crate::journal::blob_ref;
+use crate::policy::{Decision, Verdict};
 use crate::protocol::{
     ConnectionAccess, Labels, OwnAccess, RequestId, RequestState, Response, TaskId, ToolOutput,
     ToolState,
@@ -92,9 +93,8 @@ const READ_CAPABILITIES: &[&str] = &[
     "component:*:list",
 ];
 
-/// What Full control adds. Left out: what belongs to Hubio's own
-/// conversation (threads, messages between hubs). Its Home and its memory
-/// have their own setting, below.
+/// What Full control adds. What is Hubio's own (its Home, its memory, its
+/// threads…) has a setting of its own, below.
 const CONTROL_TOOLS: &[&str] = &[
     "fs_write",
     "fs_mkdir",
@@ -110,6 +110,7 @@ const CONTROL_TOOLS: &[&str] = &[
     "hub_attach_task",
     "app_catalog",
     "app_create",
+    "icon_search",
     "widget_check",
     "widget_save",
     "widget_delete",
@@ -122,6 +123,7 @@ const CONTROL_TOOLS: &[&str] = &[
     "component_delete",
     "web_search",
     "web_read",
+    "web_form_offer",
     "shell_exec",
     "shell_import",
     "shell_export",
@@ -147,6 +149,7 @@ const CONTROL_CAPABILITIES: &[&str] = &[
     "component:*:delete",
     "component:new:install",
     "net:*:read",
+    "pages:form:read",
     "shell:sandbox:run",
 ];
 
@@ -171,6 +174,26 @@ const PROFILE: Own = [
     (&["profile_read"], &["memory:profile:read"]),
     (&["profile_set"], &["memory:profile:write"]),
 ];
+/// Handing work to Hubio's agents, and to Hubio itself in another hub.
+const THREADS: Own = [
+    (&["agents_list", "threads_list"], &["task:*:read"]),
+    (
+        &["task_delegate", "thread_forward", "hub_message"],
+        &["task:*:delegate", "hub:*:message"],
+    ),
+];
+/// Nobody writes the timeline.
+const TIMELINE: Own = [(&["os_timeline"], &["os:*:read"]), (&[], &[])];
+const APPEARANCE: Own = [
+    (&["appearance_get"], &["appearance:main:read"]),
+    (&["appearance_set"], &["appearance:main:update"]),
+];
+/// Each of them, whoever's connection it is.
+const EVERY_OWN: [Own; 6] = [HOME, MEMORY, PROFILE, THREADS, TIMELINE, APPEARANCE];
+/// What an outside agent waits for with `wait`, besides its own calls: a
+/// thread it started, a message it sent to another hub.
+const THREAD_CALL: &str = "thread-";
+const MESSAGE_CALL: &str = "message-";
 
 /// A connection, as kept on disk. Never holds the token itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -184,6 +207,12 @@ struct Connection {
     memory: OwnAccess,
     #[serde(default)]
     profile: OwnAccess,
+    #[serde(default)]
+    threads: OwnAccess,
+    #[serde(default)]
+    timeline: OwnAccess,
+    #[serde(default)]
+    appearance: OwnAccess,
     /// What it writes about the user waits for their yes.
     #[serde(default = "yes")]
     review: bool,
@@ -214,6 +243,9 @@ pub(crate) struct Change {
     pub home: Option<OwnAccess>,
     pub memory: Option<OwnAccess>,
     pub profile: Option<OwnAccess>,
+    pub threads: Option<OwnAccess>,
+    pub timeline: Option<OwnAccess>,
+    pub appearance: Option<OwnAccess>,
     pub review: Option<bool>,
     pub new_token: bool,
 }
@@ -222,11 +254,44 @@ impl Connection {
     /// An agent that only reads keeps no "write", which would come back by
     /// itself with Full control.
     fn clamp(&mut self) {
+        self.timeline = self.timeline.min(OwnAccess::Read);
         if self.access == ConnectionAccess::Read {
-            for level in [&mut self.home, &mut self.memory, &mut self.profile] {
+            for level in [
+                &mut self.home,
+                &mut self.memory,
+                &mut self.profile,
+                &mut self.threads,
+                &mut self.appearance,
+            ] {
                 *level = (*level).min(OwnAccess::Read);
             }
         }
+    }
+
+    /// What it opens of Hubio's own, and how far.
+    fn own(&self) -> [(OwnAccess, Own); 6] {
+        [
+            (self.home, HOME),
+            (self.memory, MEMORY),
+            (self.profile, PROFILE),
+            (self.threads, THREADS),
+            (self.timeline, TIMELINE),
+            (self.appearance, APPEARANCE),
+        ]
+    }
+
+    /// Its settings, for the audit log.
+    fn settings(&self) -> Value {
+        json!({
+            "access": self.access,
+            "home": self.home,
+            "memory": self.memory,
+            "profile": self.profile,
+            "threads": self.threads,
+            "timeline": self.timeline,
+            "appearance": self.appearance,
+            "review": self.review,
+        })
     }
 }
 
@@ -246,6 +311,13 @@ pub(crate) struct Connections {
     service: Option<Service>,
     /// When the agent last showed up in each open work.
     seen: BTreeMap<TaskId, u64>,
+}
+
+impl Connections {
+    fn seen_now(&mut self, works: Vec<TaskId>) {
+        let now = now_ms();
+        self.seen.extend(works.into_iter().map(|w| (w, now)));
+    }
 }
 
 /// Whether what a tool returned may go to the agent's provider.
@@ -294,7 +366,7 @@ fn manifest(c: &Connection) -> Manifest {
         tools.extend(CONTROL_TOOLS);
         capabilities.extend(CONTROL_CAPABILITIES);
     }
-    for (level, [read, write]) in [(c.home, HOME), (c.memory, MEMORY), (c.profile, PROFILE)] {
+    for (level, [read, write]) in c.own() {
         if level >= OwnAccess::Read {
             tools.extend(read.0);
             capabilities.extend(read.1);
@@ -374,6 +446,27 @@ fn described(tool: &str) -> Option<&'static str> {
         "profile_set" => {
             "Fills or corrects one field of the user's profile, which Hubio, the system and some apps rely on. Only what the user said about themselves, when they ask for it: never a guess. The user may have to agree first. Refused after this work has read untrusted content."
         }
+        "agents_list" => {
+            "Lists Hubio's agents you can hand work to with task_delegate, and what each one does. The default one does general work."
+        }
+        "task_delegate" => {
+            "Starts a thread: one of Hubio's own agents does the work, in Hubio, on the model the user set there. For what should go on by itself or needs a specialised agent; do the rest yourself. The agent only knows what the description says. It returns a call id: pass it to wait to get the result."
+        }
+        "threads_list" => {
+            "Lists the threads of Hubio's agents, the most recent first, with their state. `yours`: you started it, and thread_forward can write in it. os_open with a thread's number gives what was asked and the replies."
+        }
+        "thread_forward" => {
+            "Writes in one of the threads you started: more detail, a correction, the next step. Its agent has the whole thread in mind. Returns a call id for wait."
+        }
+        "hub_message" => {
+            "Writes to Hubio in one of the user's hubs: to ask what it knows there, or have something done there, with that hub's content. Unless their settings let it through, the user reads the exact message first and may refuse. Returns a call id: pass it to wait to get the answer."
+        }
+        "web_form_offer" => {
+            "Shows the user, in this work's thread in Hubio, what their profile can fill in the form of an open Web page. The page's id comes from os_search with kinds [\"page\"]. They check it, click Fill, and send the form themselves: you get neither the fields nor the values."
+        }
+        "appearance_set" => {
+            "Changes how Hubio looks (theme, colours, font, corners), when the user asks for it. appearance_get gives the choices. Applied at once; the user can undo it."
+        }
         _ => return None,
     })
 }
@@ -413,6 +506,16 @@ impl KeptHub {
         self.id == id
     }
 
+    /// Is this path in it, or under a folder that is?
+    pub(crate) fn touches(&self, path: &str) -> bool {
+        self.paths.iter().any(|p| {
+            path == p
+                || path
+                    .strip_prefix(p.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+        })
+    }
+
     /// Is this thing of the catalogue the hub, in it, or one of its threads?
     pub(crate) fn holds(&self, item: &Value) -> bool {
         let scope = item["scope"].as_str().unwrap_or_default();
@@ -428,6 +531,96 @@ impl Core {
 
     pub(crate) fn is_connected(&self, id: &ComponentId) -> bool {
         self.connections.list.iter().any(|c| &c.id == id)
+    }
+
+    /// The connected agent whose request `task` works for, if one is behind
+    /// it: its own work, a thread it started, a message it sent to a hub,
+    /// and what those led to. What the user wrote in a thread is theirs.
+    pub(crate) fn agent_behind(&self, task: TaskId) -> Option<ComponentId> {
+        let mut t = self.tasks.get(&task)?;
+        loop {
+            if self.is_connected_work(t) {
+                return t.agent.clone();
+            }
+            let before = if let Some(m) = &t.message {
+                m.from_task
+            } else if let Some(w) = &t.wake {
+                if w.reason == hubio_protocol::model::WakeReason::Redirected {
+                    return None;
+                }
+                *w.threads.first()?
+            } else if t.written_by == Some(Writer::User) {
+                return None;
+            } else {
+                t.via.or(t.parent)?
+            };
+            // Always an older task: this ends.
+            t = self.tasks.get(&before).filter(|b| b.id < t.id)?;
+        }
+    }
+
+    /// Did a connected agent write this task's text (its title, its request)?
+    /// Nobody here knows what it had read.
+    pub(crate) fn written_outside(&self, t: &Task) -> bool {
+        self.is_connected_work(t)
+            || t.message.as_ref().is_some_and(|m| m.from_agent.is_some())
+            || (t.written_by != Some(Writer::User)
+                && t.parent
+                    .and_then(|p| self.tasks.get(&p))
+                    .is_some_and(|p| self.is_connected_work(p)))
+    }
+
+    /// `verdict`, made stricter by the exceptions the user gave the connected
+    /// agent `id`, for which task `t` works.
+    pub(crate) fn held_to(
+        &self,
+        id: &ComponentId,
+        t: &Task,
+        capability: &Capability,
+        verdict: Verdict,
+    ) -> Verdict {
+        let asked = self
+            .policy
+            .all_rules()
+            .filter(|r| r.agent.as_deref() == Some(id.as_str()))
+            .filter(|r| r.capability.covers(capability))
+            .map(|r| r.decision)
+            .max();
+        match asked {
+            // Agreed for this task already.
+            Some(Decision::Ask) if t.grants.iter().any(|g| g.covers(capability)) => verdict,
+            Some(decision) if decision > verdict.decision => Verdict {
+                decision,
+                reason: "your exception for the connected agent this is for".into(),
+            },
+            _ => verdict,
+        }
+    }
+
+    /// Has the user opened how Hubio looks to the agent `id`?
+    pub(crate) fn sees_look(&self, id: &ComponentId) -> bool {
+        self.connections
+            .list
+            .iter()
+            .any(|c| &c.id == id && c.appearance >= OwnAccess::Read)
+    }
+
+    /// Is the hub of this thread or message kept on this machine?
+    fn in_kept_hub(&self, task: TaskId) -> bool {
+        self.tasks
+            .get(&task)
+            .and_then(|t| t.hub.as_deref().or(t.conversation.as_deref()))
+            .is_some_and(|hub| self.kept_hubs().iter().any(|k| k.is(hub)))
+    }
+
+    /// What Hubio's own agents don't get while they work for an agent
+    /// outside: the user opens it to that agent itself, or not at all.
+    pub(crate) fn is_own_tool(tool: &str) -> bool {
+        EVERY_OWN
+            .iter()
+            .filter(|own| **own != THREADS)
+            .flatten()
+            .any(|(tools, _)| tools.contains(&tool))
     }
 
     /// A task that starts a thread: given by Hubio (it has a parent), or the
@@ -517,6 +710,9 @@ impl Core {
             "home": c.home,
             "memory": c.memory,
             "profile": c.profile,
+            "threads": c.threads,
+            "timeline": c.timeline,
+            "appearance": c.appearance,
             "review": c.review,
             "enabled": self.is_enabled(&c.id),
             "created_ms": c.created_ms,
@@ -558,6 +754,9 @@ impl Core {
             home: change.home.unwrap_or_default(),
             memory: change.memory.unwrap_or_default(),
             profile: change.profile.unwrap_or_default(),
+            threads: change.threads.unwrap_or_default(),
+            timeline: change.timeline.unwrap_or_default(),
+            appearance: change.appearance.unwrap_or_default(),
             review: change.review.unwrap_or(true),
             token_sha256: hash(&token),
             created_ms: now_ms(),
@@ -571,11 +770,11 @@ impl Core {
         self.connections.list = list;
         self.sync_profile_ask();
         self.register(manifest(&c));
-        self.audit(
-            Self::actor(peer),
-            json!({"type": "connection_created", "agent": id, "name": c.name, "access": c.access,
-                   "home": c.home, "memory": c.memory, "profile": c.profile, "review": c.review}),
-        )?;
+        let mut event = c.settings();
+        event["type"] = json!("connection_created");
+        event["agent"] = json!(id);
+        event["name"] = json!(c.name);
+        self.audit(Self::actor(peer), event)?;
         Ok(json!({"connection": self.connection_view(&c), "token": token}))
     }
 
@@ -597,6 +796,9 @@ impl Core {
         c.home = change.home.unwrap_or(c.home);
         c.memory = change.memory.unwrap_or(c.memory);
         c.profile = change.profile.unwrap_or(c.profile);
+        c.threads = change.threads.unwrap_or(c.threads);
+        c.timeline = change.timeline.unwrap_or(c.timeline);
+        c.appearance = change.appearance.unwrap_or(c.appearance);
         c.review = change.review.unwrap_or(c.review);
         c.clamp();
         let token = change.new_token.then(new_token).transpose()?;
@@ -608,12 +810,12 @@ impl Core {
         self.connections.list = list;
         self.sync_profile_ask();
         self.register(manifest(&c));
-        self.audit(
-            Self::actor(peer),
-            json!({"type": "connection_updated", "agent": id, "name": c.name, "access": c.access,
-                   "home": c.home, "memory": c.memory, "profile": c.profile, "review": c.review,
-                   "new_token": change.new_token}),
-        )?;
+        let mut event = c.settings();
+        event["type"] = json!("connection_updated");
+        event["agent"] = json!(id);
+        event["name"] = json!(c.name);
+        event["new_token"] = json!(change.new_token);
+        self.audit(Self::actor(peer), event)?;
         Ok(json!({"connection": self.connection_view(&c), "token": token}))
     }
 
@@ -635,7 +837,16 @@ impl Core {
         // From here on the token is dead, whatever happens next.
         self.connections.list = list;
         self.sync_profile_ask();
-        for task in self.open_works(id) {
+        let mut stopped = self.open_works(id);
+        // And what it had others do. Not a thread the user took over.
+        stopped.extend(
+            self.tasks
+                .values()
+                .filter(|t| !t.state.is_terminal() && !self.is_connected_work(t))
+                .filter(|t| self.agent_behind(t.id).as_ref() == Some(id))
+                .map(|t| t.id),
+        );
+        for task in stopped {
             self.connections.seen.remove(&task);
             self.emit(task, "task_cancelled", json!({}))?;
             self.audit(
@@ -739,9 +950,7 @@ impl Core {
                 "input_schema": schema,
                 "read_only": READ_TOOLS
                     .iter()
-                    .chain(HOME[0].0)
-                    .chain(MEMORY[0].0)
-                    .chain(PROFILE[0].0)
+                    .chain(EVERY_OWN.iter().flat_map(|own| own[0].0))
                     .any(|t| *t == name),
             }));
         }
@@ -800,6 +1009,9 @@ impl Core {
     /// Goes back to a call that was waiting for the user.
     pub(crate) fn connector_resume(&mut self, token: &str, call: &str) -> anyhow::Result<Step> {
         let id = self.connection_of(token)?;
+        if let Some(handed) = self.handed_over(&id, call) {
+            return self.resume_handed(&id, call.trim(), handed);
+        }
         let Some((task, op)) = self.own_call(&id, call) else {
             return step(done(format!("unknown call: {call}"), true));
         };
@@ -829,6 +1041,11 @@ impl Core {
             if !self.visible_tools(&manifest).contains(&name)
                 || self.kept_hub(&name, &arguments, &required).is_some()
                 || (name == "profile_read" && self.profile_closed(&id, &arguments))
+                || (name == "os_open"
+                    && arguments["id"]
+                        .as_str()
+                        .and_then(|r| self.handed_over(&id, r))
+                        .is_some_and(|t| self.in_kept_hub(t)))
             {
                 return step(done(
                     "it ran, but its result is withheld: the user has reduced what you may see since",
@@ -880,15 +1097,149 @@ impl Core {
         timeout_ms: u32,
     ) -> anyhow::Result<Step> {
         let id = self.connection_of(token)?;
+        let timeout = Duration::from_millis(timeout_ms.into()).min(MAX_WAIT);
+        if let Some(task) = self.handed_over(&id, call) {
+            self.connections.seen_now(self.open_works(&id));
+            return Ok(Step::Wait {
+                wait: WaitFor::HandedOver { task },
+                deadline: Instant::now() + timeout,
+            });
+        }
         let Some((task, op)) = self.own_call(&id, call) else {
             return step(json!({"ready": true}));
         };
         self.connections.seen.insert(task, now_ms());
-        let timeout = Duration::from_millis(timeout_ms.into()).min(MAX_WAIT);
         Ok(Step::Wait {
             wait: WaitFor::Call { task, op },
             deadline: Instant::now() + timeout,
         })
+    }
+
+    /// The thread or the message `call` names, if this agent started it:
+    /// the first task of the thread, or the one the message opened.
+    fn handed_over(&self, id: &ComponentId, call: &str) -> Option<TaskId> {
+        let call = call.trim();
+        let number = |prefix: &str| call.strip_prefix(prefix)?.parse::<TaskId>().ok();
+        let mine = |task: Option<TaskId>| {
+            task.and_then(|t| self.tasks.get(&t))
+                .is_some_and(|t| t.agent.as_ref() == Some(id))
+        };
+        if let Some(task) = number(THREAD_CALL) {
+            let root = self.thread_root(task).ok()?;
+            return mine(self.tasks.get(&root)?.parent).then_some(root);
+        }
+        let task = number(MESSAGE_CALL)?;
+        let message = self.tasks.get(&task)?.message.as_ref()?;
+        mine(Some(message.from_task)).then_some(task)
+    }
+
+    /// Is there nothing more to wait for? Done, stopped, or held until the
+    /// user does something.
+    pub(crate) fn handed_ready(&self, task: TaskId) -> bool {
+        let Some(t) = self.tasks.get(&task) else {
+            return true;
+        };
+        match &t.message {
+            Some(_) => !matches!(self.message_state(t), "working" | "waiting"),
+            None => self
+                .current_turn(task)
+                .is_none_or(|t| !matches!(self.thread_status(t), "working" | "waiting")),
+        }
+    }
+
+    /// Where a message to another hub stands. Answered only once everything
+    /// it started there is over.
+    pub(crate) fn message_state(&self, t: &Task) -> &'static str {
+        let ended = match t.state {
+            TaskState::Failed => "failed",
+            TaskState::Cancelled => return "stopped",
+            _ => "done",
+        };
+        if t.message.as_ref().is_some_and(|m| m.answer.is_some()) {
+            return ended;
+        }
+        // A pause anywhere in it holds the answer, and only the user lifts it.
+        let mut state = ended;
+        for w in self.tasks.range(t.id..).map(|(_, w)| w) {
+            if w.state.is_terminal() || self.message_of(w.id) != Some(t.id) {
+                continue;
+            }
+            match self.thread_status(w) {
+                "paused" => state = "paused",
+                "waiting" => return "waiting",
+                _ => return "working",
+            }
+        }
+        state
+    }
+
+    /// `wait` on a thread or a message: its result, read like any other
+    /// (`os_open`), so with the same checks before it leaves.
+    fn resume_handed(
+        &mut self,
+        id: &ComponentId,
+        call: &str,
+        task: TaskId,
+    ) -> anyhow::Result<Step> {
+        if self.in_kept_hub(task) {
+            return step(done(
+                "its hub is kept on this machine (Settings › Safety › Model sources): it is out of reach of an agent connected from outside",
+                true,
+            ));
+        }
+        if !self.handed_ready(task) {
+            let waiting = match &self.task(task)?.message {
+                Some(_) => self.message_state(self.task(task)?) == "waiting",
+                None => self
+                    .current_turn(task)
+                    .is_some_and(|t| self.thread_status(t) == "waiting"),
+            };
+            return step(if waiting {
+                json!({"status": "pending", "call": call, "ran": true,
+                       "reason": "it asked for the user's approval, in its own conversation"})
+            } else {
+                json!({"status": "pending", "call": call, "running": true,
+                       "reason": "it is still running"})
+            });
+        }
+        // Several works can be open: the one that started it, if it still is.
+        let t = self.task(task)?;
+        let from = t.message.as_ref().map(|m| m.from_task).or(t.parent);
+        let open = self.open_works(id);
+        let Some(work) = from.filter(|w| open.contains(w)).or(open.last().copied()) else {
+            return step(done(
+                format!(
+                    "it is over: open a work with {WORK_START}, then call {WAIT} again to read it"
+                ),
+                true,
+            ));
+        };
+        let reference = if t.message.is_some() {
+            call.to_owned()
+        } else {
+            task.to_string()
+        };
+        self.connections.seen.insert(work, now_ms());
+        let op = format!("c{}", self.seq + 1);
+        let next = self.call_tool(
+            id,
+            work,
+            op.clone(),
+            "os_open".into(),
+            json!({"id": reference}),
+            String::new(),
+        )?;
+        self.for_connector(id, work, &op, next)
+    }
+
+    /// The message to another hub that `reference` names, for the agent
+    /// that sent it, unless that hub is kept on this machine.
+    pub(crate) fn sent_message(&self, id: &ComponentId, reference: &str) -> Option<TaskId> {
+        if !self.is_connected(id) || !reference.trim().starts_with(MESSAGE_CALL) {
+            return None;
+        }
+        self.handed_over(id, reference)
+            .filter(|task| !self.in_kept_hub(*task))
     }
 
     fn own_call(&self, id: &ComponentId, call: &str) -> Option<(TaskId, String)> {
@@ -1191,15 +1542,10 @@ impl Core {
         if kept.is_empty() {
             return None;
         }
-        let touches = |hub: &KeptHub, path: &str| {
-            hub.paths
-                .iter()
-                .any(|p| path == p || path.strip_prefix(p).is_some_and(|r| r.starts_with('/')))
-        };
         for hub in &kept {
             if required
                 .iter()
-                .any(|c| c.kind() == "fs" && touches(hub, c.scope()))
+                .any(|c| c.kind() == "fs" && hub.touches(c.scope()))
             {
                 return Some(hub.name.clone());
             }
@@ -1208,6 +1554,15 @@ impl Core {
         // to the agent (`run_memory_tool`), and naming the hub would tell.
         if name.starts_with("memory_") {
             let hub = arguments["hub"].as_str()?.trim();
+            return kept.iter().find(|h| h.is(hub)).map(|h| h.name.clone());
+        }
+        if name == "task_delegate" {
+            let hub = arguments["hub"].as_str()?.trim();
+            return kept.iter().find(|h| h.is(hub)).map(|h| h.name.clone());
+        }
+        if name == "thread_forward" {
+            let root = self.thread_root(arguments["thread"].as_u64()?).ok()?;
+            let hub = self.tasks.get(&root)?.hub.as_deref()?;
             return kept.iter().find(|h| h.is(hub)).map(|h| h.name.clone());
         }
         if name.starts_with("hub_") || name.starts_with("os_") {
@@ -1394,6 +1749,7 @@ impl Core {
             ("home_get", "your Home"),
             ("memory_read", "what Hubio remembers about you"),
             ("profile_read", "your profile"),
+            ("os_timeline", "what you did lately"),
         ]
         .into_iter()
         .filter(|(tool, _)| read(tool))
@@ -1500,11 +1856,11 @@ fn own_tools() -> Vec<Value> {
         }),
         json!({
             "name": WAIT,
-            "description": "Waits for the user's answer in Hubio when a tool said it is waiting for their approval, then does the action and returns its result. An approved action only runs when you call this.",
+            "description": "Waits for the user's answer in Hubio when a tool said it is waiting for their approval, then does the action and returns its result. An approved action only runs when you call this. Also waits for a thread you started or a message you sent, and returns its result.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "call": {"type": "string", "description": "The call id the tool returned."}
+                    "call": {"type": "string", "description": "The call id the tool returned (or thread-12, message-15 for work you handed over)."}
                 },
                 "required": ["call"]
             },
@@ -2941,5 +3297,514 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("connected from outside"), "{e}");
+    }
+
+    fn set(core: &mut Core, change: Value) {
+        let mut params = change;
+        params["id"] = json!("connected.claude");
+        user(core, "update_connection", params);
+    }
+
+    fn names(core: &mut Core, token: &str) -> Vec<String> {
+        mcp(core, "connector_tools", json!({"token": token}))["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn as_agent(core: &mut Core, id: &str, method: &str, params: Value) -> Value {
+        let r = ask(core, &Peer::Agent(id.parse().unwrap()), method, params);
+        assert!(r.ok, "{method}: {:?}", r.error);
+        r.result.unwrap_or_default()
+    }
+
+    fn resume(core: &mut Core, token: &str, call: &str) -> Value {
+        mcp(
+            core,
+            "connector_resume",
+            json!({"token": token, "call": call}),
+        )
+    }
+
+    /// Comes back for `call`, saying yes to sending what it holds.
+    fn fetch(core: &mut Core, token: &str, work: u64, call: &str) -> String {
+        let mut r = resume(core, token, call);
+        if r["status"] == "pending" {
+            assert_ne!(r["running"], true, "{r}");
+            answer(core, work, "once");
+            r = resume(core, token, r["call"].as_str().unwrap());
+        }
+        assert_eq!(r["is_error"], false, "{r}");
+        content(&r).to_owned()
+    }
+
+    fn body(r: &Value) -> Value {
+        assert_eq!(r["is_error"], false, "{r}");
+        serde_json::from_str(content(r)).unwrap()
+    }
+
+    const GENERAL: &str = "org.hubio.general-agent";
+    const HUBIO: &str = crate::components::NATIVE_AGENT;
+
+    /// Everything Hubio has a tool for, an outside agent can have.
+    #[test]
+    fn with_every_setting_open_it_has_all_of_hubios_tools() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        let opened = [
+            "agents_list",
+            "threads_list",
+            "task_delegate",
+            "thread_forward",
+            "hub_message",
+            "os_timeline",
+            "appearance_get",
+            "appearance_set",
+        ];
+        let before = names(&mut core, &token);
+        assert!(!opened.iter().any(|t| before.iter().any(|n| n == t)));
+        set(
+            &mut core,
+            json!({"home": "write", "memory": "write", "profile": "write", "threads": "write",
+                   "timeline": "write", "appearance": "write"}),
+        );
+        let all = names(&mut core, &token);
+        let hubio = core.components[&HUBIO.parse::<ComponentId>().unwrap()].clone();
+        let missing: Vec<_> = hubio
+            .agent
+            .unwrap()
+            .tools
+            .into_iter()
+            .filter(|t| !all.contains(t))
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
+        let view = user(&mut core, "list_connections", json!({}));
+        assert_eq!(view["connections"][0]["timeline"], "read", "never written");
+
+        // An agent that only reads sees them, and changes nothing.
+        set(&mut core, json!({"access": "read"}));
+        let read = names(&mut core, &token);
+        for t in opened {
+            let look = [
+                "agents_list",
+                "threads_list",
+                "os_timeline",
+                "appearance_get",
+            ];
+            assert_eq!(read.iter().any(|n| n == t), look.contains(&t), "{t}");
+        }
+        set(&mut core, json!({"access": "full"}));
+        assert!(!names(&mut core, &token).contains(&"task_delegate".to_owned()));
+    }
+
+    #[test]
+    fn it_starts_a_thread_waits_for_it_and_reads_the_result() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        let work = start(&mut core, &token);
+        let agents = tool(&mut core, &token, "agents_list", json!({}));
+        assert!(content(&agents).contains(GENERAL), "{agents}");
+        let d = body(&tool(
+            &mut core,
+            &token,
+            "task_delegate",
+            json!({"agent": GENERAL, "description": "Sum up my diary"}),
+        ));
+        let (thread, call) = (d["thread"].as_u64().unwrap(), d["call"].as_str().unwrap());
+        assert_eq!(core.tasks[&thread].parent, Some(work));
+        let r = resume(&mut core, &token, call);
+        assert_eq!(
+            (&r["status"], &r["running"]),
+            (&json!("pending"), &json!(true))
+        );
+        assert!(!core.handed_ready(thread));
+
+        let count = core.tasks.len();
+        as_agent(
+            &mut core,
+            GENERAL,
+            "complete_task",
+            json!({"task": thread, "summary": "A quiet day."}),
+        );
+        assert_eq!(core.tasks.len(), count, "nobody here to wake");
+        assert!(core.handed_ready(thread));
+        // What the thread read is private: asked before it leaves.
+        let read = resume(&mut core, &token, call);
+        assert_eq!(read["status"], "pending", "{read}");
+        assert!(!read.to_string().contains("quiet"));
+        assert!(fetch(&mut core, &token, work, call).contains("A quiet day."));
+
+        // It goes on in the same thread, and finds it in the list.
+        let r = body(&tool(
+            &mut core,
+            &token,
+            "thread_forward",
+            json!({"thread": thread, "message": "And the day after?"}),
+        ));
+        let turn = r["message"].as_u64().unwrap();
+        assert!(!core.handed_ready(thread));
+        as_agent(
+            &mut core,
+            GENERAL,
+            "complete_task",
+            json!({"task": turn, "summary": "It rained."}),
+        );
+        assert!(fetch(&mut core, &token, work, r["call"].as_str().unwrap()).contains("It rained."));
+        let list = body(&tool(&mut core, &token, "threads_list", json!({})));
+        assert_eq!(list[0]["thread"], thread);
+
+        // Another connection knows nothing of it.
+        let other = user(
+            &mut core,
+            "create_connection",
+            json!({"name": "Other", "access": "full", "threads": "write"}),
+        )["token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        start(&mut core, &other);
+        assert_eq!(resume(&mut core, &other, call)["is_error"], true);
+        let r = tool(
+            &mut core,
+            &other,
+            "thread_forward",
+            json!({"thread": thread, "message": "Hello"}),
+        );
+        assert_eq!(r["is_error"], true, "{r}");
+    }
+
+    #[test]
+    fn what_the_user_writes_in_its_thread_for_someone_else_goes_to_hubio() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        start(&mut core, &token);
+        let d = body(&tool(
+            &mut core,
+            &token,
+            "task_delegate",
+            json!({"agent": GENERAL, "description": "Sum up my diary"}),
+        ));
+        let thread = d["thread"].as_u64().unwrap();
+        as_agent(
+            &mut core,
+            GENERAL,
+            "complete_task",
+            json!({"task": thread, "summary": "Done."}),
+        );
+        let turn = core
+            .write_to_thread(
+                "user",
+                thread,
+                "Dark theme please",
+                Writer::User,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            core.agent_behind(thread).unwrap().as_str(),
+            "connected.claude"
+        );
+        assert_eq!(core.agent_behind(turn), None, "the user's own words");
+        let r = as_agent(
+            &mut core,
+            GENERAL,
+            "call_tool",
+            json!({"task": turn, "op": "1", "name": "thread_redirect", "arguments": {"note": "For Hubio"}, "reason": ""}),
+        );
+        assert_eq!(r["status"], "done", "{r}");
+        let woken = core.tasks.values().next_back().unwrap();
+        assert_eq!(woken.agent.as_ref().unwrap().as_str(), HUBIO);
+        assert!(woken.description.contains("Dark theme please"));
+    }
+
+    #[test]
+    fn it_writes_to_hubio_in_a_hub_and_reads_the_answer() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "create_hub",
+            json!({"name": "Lisbon", "description": ""}),
+        );
+        let hub = core.hubs.hubs.values().next().unwrap().id.to_string();
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        let work = start(&mut core, &token);
+        let args = json!({"hub": hub, "message": "When do we land?"});
+        let r = tool(&mut core, &token, "hub_message", args.clone());
+        assert_eq!(r["status"], "pending", "the user reads it first: {r}");
+        answer(&mut core, work, "once");
+        let sent = body(&resume(&mut core, &token, r["call"].as_str().unwrap()));
+        let call = sent["call"].as_str().unwrap().to_owned();
+        let task = core.tasks.values().next_back().unwrap().clone();
+        assert_eq!(task.agent.as_ref().unwrap().as_str(), HUBIO);
+        assert_eq!(task.conversation.as_deref(), Some(hub.as_str()));
+        let message = task.message.unwrap();
+        assert!(message.heading().contains("Claude"));
+        assert!(!message.heading().contains("yourself"));
+
+        // Hubio works for someone outside: what the user did not open to
+        // that agent is not reached through it.
+        as_agent(&mut core, HUBIO, "hub_history", json!({"task": task.id}));
+        let tools = core.task_tools(&HUBIO.parse().unwrap(), task.id).unwrap();
+        for t in [
+            "memory_read",
+            "memory_save",
+            "profile_read",
+            "home_get",
+            "os_timeline",
+        ] {
+            assert!(!tools.iter().any(|n| n == t), "{t}");
+        }
+        assert!(tools.iter().any(|n| n == "os_search"));
+
+        let r = tool(&mut core, &token, "hub_message", args);
+        assert!(content(&r).contains("not answered"), "{r}");
+        assert_eq!(resume(&mut core, &token, &call)["running"], true);
+        let count = core.tasks.len();
+        as_agent(
+            &mut core,
+            HUBIO,
+            "complete_task",
+            json!({"task": task.id, "summary": "At 3 pm."}),
+        );
+        assert_eq!(core.tasks.len(), count, "no wake: it comes for it");
+        let held = resume(&mut core, &token, &call);
+        assert_eq!(held["status"], "pending", "private: {held}");
+        assert!(fetch(&mut core, &token, work, &call).contains("At 3 pm."));
+
+        keep_local(&mut core, &hub);
+        let r = resume(&mut core, &token, &call);
+        assert_eq!(r["is_error"], true, "kept since: {r}");
+        assert!(!r.to_string().contains("3 pm"));
+    }
+
+    #[test]
+    fn what_it_starts_stays_out_of_what_it_can_t_reach() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "create_hub",
+            json!({"name": "Health", "description": ""}),
+        );
+        let hub = core.hubs.hubs.values().next().unwrap().id.to_string();
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": hub, "member": {"kind": "file", "target": "~/Documents/diary.md"}}),
+        );
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write", "timeline": "read"}));
+        let work = start(&mut core, &token);
+        let seen = read(&mut core, &token, work, "os_timeline");
+        assert!(seen.contains(&hub), "{seen}");
+        keep_local(&mut core, &hub);
+        let seen = read(&mut core, &token, work, "os_timeline");
+        assert!(!seen.contains(&hub), "{seen}");
+        for (name, args) in [
+            (
+                "task_delegate",
+                json!({"agent": GENERAL, "description": "x", "hub": hub}),
+            ),
+            ("hub_message", json!({"hub": hub, "message": "x"})),
+        ] {
+            let r = tool(&mut core, &token, name, args);
+            assert_eq!(r["is_error"], true, "{r}");
+        }
+        let d = body(&tool(
+            &mut core,
+            &token,
+            "task_delegate",
+            json!({"agent": GENERAL, "description": "Read ~/Documents/diary.md"}),
+        ));
+        let thread = d["thread"].as_u64().unwrap();
+        let r = as_agent(
+            &mut core,
+            GENERAL,
+            "call_tool",
+            json!({"task": thread, "op": "1", "name": "fs_read", "arguments": {"path": "~/Documents/diary.md"}, "reason": ""}),
+        );
+        assert_eq!(r["status"], "invalid", "{r}");
+
+        // Removed: what it had others do stops too.
+        user(
+            &mut core,
+            "delete_connection",
+            json!({"id": "connected.claude"}),
+        );
+        assert_eq!(core.tasks[&thread].state, TaskState::Cancelled);
+    }
+
+    #[test]
+    fn it_changes_the_look_and_undoes_it() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"appearance": "write"}));
+        let work = start(&mut core, &token);
+        assert!(content(&tool(&mut core, &token, "appearance_get", json!({}))).contains("choices"));
+        let mut r = tool(
+            &mut core,
+            &token,
+            "appearance_set",
+            json!({"theme": "light", "summary": "Light theme"}),
+        );
+        if r["status"] == "pending" {
+            answer(&mut core, work, "once");
+            r = resume(&mut core, &token, r["call"].as_str().unwrap());
+        }
+        body(&r);
+        let view = core.appearance_view();
+        assert_eq!(view["look"]["theme"], "light");
+        assert_eq!(view["by_agent"], "Claude");
+        let changes = tool(&mut core, &token, "changes_list", json!({}));
+        assert!(
+            content(&changes).contains("Appearance") || content(&changes).contains("look"),
+            "{changes}"
+        );
+    }
+
+    fn delegate(core: &mut Core, token: &str, agent: &str, description: &str) -> u64 {
+        body(&tool(
+            core,
+            token,
+            "task_delegate",
+            json!({"agent": agent, "description": description}),
+        ))["thread"]
+            .as_u64()
+            .unwrap()
+    }
+
+    #[test]
+    fn an_exception_for_it_holds_for_what_it_has_others_do() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        start(&mut core, &token);
+        core.policy.exceptions.rules.push(crate::policy::Rule {
+            capability: "fs:~/Documents:read".parse().unwrap(),
+            decision: Decision::Deny,
+            agent: Some("connected.claude".into()),
+        });
+        let read = |core: &mut Core, task: u64| {
+            as_agent(
+                core,
+                GENERAL,
+                "call_tool",
+                json!({"task": task, "op": "1", "name": "fs_read", "arguments": {"path": "~/Documents/diary.md"}, "reason": ""}),
+            )["status"]
+                .clone()
+        };
+        let thread = delegate(&mut core, &token, GENERAL, "Read my diary");
+        assert_eq!(read(&mut core, thread), "denied");
+        // Not for the user's own work with that agent.
+        let mine = user(
+            &mut core,
+            "create_task",
+            json!({"description": "Read it", "agent": GENERAL}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(read(&mut core, mine), "done");
+    }
+
+    #[test]
+    fn a_held_answer_stays_once_its_hub_is_kept() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "create_hub",
+            json!({"name": "Lisbon", "description": ""}),
+        );
+        let hub = core.hubs.hubs.values().next().unwrap().id.to_string();
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        let work = start(&mut core, &token);
+        let r = tool(
+            &mut core,
+            &token,
+            "hub_message",
+            json!({"hub": hub, "message": "When do we land?"}),
+        );
+        answer(&mut core, work, "once");
+        let sent = body(&resume(&mut core, &token, r["call"].as_str().unwrap()));
+        let task = core.tasks.values().next_back().unwrap().id;
+        as_agent(
+            &mut core,
+            HUBIO,
+            "complete_task",
+            json!({"task": task, "summary": "At 3 pm."}),
+        );
+        let held = resume(&mut core, &token, sent["call"].as_str().unwrap());
+        assert_eq!(held["status"], "pending", "{held}");
+        keep_local(&mut core, &hub);
+        answer(&mut core, work, "once");
+        let r = resume(&mut core, &token, held["call"].as_str().unwrap());
+        assert_eq!(r["is_error"], true, "{r}");
+        assert!(!r.to_string().contains("3 pm"));
+    }
+
+    #[test]
+    fn it_sees_the_threads_of_others_and_writes_only_in_its_own() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "read"}));
+        let asked = user(
+            &mut core,
+            "create_task",
+            json!({"description": "Help me", "agent": HUBIO}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        as_agent(
+            &mut core,
+            HUBIO,
+            "call_tool",
+            json!({"task": asked, "op": "1", "name": "task_delegate", "arguments": {"agent": GENERAL, "description": "Book the hotel"}, "reason": ""}),
+        );
+        let work = start(&mut core, &token);
+        let list: Value =
+            serde_json::from_str(&read(&mut core, &token, work, "threads_list")).unwrap();
+        assert_eq!(list[0]["about"], "Book the hotel");
+        assert_eq!(list[0]["yours"], false);
+        set(&mut core, json!({"threads": "write"}));
+        let r = tool(
+            &mut core,
+            &token,
+            "thread_forward",
+            json!({"thread": list[0]["thread"], "message": "Cancel it"}),
+        );
+        assert_eq!(r["is_error"], true, "{r}");
+    }
+
+    #[test]
+    fn the_style_notes_reach_its_threads_only_if_it_may_see_the_look() {
+        let f = fixture();
+        let mut core = open(&f);
+        core.appearance.look.notes = "Like my grandmother's kitchen".into();
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        start(&mut core, &token);
+        let builder = "org.hubio.widget-builder";
+        let thread = delegate(&mut core, &token, builder, "Repeat your style notes");
+        let style = |core: &mut Core| {
+            as_agent(core, builder, "agent_style", json!({"task": thread}))["style"].clone()
+        };
+        assert_eq!(style(&mut core), Value::Null);
+        set(&mut core, json!({"appearance": "read"}));
+        assert!(style(&mut core).as_str().unwrap().contains("grandmother"));
+        assert!(core.tasks[&thread].labels.private);
     }
 }

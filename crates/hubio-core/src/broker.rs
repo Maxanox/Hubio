@@ -440,7 +440,10 @@ impl Core {
             })
             .filter(|name| {
                 let tool = self.broker.registry.get(name).expect("outil du registre");
-                tool.visible_to(&manifest.capabilities)
+                // Their right to look, asked for with `task:*:read`.
+                let looks =
+                    [AGENTS_TOOL, THREADS_TOOL].contains(name) && self.is_connected(&manifest.id);
+                looks || tool.visible_to(&manifest.capabilities)
             })
             .map(str::to_owned)
             .collect()
@@ -472,6 +475,11 @@ impl Core {
             .get(component)
             .ok_or_else(|| anyhow::anyhow!("unknown component {component}"))?;
         let mut tools = self.visible_tools(manifest);
+        // Working for an agent outside: the user's memory, profile, Home… are
+        // opened to that agent itself, never through someone else.
+        if !self.is_connected(component) && self.agent_behind(task).is_some() {
+            tools.retain(|n| !Core::is_own_tool(n));
+        }
         // Un message écrit par l'utilisateur dans un thread : l'agent peut
         // le renvoyer à l'orchestrateur s'il vise un autre sujet.
         if written_by == Some(crate::core::Writer::User)
@@ -829,6 +837,14 @@ impl Core {
         } else if name == hubio_tools::profile::SET_TOOL {
             // What can't be written is refused before the user is asked.
             self.profile_set_required(component, task, &arguments)
+        } else if [AGENTS_TOOL, THREADS_TOOL].contains(&name.as_str())
+            && self.is_connected(component)
+        {
+            // Looking is not handing work over: an agent outside can have
+            // the one without the other.
+            Capability::new("task", "*", "read")
+                .map(|c| vec![c])
+                .map_err(|e| ToolError::Invalid(e.to_string()))
         } else if name == CHANGES_TOOL || name == UNDO_TOOL {
             // Les tâches visées : le cœur seul sait lesquelles sont à
             // l'agent.
@@ -851,7 +867,8 @@ impl Core {
                 .expect("validé")
                 .required(&arguments)
         };
-        if self.is_connected(component)
+        let outside = self.agent_behind(task).is_some();
+        if outside
             && let Ok(required) = &required
             && let Some(hub) = self.kept_hub(&name, &arguments, required)
         {
@@ -864,7 +881,7 @@ impl Core {
         let t = self.task(task)?;
         let required = match required {
             Ok(required)
-                if self.is_connected(component)
+                if outside
                     && (required.iter().any(crate::connections::is_hidden)
                         || crate::connections::asks_for_hidden(&arguments)) =>
             {
@@ -907,6 +924,16 @@ impl Core {
                     _ => Self::evaluate(&self.policy, manifest, t, c),
                 };
                 (c, v)
+            })
+            .collect();
+        // An exception the user made for a connected agent holds for what it
+        // has others do.
+        let behind = self.agent_behind(task).filter(|id| id != component);
+        let verdicts: Vec<_> = verdicts
+            .into_iter()
+            .map(|(c, v)| match &behind {
+                Some(id) => (c, self.held_to(id, t, c, v)),
+                None => (c, v),
             })
             .collect();
         // La plus stricte ; à égalité, la première.
@@ -1667,14 +1694,32 @@ impl Core {
                     json!({"type": "task_created", "task": id, "parent": ticket.task, "description": d.description, "budget": limits.actions, "limits": limits, "agent": agent, "hub": hub}),
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
-                Ok(json_output(
-                    json!({"thread": id, "agent": agent, "state": "running", "hub": hub}),
-                ))
+                let mut out = json!({"thread": id, "agent": agent, "state": "running", "hub": hub});
+                if self.is_connected(&caller) {
+                    out["call"] = json!(format!("thread-{id}"));
+                }
+                Ok(json_output(out))
             }
             THREADS_TOOL => {
                 let here = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
-                let (threads, labels) =
-                    self.threads_of(&caller, here.as_ref(), crate::threads::THREADS_SHOWN);
+                // An agent outside works in no hub: all those it started,
+                // except in a hub kept on this machine.
+                let outside = self.is_connected(&caller);
+                let kept = if outside { self.kept_hubs() } else { Vec::new() };
+                let shown = |t: &crate::core::Task| {
+                    if outside {
+                        let hub = t.hub.as_deref();
+                        !hub.is_some_and(|h| kept.iter().any(|k| k.is(h)))
+                    } else {
+                        t.hub == here
+                    }
+                };
+                let max = crate::threads::THREADS_SHOWN;
+                let (threads, labels) = if outside {
+                    self.threads_for_outside(&caller, shown, max)
+                } else {
+                    self.threads_of(&caller, shown, max)
+                };
                 Ok(ToolRun {
                     labels,
                     ..json_output(Value::Array(threads))
@@ -1697,7 +1742,9 @@ impl Core {
                 // Un thread d'un autre hub porte les accords de ce hub : on
                 // n'y écrit pas depuis ici.
                 let here = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
-                if !mine || r.hub != here {
+                // An agent outside is in no hub: the user agreed to this thread
+                // there when it started it.
+                if !mine || (r.hub != here && !self.is_connected(&caller)) {
                     return Err(ToolError::Invalid(format!(
                         "{} is not one of your threads here; call threads_list",
                         f.thread
@@ -1739,9 +1786,12 @@ impl Core {
                     self.note_routed(from, root)
                         .map_err(|e| ToolError::Failed(e.to_string()))?;
                 }
-                Ok(json_output(
-                    json!({"thread": root, "message": id, "agent": agent, "state": "running"}),
-                ))
+                let mut out =
+                    json!({"thread": root, "message": id, "agent": agent, "state": "running"});
+                if self.is_connected(&caller) {
+                    out["call"] = json!(format!("thread-{root}"));
+                }
+                Ok(json_output(out))
             }
             name if hubio_tools::memory::TOOLS.contains(&name) => {
                 self.run_memory_tool(&caller, ticket.task, &ticket.op, name, &ticket.arguments)
@@ -1755,7 +1805,7 @@ impl Core {
             hubio_tools::pages::ARRANGE_TOOL => {
                 self.web_pages_arrange_tool(&caller, ticket.task, &ticket.arguments)
             }
-            hubio_tools::appearance::GET_TOOL => Ok(self.appearance_get_tool()),
+            hubio_tools::appearance::GET_TOOL => Ok(self.appearance_get_tool(&caller)),
             hubio_tools::appearance::SET_TOOL => {
                 self.appearance_set_tool(&caller, ticket.task, &ticket.arguments)
             }

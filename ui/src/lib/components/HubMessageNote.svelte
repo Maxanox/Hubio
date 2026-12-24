@@ -47,7 +47,7 @@
 	</button>
 	{#if unfolded}
 		<div class="messages hb-enter">
-			<p class="who">Hubio, from {session.hubName(message.message?.from_hub)}</p>
+			<p class="who">{message.message?.from_agent ?? `Hubio, from ${session.hubName(message.message?.from_hub)}`}</p>
 			<p class="text">{message.description}</p>
 			{#if answer}
 				<p class="who">Hubio, in {name}</p>

@@ -2,7 +2,7 @@
 	// Un accord attendu, montré sur place : sur la ressource que la demande
 	// touche, en pointillés ambre (la seule couleur de « attend ton accord »).
 	// Autoriser une fois, dans tout le hub, voir le thread, ou refuser.
-	import { canAlways, type PendingRequest, type Resolution } from '#lib';
+	import { canAlways, isConnected, type PendingRequest, type Resolution } from '#lib';
 	import { proposal, type NameOf } from '#lib/hubs.js';
 	import { session } from '#lib/session.svelte.js';
 	import HubMessageCard from './HubMessageCard.svelte';
@@ -43,7 +43,11 @@
 					text: request.arguments.message,
 					// "Always" names the pair: not before we know both ends.
 					known: session.tasks.some((t) => t.id === request.task),
-					from: session.hubName(session.tasks.find((t) => t.id === request.task)?.conversation),
+					// A connected agent writes from its own work, in no hub.
+					from: isConnected(request.component)
+						? (agentName(request.component) ?? request.component)
+						: session.hubName(session.tasks.find((t) => t.id === request.task)?.conversation),
+					writer: isConnected(request.component) ? agentName(request.component) : undefined,
 					to: String(request.arguments.hub)
 				}
 			: undefined
@@ -54,6 +58,7 @@
 	<HubMessageCard
 		text={message.text}
 		from={message.from}
+		writer={message.writer}
 		to={message.to}
 		untrusted={request.labels?.untrusted}
 		always={always && message.known}

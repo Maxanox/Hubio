@@ -448,10 +448,14 @@ impl PulseBus {
 
 impl Core {
     /// L'orchestrateur (Hubio) : l'agent qui peut déléguer.
-    fn is_orchestrator(&self, agent: &ComponentId) -> bool {
-        self.components
-            .get(agent)
-            .is_some_and(|m| m.is_orchestrator())
+    /// Not a connected agent that may hand work over: it has no
+    /// conversation here.
+    pub(crate) fn is_orchestrator(&self, agent: &ComponentId) -> bool {
+        !self.is_connected(agent)
+            && self
+                .components
+                .get(agent)
+                .is_some_and(|m| m.is_orchestrator())
     }
 
     /// Une demande directe à Hubio (pas un thread, pas un travail du système).
@@ -1428,6 +1432,8 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
             vec![t("Create the agent "), d(s("name"), 40), t("?")]
         }
         Some("task_delegate") => vec![t("Start a thread?")],
+        Some("thread_forward") => vec![t("Write in a thread?")],
+        Some("appearance_set") => vec![t("Change how Hubio looks?")],
         // The card (Details) shows the exact message; the caller, which
         // knows the hubs, puts the name of the one it goes to.
         Some("hub_message") => vec![t("Send a message to another hub?")],

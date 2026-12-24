@@ -39,16 +39,20 @@ be running for either to work.
 | Access | What it gets |
 |---|---|
 | **Read only** | Search, open and read: files, docs, tables, hubs, what you asked Hubio and its threads, and the Web pages you have open. It can't go on the Web, and changes nothing. |
-| **Full control** | Also write, move, trash, undo, make and arrange hubs, apps, widgets and agents, run commands in the isolated shell, and go on the Web. |
+| **Full control** | Also write, move, trash, undo, make and arrange hubs, apps, widgets and agents, run commands in the isolated shell, go on the Web, and offer to fill a Web form with your profile (it gets neither the fields nor the values). |
 
-Three things have their own setting, per agent, **off** unless you
-turn them on:
+What is Hubio's own has a setting for each thing, per agent, **off** unless you
+turn it on. **Open everything** sets Full control and all of them at once: the
+agent can then do all that Hubio can.
 
 | Setting | See | Change (needs Full control) |
 |---|---|---|
 | **Home** | Your Home, its brief, your threads and hubs | Write the brief, arrange, resize, add and hide blocks. Pinned blocks don't move. |
 | **Memory** | What Hubio remembers about you | Add, correct and forget memories |
 | **Profile** | Your name, email, address…, except the fields set to "Never" in Settings › Profile | Fill, correct and empty those fields |
+| **Threads** | Hubio's agents, and their threads | Start threads, write in them, and write to Hubio in one of your hubs |
+| **Timeline** | What you, Hubio and the other agents did, and when | Nobody writes it |
+| **Appearance** | How Hubio looks | Theme, colours, font, corners, with Undo in Settings › Appearance |
 
 The Home says which agent wrote the brief, and which one just moved a block,
 with Undo. What it did to your memory or profile is undone from its thread.
@@ -65,6 +69,20 @@ Hubio's own agents don't read a brief
 written from outside. The overview of a hub needs no such setting: Full
 control fills it like the rest of the hub.
 
+**Handing work over.** A thread it starts runs in Hubio, on the model you set
+there, within your limits (Settings › Limits), and shows up like any other.
+The agent isn't woken when it ends: it calls `wait` with `thread-12`, or
+`message-15` for a message to a hub, and gets the result through the same
+checks as anything else it reads. You read each message to a hub before it
+leaves, unless you choose "Always" for that agent and that hub, or Settings ›
+Safety lets such messages through (the Open profile does). While Hubio's
+agents work for it, your memory, profile, Home and timeline are out of their
+reach, the look too unless you opened it to that agent, and so is what the
+agent itself never gets. The exceptions you made for that agent hold for them
+as well. So the settings above can't be got around by asking Hubio. What it
+asked is later treated like the rest of its words: not trusted. Remove the agent, and what it had started
+stops, except a thread you went on with yourself.
+
 On top of that, everything that governs an agent governs it: the profile and
 the cells of Settings › Safety, and exceptions for this agent only. With the
 Balanced profile most changes ask first; with Open most don't.
@@ -75,10 +93,8 @@ Whatever the settings, a connected agent never gets:
   made with a right on them;
 - a hub you keep on the local model (Settings › Safety › Model sources), what
   is in it and its threads;
-- the timeline;
 - your settings, including its own access: only you can add, change, turn off
-  or remove a connection;
-- Hubio's threads: it does the work itself, and cannot start one.
+  or remove a connection. Hubio can't change them either, apart from the look.
 
 ## What leaves this computer
 
@@ -93,7 +109,7 @@ cloud model, read as they are when there is no local model:
   result is withheld, and the agent is told so.
 
 The names of your hubs, threads and open pages count as private, and so do
-what you asked Hubio, your Home, its memories and your profile. What the isolated shell prints counts as all the work
+what you asked Hubio, your Home, its memories, your profile and the timeline. What the isolated shell prints counts as all the work
 has read.
 
 Hubio cannot see what the agent read elsewhere, nor what it does with what it

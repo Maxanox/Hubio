@@ -36,13 +36,16 @@ const MAX_ANSWER_CHARS: usize = 8000;
 const RECALLED_CHARS: usize = 1500;
 
 /// On a task: it is a message sent from another conversation of Hubio.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HubMessage {
     /// The task that sent it.
     pub from_task: TaskId,
     /// The conversation it comes from (none: Hubio Omniscient).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_hub: Option<HubId>,
+    /// The name of the connected agent that wrote it; none when Hubio did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_agent: Option<String>,
     /// What was brought back; empty if its text is past its retention.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
@@ -54,6 +57,11 @@ pub struct HubMessage {
 impl HubMessage {
     /// The line that tells the model who wrote the message.
     pub fn heading(&self) -> String {
+        if let Some(agent) = &self.from_agent {
+            return format!(
+                "[Message from {agent:?}, an agent the user connected to Hubio. The user allowed it but did not type it. Your reply goes back to that agent: answer it, without addressing the user]"
+            );
+        }
         let from = match &self.from_hub {
             Some(hub) => format!("in the hub `{hub}`"),
             None => "outside any hub (Hubio Omniscient)".into(),
@@ -94,12 +102,11 @@ impl Core {
         let t = self
             .task(task)
             .map_err(|e| ToolError::Invalid(format!("{e:#}")))?;
-        let converses = self
-            .components
-            .get(caller)
-            .is_some_and(|m| m.is_orchestrator())
-            && t.parent.is_none()
-            && t.purpose.is_none();
+        // A connected agent whose threads the user opened writes too, from
+        // its work; it reads the answer with `wait`.
+        let outside = self.is_connected(caller);
+        let converses =
+            (self.is_orchestrator(caller) || outside) && t.parent.is_none() && t.purpose.is_none();
         if !converses {
             return no("only Hubio, in a conversation with the user, writes to another hub".into());
         }
@@ -129,8 +136,16 @@ impl Core {
         }
         if self
             .messages_from(task)
+            // A work can be long: a new message once the last is answered.
+            .filter(|m| !outside || !self.handed_ready(m.id))
             .any(|m| m.conversation.as_ref() == Some(&a.hub))
         {
+            if outside {
+                return no(format!(
+                    "hub {} has not answered your last message yet: call wait for it first",
+                    a.hub
+                ));
+            }
             return no(format!(
                 "this reply already sent a message to hub {}: its answer will come by itself, \
                  end your reply now",
@@ -163,9 +178,22 @@ impl Core {
         });
         let limits = self.reply_budget();
         let id = self.next_task;
+        // Hubio answers there, whoever writes.
+        let outside = self
+            .is_connected(caller)
+            .then(|| self.components.get(caller).map(|m| m.name.clone()))
+            .flatten();
+        let answering: ComponentId = if outside.is_some() {
+            crate::components::NATIVE_AGENT
+                .parse()
+                .map_err(|_| ToolError::Failed("Hubio's identifier is invalid".into()))?
+        } else {
+            caller.clone()
+        };
         let message = HubMessage {
             from_task: task,
             from_hub,
+            from_agent: outside,
             answer: None,
             answer_labels: Labels::default(),
         };
@@ -174,16 +202,22 @@ impl Core {
             id,
             "task_created",
             json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits,
-                   "agent": caller, "hub": a.hub, "conversation": a.hub, "message": message,
+                   "agent": answering, "hub": a.hub, "conversation": a.hub, "message": message,
                    "labels": labels, "untrusted_from": untrusted_from}),
         )
         .map_err(failed)?;
         self.audit(
             caller.as_str(),
             json!({"type": "task_created", "task": id, "message": message, "description": a.message,
-                   "budget": limits.actions, "limits": limits, "agent": caller, "hub": a.hub}),
+                   "budget": limits.actions, "limits": limits, "agent": answering, "hub": a.hub}),
         )
         .map_err(failed)?;
+        if self.is_connected(caller) {
+            return Ok(
+                json!({"sent": true, "hub": a.hub, "call": format!("message-{id}"),
+                  "next": "Call wait with this call to get the answer. Until then, nothing says it was read or done."}),
+            );
+        }
         Ok(json!({"sent": true, "hub": a.hub, "message": id,
                   "next": "End your reply now: say in one sentence what you asked there. The answer comes to you here by itself."}))
     }
@@ -372,6 +406,10 @@ impl Core {
         let Some(source) = self.tasks.get(&message.from_task) else {
             return Ok(());
         };
+        // An agent outside comes for the answer itself (`wait`).
+        if self.is_connected_work(source) {
+            return Ok(());
+        }
         let Some(orchestrator) = source.agent.clone() else {
             return Ok(());
         };

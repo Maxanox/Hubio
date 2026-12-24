@@ -1297,10 +1297,7 @@ impl Core {
                 !t.state.is_terminal()
                     && t.parent.is_none()
                     && t.conversation.as_deref() == hub
-                    && t.agent
-                        .as_ref()
-                        .and_then(|a| self.components.get(a))
-                        .is_some_and(|m| m.is_orchestrator())
+                    && t.agent.as_ref().is_some_and(|a| self.is_orchestrator(a))
             })
             .map(|t| t.id)
             .collect();
@@ -1418,7 +1415,8 @@ impl Core {
             let quoted = self.birth_labels(p.id);
             let request = if let Some(m) = &p.message {
                 // Hubio's own words from another hub, not the user's.
-                let text = if quoted.untrusted {
+                // Or an outside agent's: the request it was for is over.
+                let text = if quoted.untrusted || m.from_agent.is_some() {
                     "(not available)"
                 } else {
                     labels = labels.union(quoted);
@@ -1435,11 +1433,18 @@ impl Core {
         }
         // Ce que Hubio sait de l'utilisateur (Settings › Memory) : ses
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
-        let (memory, recalled) = self.recall_memories(agent);
-        labels = labels.union(recalled);
-        // The typed fields it may start with (Settings › Profile).
-        let (profile, recalled) = self.recall_profile(agent);
-        labels = labels.union(recalled);
+        // Pas quand il répond à un agent connecté : l'utilisateur ouvre sa
+        // mémoire et son profil à cet agent lui-même, ou pas.
+        let (memory, profile) = if self.agent_behind(task).is_some() {
+            (Vec::new(), Value::Null)
+        } else {
+            let (memory, recalled) = self.recall_memories(agent);
+            labels = labels.union(recalled);
+            // The typed fields it may start with (Settings › Profile).
+            let (profile, recalled) = self.recall_profile(agent);
+            labels = labels.union(recalled);
+            (memory, profile)
+        };
         // The task lists left unfinished here, so it can pick one up again.
         let (lists, from_lists) = self.recalled_lists(task)?;
         labels = labels.union(from_lists);
@@ -1972,8 +1977,8 @@ impl Core {
                     .values()
                     .any(|c| !c.archived && c.agent_written);
                 let mut list = self.list_hubs(false);
-                if self.is_connected(caller) {
-                    labels.private = true;
+                labels.private |= self.is_connected(caller);
+                if self.agent_behind(task).is_some() {
                     let kept = self.kept_hubs();
                     if let Some(list) = list.as_array_mut() {
                         list.retain(|h| {

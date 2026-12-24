@@ -243,11 +243,12 @@ impl Core {
     ) -> Result<ToolRun, ToolError> {
         let a: OfferArgs =
             serde_json::from_value(args.clone()).map_err(|e| ToolError::Invalid(e.to_string()))?;
-        if caller.as_str() != crate::components::NATIVE_AGENT {
+        if caller.as_str() != crate::components::NATIVE_AGENT && !self.is_connected(caller) {
             return Err(ToolError::Invalid(
-                "only Hubio offers to fill a form".into(),
+                "only Hubio, or an agent the user connected, offers to fill a form".into(),
             ));
         }
+        let outside = self.is_connected(caller);
         let id = a.page.trim();
         let id = id.strip_prefix("page:").unwrap_or(id);
         let page = self
@@ -255,6 +256,9 @@ impl Core {
             .open
             .iter()
             .find(|p| p.id == id)
+            // A page of a hub kept on this machine isn't there for an agent
+            // outside.
+            .filter(|p| !outside || !self.kept_hubs().iter().any(|k| k.is(&p.hub)))
             .ok_or_else(|| ToolError::Invalid(format!("no open page {}", a.page)))?;
         let prefs = self
             .memory_ready()
@@ -262,13 +266,15 @@ impl Core {
             .map_err(super::failed)?;
         let site = page_site(&page.url).map_err(super::failed)?;
         if prefs.sites.get(&site).copied().unwrap_or(prefs.mode) == Mode::Never {
+            // Nor is the name of its site for that agent to learn this way.
+            let site = if outside { "this site" } else { &site };
             return Err(ToolError::Invalid(format!(
                 "the user turned off form filling on {site} (Settings › Profile, Web forms)"
             )));
         }
         Ok(ToolRun {
             output: json!({"ok": true, "page": format!("page:{id}"),
-                "note": "The list is shown under your reply. Nothing is filled yet: the user checks it and clicks Fill, then sends the form themselves. The list says so itself if the page has no form the profile can fill."})
+                "note": "The list is shown in Hubio, under this conversation's last reply. Nothing is filled yet: the user checks it and clicks Fill, then sends the form themselves. The list says so itself if the page has no form the profile can fill."})
             .to_string(),
             labels: Labels::default(),
             undo: None,
