@@ -677,7 +677,7 @@
 						{:else if b.kind === 'today'}
 							{#key sky}
 								{@const l = lookOf(sky.theme)}
-								<svg class="behind" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(sky.scene, color(l, 'accent'), color(l, 'accent-2'), color(l, 'text'))}</svg>
+								<svg class="behind" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(sky.scene, l)}</svg>
 								<svg class="sky" width="132" height="132" viewBox="0 0 100 100" data-n={n()}>{@html drawing(sky.art, sky.level)}</svg>
 							{/key}
 							{@render today()}

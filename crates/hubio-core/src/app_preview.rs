@@ -226,6 +226,31 @@ fn line(field: &str, text: &str, max: usize) -> anyhow::Result<String> {
 impl PreviewCard {
     /// Lit et normalise la carte (espaces, bornes) ; refuse une carte vide.
     pub fn parse(args: &Value) -> anyhow::Result<Self> {
+        let c = Self::parse_card(args)?;
+        // Une action se joue à n'importe quel moment de la `timeline` : la
+        // carte d'après doit être juste à chacun (taille, contraste d'un
+        // thème changé). Refusé dès l'envoi, plutôt qu'après l'écriture dans
+        // le stockage.
+        let times = std::iter::once(0).chain(c.timeline.iter().filter_map(|e| e["at"].as_u64()));
+        for t in times {
+            for a in &c.actions {
+                if let Some(then) = &a.then {
+                    Self::parse_card(&Self::patched(&c, then, t)?).map_err(|e| {
+                        let when = if t == 0 {
+                            String::new()
+                        } else {
+                            format!(" (once the timeline is at {t})")
+                        };
+                        anyhow::anyhow!("actions: the card after {:?}{when}: {e:#}", a.id)
+                    })?;
+                }
+            }
+        }
+        Ok(c)
+    }
+
+    /// La carte et sa `timeline`, sans jouer ses actions.
+    fn parse_card(args: &Value) -> anyhow::Result<Self> {
         let mut c = Self::parse_one(args, None)?;
         anyhow::ensure!(
             c.value.is_some()
@@ -295,21 +320,6 @@ impl PreviewCard {
         }
         c.timeline = kept;
         Self::check_actions(&mut c)?;
-        // Une action jouée ne doit pas rendre la carte trop grosse : refusé
-        // dès l'envoi, plutôt qu'après l'écriture dans le stockage.
-        for a in &c.actions {
-            if let Some(then) = &a.then {
-                let after = Self::patched(&c, then, 0)?;
-                let bytes = serde_json::to_vec(&after)
-                    .map(|b| b.len())
-                    .unwrap_or(usize::MAX);
-                anyhow::ensure!(
-                    bytes <= MAX_CARD,
-                    "actions: the card after {:?} would be {bytes} bytes, {MAX_CARD} at most",
-                    a.id
-                );
-            }
-        }
         let bytes = serde_json::to_vec(&c)
             .map(|b| b.len())
             .unwrap_or(usize::MAX);
@@ -333,7 +343,7 @@ impl PreviewCard {
                 shown[k] = x.clone();
             }
         }
-        if entry.theme.is_some() {
+        if entry.theme.is_some() && entry.view.is_none() {
             Self::parse_one(shown, None)?;
         }
         Ok(v)
@@ -860,5 +870,23 @@ mod tests {
         assert!(PreviewCard::parse(&json!({"value": "a\u{0000}b"})).is_err());
         let items: Vec<Value> = (0..7).map(|i| json!({"label": format!("{i}")})).collect();
         assert!(PreviewCard::parse(&json!({"items": items})).is_err());
+    }
+
+    /// Une action qui change le thème doit rester lisible à chaque moment de
+    /// la `timeline`, sinon elle écrirait sans que la carte change.
+    #[test]
+    fn an_action_that_changes_the_theme_fits_the_whole_timeline() {
+        let text = |c: &str| json!({"type": "text", "text": "Hello", "color": c});
+        let card = |later: &str| {
+            json!({"theme": "night", "view": text("text"),
+                "timeline": [{"at": 1000, "view": text(later)}],
+                "actions": [{"id": "done", "label": "Done", "do": "set", "key": "k", "value": 1,
+                    "then": {"theme": "cream", "view": text("text")}}]})
+        };
+        PreviewCard::parse(&card("text")).unwrap();
+        let e = PreviewCard::parse(&card("#ffffff"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("the card after \"done\""), "{e}");
     }
 }

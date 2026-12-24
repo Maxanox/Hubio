@@ -95,7 +95,7 @@ liste des fautes (`view.children[2].size: one of 11, 13, …`).
 | `path` | `d` : des pas dans un cadre de 0 à 1 (`["M", x, y]`, `["L", x, y]`, `["Q", cx, cy, x, y]`, `["C", …]`, `["Z"]`, 200 au plus), `fill`, `stroke`, `stroke_width`, `cap`, `dash` |
 | `ring` | `value` (0 à 1), `color`, `track`, `thickness`, `size`, `children` (au centre) |
 | `bar` | `value` (0 à 1), `color`, `track`, `thickness`, `steps` (2 à 31 : des segments) |
-| `chart` | `kind` (`bars`, `line`, `area`, `pie`), `data` (60 nombres au plus), `labels` (un par valeur, 8 caractères), `color`, `highlight` (un index, -1 le dernier : les autres pâlissent), `min`, `max`, `goal` (une ligne pointillée), `values` |
+| `chart` | `kind` (`bars`, `line`, `area`, `pie`), `data` (60 nombres au plus), `labels` (un par valeur, 8 caractères), `color`, `highlight` (un index, -1 le dernier : les autres pâlissent), `min`, `max`, `goal` (une ligne pointillée), `values`. Un `pie` a 1 à 4 parts et seulement `data` et `color` ; sa légende s'écrit à côté |
 | `dots` | `data` (400 marques au plus, de 0 à 1 ou `null` pour une place vide), `columns`, `color`, `empty`, `shape` (`circle`, `square`), `gap`, `today` (un index, cerclé) |
 | `time` | `at` (millisecondes), `style` (`countdown`, `relative`, `clock`, `date`), et le style d'un texte. Le shell la fait avancer seul : à la seconde pour un compte à rebours de moins d'une heure, sinon toutes les 30 s |
 
@@ -152,7 +152,9 @@ Les thèmes sont dans `ui/theme/widget-themes.json`, lu par le cœur (pour le
 contraste) et par l'interface (pour dessiner). Un test vérifie que chacun se
 lit. Une carte simple a les mêmes champs ; sans `theme`, elle prend une
 couleur tirée de l'app, la même que son icône. Une vue en briques sans
-`theme` garde le fond neutre du bloc.
+`theme` garde le fond neutre du bloc. Un décor ne reste qu'une teinte du fond : le
+texte discret garde 4,5:1 par-dessus. Sur un thème clair, les illustrations
+changent leurs blancs et leurs jaunes pour rester visibles.
 
 ### Exemple : un compte à rebours de déménagement (taille M)
 

@@ -21,9 +21,10 @@
 	function text(n: WidgetNode): string {
 		const size = typeof n.size === 'number' ? n.size : 15;
 		const lines = typeof n.lines === 'number' ? n.lines : 0;
+		const leading = size >= 48 ? 1.05 : size >= 28 ? 1.1 : 1.25;
 		const s = [
 			`font-size: ${size}px`,
-			`line-height: ${size >= 48 ? 1.05 : size >= 28 ? 1.1 : 1.25}`,
+			`line-height: ${leading}`,
 			...fontStyle(n.font ?? look.font, WEIGHTS[(n.weight as string) ?? 'regular'] ?? 400),
 			`color: ${color(n.color)}`,
 			`text-align: ${n.align === 'end' ? 'right' : n.align === 'center' ? 'center' : 'left'}`
@@ -32,7 +33,7 @@
 		if (n.tabular) s.push('font-variant-numeric: tabular-nums');
 		if (n.strike) s.push('text-decoration: line-through');
 		if (lines === 1) s.push('white-space: nowrap', 'overflow: hidden', 'text-overflow: ellipsis');
-		else if (lines > 1) s.push(`max-height: ${(lines * size * (size >= 28 ? 1.1 : 1.25)).toFixed(1)}px`, 'overflow: hidden');
+		else if (lines > 1) s.push(`max-height: ${(lines * size * leading).toFixed(1)}px`, 'overflow: hidden');
 		return s.join('; ');
 	}
 
@@ -81,8 +82,7 @@
 			return path;
 		});
 	});
-	const shade = (i: number) => Math.max(0.15, 1 - i * 0.28);
-	const ground = $derived(color('panel'));
+	const shade = (i: number) => [1, 0.72, 0.44, 0.24][i] ?? 0.24;
 	const id = number();
 	// Une brique qu'on touche : `a:<action>` ou `i:<repère>`, lu par
 	// Widget.svelte au clic (un seul écouteur pour tout le widget).
@@ -128,7 +128,7 @@
 	{@const name = node.name as string}
 	{@const size = num('size', 96)}
 	{@const w = artWidth(name)}
-	<svg class="art" data-hit={shortcutKey} width={(size * w) / 100} height={size} viewBox="0 0 {w} 100" style={frame(node)} data-n={id}>{@html art(name, node.value as number | undefined)}</svg>
+	<svg class="art" data-hit={shortcutKey} width={(size * w) / 100} height={size} viewBox="0 0 {w} 100" style={frame(node)} data-n={id}>{@html art(name, node.value as number | undefined, look.bright ? color('text') : undefined)}</svg>
 {:else if node.type === 'shape'}
 	<div
 		data-hit={shortcutKey}
@@ -173,7 +173,7 @@
 	</div>
 {:else if node.type === 'bar'}
 	{@const thickness = num('thickness', 6)}
-	{@const steps = num('steps', 0)}
+	{@const steps = Math.min(31, Math.floor(num('steps', 0)))}
 	{@const full = fillStyle(node.color) ?? color('accent')}
 	{@const empty = fillStyle(node.track) ?? color('track')}
 	{#if steps > 1}
@@ -192,10 +192,10 @@
 	{@const c = color(node.color, 'accent')}
 	<div class="chart" data-hit={shortcutKey} style="{frame(node, { height: '100%' })}; color: {color('muted')}">
 		{#if node.kind === 'pie'}
-			<!-- Des parts, de la plus forte à la plus pâle, et leur légende. -->
+			<!-- Des parts, de la plus forte à la plus pâle, la légende est au widget. -->
 			<div class="pie">
 				<svg width="100%" height="100%" viewBox="0 0 100 100" data-n={id}>
-					{#each slices as p, i (i)}<path d={p} fill={c} fill-opacity={shade(i)} stroke={ground} stroke-width="1.5" />{/each}
+					{#each slices as p, i (i)}<path d={p} fill={c} fill-opacity={shade(i)}/>{/each}
 				</svg>
 			</div>
 		{:else if (node.kind ?? 'bars') === 'bars'}

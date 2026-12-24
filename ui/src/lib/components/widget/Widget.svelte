@@ -151,14 +151,14 @@
 	});
 
 	// Sans padding à la racine, le cadre en donne un.
-	const root = $derived(view && typeof view.padding !== 'number' ? { ...view, padding: 16 } : view);
+	const root = $derived(view && view.padding === undefined ? { ...view, padding: 16 } : view);
 	const rows = $derived(size === 'L' ? 6 : size === 'M' ? 3 : 2);
 	// Les couleurs : le thème de la carte ; sans thème, une carte simple
 	// prend la teinte de son app, une vue en briques garde le fond du bloc.
 	const look = $derived(
 		card?.theme || root || !card ? lookOf(card?.theme, card?.font) : lookOf(appTheme(app ?? label), card.font ?? 'rounded')
 	);
-	const back = $derived(card?.scene ? scene(card.scene, color(look, 'accent'), color(look, 'accent-2'), color(look, 'text')) : '');
+	const back = $derived(card?.scene ? scene(card.scene, look) : '');
 	const vars = $derived(
 		['text', 'muted', 'accent', 'track', 'surface', 'line', 'warn', 'ok'].map((t) => `--w-${t}: ${color(look, t)}`).join('; ')
 	);

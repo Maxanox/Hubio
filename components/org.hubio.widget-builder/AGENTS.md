@@ -126,7 +126,8 @@ fill), `art` (name, size, value 0–1 for a level), `shape`
 (rect/circle/capsule, fill), `path`, `ring` (value 0–1, size, thickness,
 children in the middle), `bar` (value 0–1, thickness, steps: that many
 capsules), `chart` (kind bars/line/area/pie, data, labels ≤ 8 characters,
-highlight: an index, goal: a dashed line), `dots` (data 0–1 or null, columns,
+highlight: an index, goal: a dashed line; a pie has 1 to 4 shares and only
+data and color, write its legend beside it), `dots` (data 0–1 or null, columns,
 gap, today), `time` (at in ms, style countdown/relative/clock/date).
 Common: padding (a number, or [vertical, horizontal]), background, radius,
 width/height (px or "fill"), grow, opacity, align_self. In a `z` stack a
@@ -134,6 +135,7 @@ child takes `place` (`top-right`, `bottom`…) and `offset` [x, y].
 
 M is about 185 px high: with a padding of 20, 145 px for the content. Add
 up the heights before you write them. S is as high and half as wide.
+On a small screen M is only 600 px wide: keep fixed widths under 540 in all.
 
 Art: ball, balloons, battery, bike, book, bread, cake, calendar, cat, cloud,
 cloud-sun, coins, dumbbell, flame, gift, glass, heart, house, leaf, moon,

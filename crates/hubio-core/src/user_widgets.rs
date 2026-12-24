@@ -372,7 +372,7 @@ fn design_notes(c: &PreviewCard) -> Vec<String> {
             ));
         }
     }
-    if c.view.is_some() && !c.views.contains_key("S") {
+    if !views.is_empty() && !c.views.contains_key("S") {
         notes.push("views.S: missing; the small size needs its own simpler view".into());
     }
     notes
@@ -547,7 +547,7 @@ impl Core {
                     "now_ms": now,
                     "design": design,
                     "next": next,
-                    "note": "S is about 370×185 px, M about 760×185 px, L about 760×385 px."
+                    "note": "S is up to 370×185 px, M up to 760×185 px, L up to 760×385 px; on a small screen the widths shrink to about 290 and 600."
                 })))
             }
         }

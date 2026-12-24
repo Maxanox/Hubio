@@ -4,9 +4,16 @@
 // sans rien de l'extérieur (Svelte peut donc le poser tel quel).
 // À garder égal à `ART` et `SCENES` de crates/hubio-core/src/widget.rs.
 
+import type { Look } from './widget.js';
+
 type Draw = (level: number) => string;
 
 const f = (n: number) => n.toFixed(2);
+/** Un hasard toujours le même, de 0 à 1. */
+const noise = (i: number) => {
+	const v = Math.sin((i + 1) * 12.9898) * 43758.5453;
+	return v - Math.floor(v);
+};
 const cloud = (x: number, y: number, s: number, fill: string) =>
 	`<g transform="translate(${x} ${y}) scale(${s})"><path d="M22 60 A17 17 0 0 1 20 26 A24 24 0 0 1 65 20 A20 20 0 0 1 76 60 Z" fill="${fill}"/></g>`;
 const sunRays = (cx: number, cy: number, from: number, to: number, width: number, color: string) =>
@@ -132,25 +139,53 @@ const WIDTHS: Record<string, number> = { route: 240 };
 /** Le niveau d'une illustration qui n'en reçoit pas. */
 const FULL: Record<string, number> = { route: 0.5, plant: 0.75, glass: 0.7, mug: 0.8, coins: 0.7, battery: 0.8 };
 
+// Sur un fond clair, le blanc et le jaune s'effacent : le trait blanc prend
+// l'encre du thème, le jaune vire à l'orange. Quelques corps ont leur teinte.
+const ORANGE = Object.fromEntries(['#ffd23f', '#ffd84d', '#ffcf4d', '#ffc02e'].map((c) => [c, '#e87200']));
+const CLOUDS = { '#ffffff': '#7488b0', '#b9cdec': '#a3b4d4', '#a9bddd': '#a3b4d4', '#c6d2ea': '#66799f', '#7f8fb5': '#95a5c6', '#d9f1ff': '#3f8fd6' };
+const ON_BRIGHT: Record<string, Record<string, string>> = {
+	cloud: CLOUDS,
+	'cloud-sun': CLOUDS,
+	rain: CLOUDS,
+	snow: CLOUDS,
+	storm: CLOUDS,
+	book: { '#fff6e2': '#3d6fb8', '#f1dfbd': '#2f5a9c', '#c9ab74': '#dbe7ff' },
+	mug: { '#ffffff': '#2aa89a' },
+	dumbbell: { '#dfe4ee': '#8b93a7' },
+	coins: { '#d9922a': '#a85800', '#f0b233': '#f59a2e' },
+	// Le disque plein, la part éclairée claire dessus.
+	moon: { '#ffffff" fill-opacity="0.13': '#2b3560' },
+	trophy: { '#e8a62c': '#b85a00', '#fff0bd': '#ffd9a0' }
+};
+
 export function artWidth(name: string): number {
-	return WIDTHS[name] ?? 100;
+	return Object.hasOwn(WIDTHS, name) ? WIDTHS[name] : 100;
 }
 
-export function art(name: string, level?: number): string {
+/** Une illustration. `ink` : l'encre du thème quand son fond est clair. */
+export function art(name: string, level?: number, ink?: string): string {
+	if (!Object.hasOwn(ART, name)) return '';
 	const v = typeof level === 'number' && Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : (FULL[name] ?? 1);
-	return ART[name]?.(v) ?? '';
+	let svg = ART[name](v);
+	if (ink) {
+		const swap = { '#ffffff': ink, ...ORANGE, ...ON_BRIGHT[name] };
+		for (const [from, to] of Object.entries(swap).sort((a, b) => b[0].length - a[0].length)) svg = svg.replaceAll(from, to);
+	}
+	return svg;
 }
 
 // Les décors : posés au bas de la carte, dans un cadre de 760 × 385 (la
 // taille L) dont M et S montrent le bas. `a` et `b` : les accents du thème,
-// `ink` : son encre. Toujours pâles : le texte se lit par-dessus.
-const SCENES: Record<string, (a: string, b: string, ink: string) => string> = {
-	city: (_a, b, ink) => {
+// `ink` : son encre, `shade` : la teinte des grandes surfaces (couleur et
+// opacité en attributs). Deux surfaces au plus se recouvrent : le texte
+// discret garde 4,5:1 par-dessus dans tous les thèmes.
+const SCENES: Record<string, (a: string, b: string, ink: string, shade: string) => string> = {
+	city: (_a, b, _ink, shade) => {
 		const towers = [[0, 60, 54], [58, 100, 46], [108, 74, 60], [172, 132, 44], [220, 92, 66], [290, 62, 40], [334, 116, 56], [394, 84, 48], [446, 146, 40], [490, 100, 62], [556, 70, 46], [606, 124, 54], [664, 88, 44], [712, 110, 48]];
 		return towers
 			.map(([x, h, w], i) => {
-				const lights = Array.from({ length: Math.floor(h / 26) }, (_, r) => `<rect x="${x + 10 + ((i + r) % 2) * (w - 28)}" y="${385 - h + 12 + r * 22}" width="7" height="9" fill="${b}" fill-opacity="0.5"/>`).join('');
-				return `<rect x="${x}" y="${385 - h}" width="${w}" height="${h}" fill="${ink}" fill-opacity="${i % 2 ? 0.1 : 0.07}"/>${lights}`;
+				const lights = Array.from({ length: Math.floor(h / 26) }, (_, r) => `<rect x="${x + 10 + ((i + r) % 2) * (w - 28)}" y="${385 - h + 12 + r * 22}" width="7" height="9" fill="${b}" fill-opacity="0.4"/>`).join('');
+				return `<rect x="${x}" y="${385 - h}" width="${w}" height="${h}" ${shade}/>${lights}`;
 			})
 			.join('');
 	},
@@ -160,37 +195,43 @@ const SCENES: Record<string, (a: string, b: string, ink: string) => string> = {
 			const y = (i * 97 + 13) % 385;
 			const c = [a, b, ink][i % 3];
 			return i % 4 === 0
-				? `<circle cx="${x}" cy="${y}" r="4" fill="${c}" fill-opacity="0.4"/>`
-				: `<rect x="${x}" y="${y}" width="12" height="5" rx="2" transform="rotate(${(i * 47) % 180} ${x} ${y})" fill="${c}" fill-opacity="0.4"/>`;
+				? `<circle cx="${x}" cy="${y}" r="4" fill="${c}" fill-opacity="0.3"/>`
+				: `<rect x="${x}" y="${y}" width="12" height="5" rx="2" transform="rotate(${(i * 47) % 180} ${x} ${y})" fill="${c}" fill-opacity="0.3"/>`;
 		}).join(''),
-	dunes: (a, b) =>
-		`<path d="M0 330 Q190 240 400 320 T760 290 V385 H0 Z" fill="${b}" fill-opacity="0.13"/><path d="M0 365 Q240 290 470 352 T760 330 V385 H0 Z" fill="${a}" fill-opacity="0.16"/>`,
+	dunes: (_a, _b, _ink, shade) =>
+		`<path d="M0 330 Q190 240 400 320 T760 290 V385 H0 Z" ${shade}/><path d="M0 365 Q240 290 470 352 T760 330 V385 H0 Z" ${shade}/>`,
 	grid: (_a, _b, ink) =>
 		`<path d="${Array.from({ length: 20 }, (_, i) => `M${i * 40} 0 V385`).join(' ')} ${Array.from({ length: 10 }, (_, i) => `M0 ${385 - i * 40} H760`).join(' ')}" stroke="${ink}" stroke-opacity="0.06" stroke-width="1.5"/>`,
-	hills: (a, _b, ink) =>
-		`<ellipse cx="600" cy="420" rx="330" ry="130" fill="${ink}" fill-opacity="0.08"/><ellipse cx="150" cy="430" rx="340" ry="110" fill="${a}" fill-opacity="0.15"/><ellipse cx="480" cy="450" rx="300" ry="100" fill="${a}" fill-opacity="0.15"/>`,
-	mountains: (a, _b, ink) =>
-		`<path d="M0 385 L120 270 L210 340 L330 235 L470 350 L590 250 L760 360 V385 Z" fill="${ink}" fill-opacity="0.08"/><path d="M0 385 V350 L90 315 L240 375 L420 300 L560 365 L680 310 L760 345 V385 Z" fill="${a}" fill-opacity="0.15"/>`,
-	rays: (a) =>
+	hills: (_a, _b, _ink, shade) =>
+		`<ellipse cx="700" cy="420" rx="210" ry="130" ${shade}/><ellipse cx="150" cy="430" rx="340" ry="110" ${shade}/><ellipse cx="480" cy="450" rx="300" ry="100" ${shade}/>`,
+	mountains: (_a, _b, _ink, shade) =>
+		`<path d="M0 385 L120 270 L210 340 L330 235 L470 350 L590 250 L760 360 V385 Z" ${shade}/><path d="M0 385 V350 L90 315 L240 375 L420 300 L560 365 L680 310 L760 345 V385 Z" ${shade}/>`,
+	rays: (_a, _b, _ink, shade) =>
 		Array.from({ length: 12 }, (_, i) => {
 			const p = (k: number) => {
 				const t = ((k * 7.5 + 90) * Math.PI) / 180;
-				return `${f(760 + Math.cos(t) * 1000)} ${f(385 - 385 + Math.sin(t) * 1000)}`;
+				return `${f(760 + Math.cos(t) * 1000)} ${f(Math.sin(t) * 1000)}`;
 			};
-			return i % 2 ? '' : `<path d="M760 0 L${p(i)} L${p(i + 1)} Z" fill="${a}" fill-opacity="0.09"/>`;
+			return i % 2 ? '' : `<path d="M760 0 L${p(i)} L${p(i + 1)} Z" ${shade}/>`;
 		}).join(''),
-	rings: (a) =>
-		[90, 170, 250, 330].map((r) => `<circle cx="720" cy="350" r="${r}" fill="none" stroke="${a}" stroke-opacity="0.16" stroke-width="22"/>`).join(''),
+	rings: (_a, _b, _ink, shade) =>
+		[90, 170, 250, 330].map((r) => `<path d="M${720 - r} 350 a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0 M${742 - r} 350 a${r - 22} ${r - 22} 0 1 1 ${2 * r - 44} 0 a${r - 22} ${r - 22} 0 1 1 ${44 - 2 * r} 0" fill-rule="evenodd" ${shade}/>`).join(''),
 	stars: (_a, b, ink) =>
 		Array.from({ length: 54 }, (_, i) => {
-			const x = (i * 211 + 47) % 760;
-			const y = (i * 139 + 19) % 385;
+			const x = f(noise(i) * 760);
+			const y = f(noise(i + 100) * 385);
 			return `<circle cx="${x}" cy="${y}" r="${i % 7 === 0 ? 2.6 : 1.4}" fill="${i % 9 === 0 ? b : ink}" fill-opacity="${i % 3 ? 0.4 : 0.7}"/>`;
 		}).join(''),
-	waves: (a, _b, ink) =>
-		`<path d="M0 318 Q48 296 95 318 T190 318 T285 318 T380 318 T475 318 T570 318 T665 318 T760 318 V385 H0 Z" fill="${ink}" fill-opacity="0.08"/><path d="M0 345 Q63 322 127 345 T253 345 T380 345 T507 345 T633 345 T760 345 V385 H0 Z" fill="${a}" fill-opacity="0.18"/>`
+	waves: (_a, _b, _ink, shade) =>
+		`<path d="M0 318 Q48 296 95 318 T190 318 T285 318 T380 318 T475 318 T570 318 T665 318 T760 318 V385 H0 Z" ${shade}/><path d="M0 345 Q63 322 127 345 T253 345 T380 345 T507 345 T633 345 T760 345 V385 H0 Z" ${shade}/>`
 };
 
-export function scene(name: string, accent: string, second: string, ink: string): string {
-	return SCENES[name]?.(accent, second, ink) ?? '';
+/** Un décor, dans les couleurs d'un thème. */
+export function scene(name: string, look: Look): string {
+	if (!Object.hasOwn(SCENES, name)) return '';
+	const { accent, 'accent-2': second, text } = look.tokens;
+	// Un fond de couleur se fonce (le texte clair n'en lit que mieux) ; un
+	// fond clair ou presque noir reçoit un voile de l'encre.
+	const shade = look.deep ? 'fill="#000000" fill-opacity="0.14"' : `fill="${text}" fill-opacity="0.05"`;
+	return SCENES[name](accent, second, text, shade);
 }

@@ -62,7 +62,7 @@ Call it when what it shows changes (a quiz finished) and once when the app
 starts (from its saved state), so the hub is right even before the next
 change. Text only (no HTML); `title` ≤ 60 characters, `value` ≤ 40,
 `caption` ≤ 160, 6 `items` at most, `progress` from 0 to 1, at least one of
-`value`, `caption`, `items`. No right is needed.
+`value`, `caption`, `items` or a view. No right is needed.
 
 Make it look like its subject, not like a form. Always give a `theme`, one
 flat colour for the whole card: dark `night`, `ocean`, `cobalt`, `indigo`,
@@ -81,7 +81,7 @@ const cups = { type: "stack", dir: "h", align: "center", justify: "between", pad
     { type: "text", text: "5", size: 64, weight: "bold" },
     { type: "text", text: "of 8 glasses", size: 15, color: "muted" }] },
   { type: "art", name: "glass", value: 5 / 8, size: 120 }] };
-await widget.set({ theme: "ice", font: "rounded", title: "Water", view: cups });
+await widget.set({ theme: "ocean", font: "rounded", title: "Water", view: cups });
 ```
 
 When the app knows what

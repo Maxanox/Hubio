@@ -45,6 +45,10 @@ const TOKENS: Record<string, string> = {
 export interface Look {
 	tokens: Record<string, string>;
 	background?: string;
+	/** Un fond clair, à l'encre sombre. */
+	bright?: boolean;
+	/** Un fond de couleur sombre, qui peut encore se foncer. */
+	deep?: boolean;
 	font?: string;
 }
 
@@ -56,20 +60,21 @@ function rgba(hex: string): string {
 
 const looks: Record<string, Omit<Look, 'font'>> = Object.fromEntries(
 	THEMES.map((t) => {
-		const { background, angle, name, hint: _hint, bright: _bright, ...inks } = t;
+		const { background, angle, name, hint: _hint, bright, ...inks } = t;
 		const tokens = { ...TOKENS, ...Object.fromEntries(Object.entries(inks).map(([k, v]) => [k, rgba(v)])) };
 		tokens.bg = tokens.panel = background[0];
 		// Une encre plus discrète que `muted` ne se lirait plus sur une couleur.
 		tokens.faint = tokens.muted;
 		const css = background.length > 1 ? `linear-gradient(${angle}deg, ${background.join(', ')})` : background[0];
-		return [name, { tokens, background: css }];
+		const deep = !bright && !['night', 'ink'].includes(name);
+		return [name, { tokens, background: css, bright, deep }];
 	})
 );
 
 /** L'habillage d'un thème (`ocean`, `taxi`…), ou celui du bloc neutre. Sert
  *  aussi aux blocs du shell qui veulent les mêmes couleurs. */
 export function lookOf(theme?: string, font?: string): Look {
-	return { ...(looks[theme ?? ''] ?? { tokens: TOKENS }), font };
+	return { ...(theme && Object.hasOwn(looks, theme) ? looks[theme] : { tokens: TOKENS }), font };
 }
 
 /** Une couleur pleine en CSS (un dégradé donne sa première couleur). */
@@ -77,7 +82,7 @@ export function lookOf(theme?: string, font?: string): Look {
 // un style (jeton ou #hex), jamais une chaîne quelconque.
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 export function color(look: Look, p: unknown, fallback = 'text'): string {
-	if (typeof p === 'string') return look.tokens[p] ?? (HEX.test(p) ? rgba(p) : look.tokens[fallback]);
+	if (typeof p === 'string') return Object.hasOwn(look.tokens, p) ? look.tokens[p] : HEX.test(p) ? rgba(p) : look.tokens[fallback];
 	if (p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear))
 		return color(look, (p as { linear: string[] }).linear[0], fallback);
 	return look.tokens[fallback];
@@ -102,7 +107,7 @@ const FONTS: Record<string, { family: string; heavy: number }> = {
 	condensed: { family: "'Hubio Condensed', var(--hb-font)", heavy: 700 }
 };
 export function fontStyle(name: unknown, weight: number): string[] {
-	const f = FONTS[name as string];
+	const f = typeof name === 'string' && Object.hasOwn(FONTS, name) ? FONTS[name] : undefined;
 	return f ? [`font-family: ${f.family}`, `font-weight: ${weight >= 700 ? f.heavy : weight}`] : [`font-weight: ${weight}`];
 }
 

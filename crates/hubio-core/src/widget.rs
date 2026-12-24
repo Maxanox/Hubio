@@ -198,6 +198,8 @@ impl Theme {
     fn token(&self, name: &str) -> Option<Rgba> {
         match name {
             "bg" | "panel" => hex(self.background.first()?),
+            // Plus discret, il ne se lirait plus : l'interface fait pareil.
+            "faint" => self.token("muted"),
             _ => hex(self.tokens.get(name)?.as_str()?),
         }
     }
@@ -755,6 +757,16 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
                 }
             }
             flag(w, path, obj, &mut out, "values");
+            let at = |k: &str| out.get(k).and_then(Value::as_f64);
+            if let Some(goal) = at("goal")
+                && (at("min").is_some_and(|lo| goal < lo) || at("max").is_some_and(|hi| goal > hi))
+            {
+                w.faults
+                    .push(format!("{path}.goal: between min and max, or give no max"));
+            }
+            if obj.get("kind").and_then(Value::as_str) == Some("pie") {
+                pie(w, path, obj);
+            }
         }
         "dots" => {
             let n = numbers(w, path, obj, &mut out, "data", MAX_DOTS, true).unwrap_or(0);
@@ -937,6 +949,32 @@ fn num(
             _ => w
                 .faults
                 .push(format!("{path}.{k}: a number from {lo} to {hi}")),
+        }
+    }
+}
+
+/// Un camembert : 1 à 4 parts (au-delà, les nuances se confondent), rien
+/// de ce qui va avec un axe ; la légende se fait en textes à côté.
+fn pie(w: &mut Walk<'_>, path: &str, obj: &Map<String, Value>) {
+    let data: Vec<f64> = obj
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_f64).collect())
+        .unwrap_or_default();
+    if data.is_empty()
+        || data.len() > 4
+        || data.iter().any(|x| *x < 0.0)
+        || data.iter().sum::<f64>() <= 0.0
+    {
+        w.faults.push(format!(
+            "{path}.data: a pie has 1 to 4 shares, none negative, not all 0 (group the small ones)"
+        ));
+    }
+    for k in ["labels", "highlight", "min", "max", "values", "goal"] {
+        if obj.contains_key(k) {
+            w.faults.push(format!(
+                "{path}.{k}: not on a pie; write its legend beside it with text bricks"
+            ));
         }
     }
 }
@@ -1507,6 +1545,28 @@ mod tests {
         assert!(parse_view("v", &white, theme("ocean").ok()).is_ok());
         assert!(parse_view("v", &white, theme("taxi").ok()).is_err());
         assert!(theme("beige").unwrap_err().contains("ocean"));
+    }
+
+    #[test]
+    fn a_pie_has_a_few_shares_and_a_goal_stays_on_the_axis() {
+        let chart = |v: Value| {
+            let mut c = json!({"type": "chart"});
+            for (k, x) in v.as_object().unwrap() {
+                c[k] = x.clone();
+            }
+            c
+        };
+        ok(chart(json!({"kind": "pie", "data": [122, 68, 55]})));
+        for bad in [
+            json!({"kind": "pie", "data": [0, 0]}),
+            json!({"kind": "pie", "data": [3, -1]}),
+            json!({"kind": "pie", "data": [1, 1, 1, 1, 1]}),
+            json!({"kind": "pie", "data": [1, 2], "labels": ["a", "b"]}),
+            json!({"data": [10, 20], "max": 50, "goal": 100}),
+        ] {
+            assert_eq!(faults(chart(bad.clone())).len(), 1, "{bad}");
+        }
+        ok(chart(json!({"data": [10, 20], "goal": 100})));
     }
 
     #[test]
