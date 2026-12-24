@@ -12,6 +12,7 @@
 	// un thread) deviennent des visites : l'accueil lui-même ne quitte jamais
 	// hubio://.
 	import ZoomChip from '#lib/components/hub/ZoomChip.svelte';
+	import ReaderButton from '#lib/components/hub/ReaderButton.svelte';
 	import { onMount } from 'svelte';
 	import { windows } from '#lib/floating.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -234,6 +235,7 @@
 				{/if}
 			</span>
 			<ZoomChip view={visit.id} zoom={visit.zoom} />
+			{#if visit.url}<ReaderButton view={visit.id} url={visit.url} />{/if}
 			{#if visit.url}
 				<button
 					class={['tab', choice && 'open']}

@@ -1249,6 +1249,15 @@ impl Bridge {
                 views.command(crate::session::ViewCommand::Find { view, words, go });
                 ok()
             }
+            // `reader?view=`: only the article of this page, or the page
+            // again. The answer comes by `__hubioReader`.
+            "reader" => {
+                let Some(view) = query_param(query, "view").and_then(|v| v.parse().ok()) else {
+                    return BridgeResponse::error(400, "view: a number");
+                };
+                views.command(crate::session::ViewCommand::Reader { view });
+                ok()
+            }
             "zoom" => {
                 let zoom = match query_param(query, "do").as_deref() {
                     Some("in") => Zoom::In,
@@ -2770,6 +2779,8 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert_eq!(get("find?view=3&go=sideways"), 400);
         assert_eq!(get("find?words=a"), 400);
         assert_eq!(get("zoom?view=3&do=in"), 200);
+        assert_eq!(get("reader?view=3"), 200);
+        assert_eq!(get("reader"), 400);
         assert_eq!(get("zoom?view=3&do=400"), 400);
         assert_eq!(views.take_commands().len(), 2);
         assert_eq!(get("site_icon?host=nowhere.example"), 404);

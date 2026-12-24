@@ -24,6 +24,7 @@
 	// part, see `shell.overlay`); it folds 250 ms after the pointer leaves.
 	import SiteMark from './SiteMark.svelte';
 	import ZoomChip from './ZoomChip.svelte';
+	import ReaderButton from './ReaderButton.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { core, shell, WEB_PAGE_APP, type WebGroup, type WebPagePrefs, type WebPageRecord, type WindowInfo } from '#lib';
 	import { webAddress, searchUrl, ENGINES, type SearchEngine } from '#lib/components/modal/search.js';
@@ -869,7 +870,10 @@
 			<button class="ic" title="Reload" aria-label="Reload" disabled={!current} onclick={() => nav('reload')}>
 				<RotateCwIcon class={['size-3.5', current?.web?.loading && 'spin']} color={current ? ink.muted : ink.faint} data-n="web-reload" />
 			</button>
-			{#if current?.web}<ZoomChip view={current.id} zoom={current.web.zoom} />{/if}
+			{#if current?.web}
+				<ZoomChip view={current.id} zoom={current.web.zoom} />
+				<ReaderButton view={current.id} url={current.web.url} />
+			{/if}
 			<span class="grow"></span>
 			{#if prefs?.tidy && records.length}
 				<button

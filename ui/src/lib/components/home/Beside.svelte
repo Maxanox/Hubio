@@ -6,6 +6,7 @@
 	import { WEB_PAGE_APP } from '#lib/shell.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import AppIcon from './AppIcon.svelte';
+	import ReaderButton from '../hub/ReaderButton.svelte';
 	import SiteMark from '../hub/SiteMark.svelte';
 	import Maximize2Icon from '@lucide/svelte/icons/maximize-2';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -43,6 +44,7 @@
 			<span class="name">{name}</span>
 			{#if site?.host}<span class="host">{site.host}</span>{/if}
 			<span class="room"></span>
+			{#if site}<ReaderButton view={view.id} url={site.url} />{/if}
 			<button title="Give it the whole screen" aria-label="Give it the whole screen" onclick={() => beside.show(view)}>
 				<Maximize2Icon class="size-3.5" color={ink.muted} data-n="beside-1" />
 			</button>

@@ -54,6 +54,8 @@ pub enum ShortcutAction {
     /// Find words in the Web page in front. These last ones, like the Web
     /// sidebar's, are taken only over a Web page ([`Self::on_a_page`]).
     FindInPage,
+    /// Only the article of the page, or the page again.
+    ReadingMode,
     ReloadPage,
     ReopenPage,
     PageBack,
@@ -64,7 +66,7 @@ pub enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 21] = [
+    pub const ALL: [ShortcutAction; 22] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -79,6 +81,7 @@ impl ShortcutAction {
         Self::Clipboard,
         Self::Beside,
         Self::FindInPage,
+        Self::ReadingMode,
         Self::ReloadPage,
         Self::ReopenPage,
         Self::PageBack,
@@ -95,6 +98,7 @@ impl ShortcutAction {
             self,
             Self::WebSidebar
                 | Self::FindInPage
+                | Self::ReadingMode
                 | Self::ReloadPage
                 | Self::ReopenPage
                 | Self::PageBack
@@ -121,6 +125,7 @@ impl ShortcutAction {
             Self::Clipboard => "clipboard",
             Self::Beside => "beside",
             Self::FindInPage => "find_in_page",
+            Self::ReadingMode => "reading_mode",
             Self::ReloadPage => "reload_page",
             Self::ReopenPage => "reopen_page",
             Self::PageBack => "page_back",
@@ -152,6 +157,7 @@ impl ShortcutAction {
             Self::Clipboard => "Paste something copied earlier",
             Self::Beside => "Put the app beside",
             Self::FindInPage => "Find in the Web page",
+            Self::ReadingMode => "Read the Web page in peace",
             Self::ReloadPage => "Reload the Web page",
             Self::ReopenPage => "Bring back the Web page closed last",
             Self::PageBack => "Back to the previous Web page",
@@ -180,6 +186,7 @@ impl ShortcutAction {
             Self::Clipboard => &["Ctrl+Shift+V", "Super+V", "Ctrl+Alt+V"],
             Self::Beside => &["Ctrl+Shift+D", "Super+D", "Ctrl+Alt+D"],
             Self::FindInPage => &["Ctrl+F", "F3"],
+            Self::ReadingMode => &["F9", "Ctrl+Alt+R"],
             Self::ReloadPage => &["Ctrl+R", "F5"],
             Self::ReopenPage => &["Ctrl+Shift+T"],
             Self::PageBack => &["Alt+Left"],

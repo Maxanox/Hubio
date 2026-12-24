@@ -76,6 +76,7 @@ pub fn shortcut(
         ShortcutAction::Float
         | ShortcutAction::WebSidebar
         | ShortcutAction::FindInPage
+        | ShortcutAction::ReadingMode
         | ShortcutAction::ReloadPage
         | ShortcutAction::ReopenPage
         | ShortcutAction::PageBack

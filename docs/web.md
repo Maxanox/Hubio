@@ -244,6 +244,12 @@ Hubio le dessine dans l'accueil, jamais dans la page, et dit qui demande.
   fichier venu de dehors. La barre montre l'avancement, Pulse le dit, un PDF
   suivi par un lien s'ouvre pour être lu. Une page que personne n'a touchée
   ne donne pas de fichier.
+- **Lire** (F9 ou Ctrl+Alt+R, `engine/reader.js`, `ReaderButton.svelte`) : le
+  shell trouve l'article (le bloc dont les paragraphes en disent le plus) et
+  le réécrit avec des éléments neufs : aucun style, classe ni script de la
+  page. La page est seulement cachée, ses feuilles de style coupées ; elle
+  revient telle quelle, au même endroit. Rien n'est téléchargé. Le site peut
+  toujours agir sur sa page : c'est du confort, pas une protection.
 - **Chercher** (Ctrl+F, `engine/find.js`, `FindBar.svelte`) : le shell cherche
   dans la page et pose les marques dans un arbre d'ombre fermé. Servo donne la
   boîte d'un texte entier pour un bout de ce texte : les mots sont mesurés en

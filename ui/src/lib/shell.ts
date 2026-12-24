@@ -378,6 +378,9 @@ export const shell = {
 	findBar: (r: Rect | null) =>
 		call('find_bar', undefined, r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}` : ''),
 	/** The site of this page bigger, smaller, or at its own size. */
+	/** Only the article of this page, or the page again (`__hubioReader`
+	 *  says which). */
+	reader: (view: number) => call('reader', undefined, `?view=${view}`),
 	zoom: (view: number, to: 'in' | 'out' | 'reset') => call('zoom', undefined, `?view=${view}&do=${to}`),
 	/** Where the home page is drawn over everything, with every click and key;
 	 *  `beside`: a second card next to it. null: nowhere any more. */

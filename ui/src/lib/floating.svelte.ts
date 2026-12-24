@@ -4,6 +4,7 @@
 // arrondis. Un seul sondage, tenu par le layout (`watch`), partagé par la
 // barre du haut (bouton Float) et les cadres.
 
+import { pulse } from './pulse.svelte.js';
 import { shell, type Download, type FloatFrame, type VisitInfo, type WindowInfo } from './shell.js';
 
 class Windows {
@@ -20,6 +21,33 @@ class Windows {
 	downloads = $state.raw<Download[]>([]);
 	/** The sites whose icon the shell has, and its version (SiteMark.svelte). */
 	icons = $state.raw<Record<string, number>>({});
+
+	/** The pages in reading mode: the view, and the address it shows. */
+	#readers = $state<Record<number, string>>({});
+	/** Another address in the same view is a whole page again. */
+	reading(view: number, url: string | null | undefined): boolean {
+		return !!url && this.#readers[view] === url.split('#')[0];
+	}
+	/** The shell's answer (engine/reader.js). */
+	#reader = ({ view, on, none }: { view: number; on: boolean; none: boolean }) => {
+		const url = this.visit?.id === view ? this.visit.url : this.list.find((w) => w.id === view)?.web?.url;
+		if (on && url) this.#readers[view] = url.split('#')[0];
+		else delete this.#readers[view];
+		if (none)
+			pulse.say({
+				key: 'web:reader',
+				class: 'message',
+				rank: pulse.rank('message'),
+				takes_bar: true,
+				kind: 'result',
+				source: { kind: 'system', id: 'web' },
+				icon: 'doc',
+				tone: 'accent',
+				parts: [{ text: 'No article found on this page' }],
+				actions: [],
+				duration_ms: 3000
+			});
+	};
 
 	/** Les apps qui flottent, de la plus basse à la plus haute. */
 	floating = $derived(this.list.filter((w) => w.floating));
@@ -40,6 +68,7 @@ class Windows {
 	/** Sonde la session tant que le layout est monté. */
 	watch(): () => void {
 		this.refresh();
+		(window as unknown as { __hubioReader?: unknown }).__hubioReader = this.#reader;
 		const t = setInterval(() => this.refresh(), 1000);
 		// Pendant une visite, le bandeau doit suivre la page de près (chez
 		// qui l'on est) : un sondage plus serré, seulement tant qu'elle dure.

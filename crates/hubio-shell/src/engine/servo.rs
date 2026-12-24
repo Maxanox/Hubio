@@ -628,6 +628,38 @@ impl State {
         });
     }
 
+    /// Only the article of a page, or the page again.
+    fn reader(&self, id: u64) {
+        let Some(views) = self.views.clone() else {
+            return;
+        };
+        let apps = self.apps.borrow();
+        let Some((_, view)) = apps.iter().find(|(i, v)| *i == id && v.web) else {
+            return;
+        };
+        let script = format!("({READER_SCRIPT})('turn')");
+        view.webview.evaluate_javascript(script, move |answer| {
+            // The page's own world: only what is checked is taken from it.
+            let told = match &answer {
+                Ok(servo::JSValue::String(s)) => serde_json::from_str(s).ok(),
+                other => {
+                    eprintln!("hubio-shell: no reading mode in a page: {other:?}");
+                    None
+                }
+            }
+            .unwrap_or(serde_json::Value::Null);
+            views.command(ViewCommand::TellHome {
+                function: "__hubioReader",
+                value: serde_json::json!({
+                    "view": id,
+                    "on": told["on"] == true,
+                    "none": told["none"] == true || !told.is_object(),
+                }),
+                keyboard: false,
+            });
+        });
+    }
+
     /// The home page opens the bar that finds words over this page, with the
     /// words selected in it, and has the keyboard.
     fn ask_find(&self, id: u64) {
@@ -871,6 +903,7 @@ impl State {
                 }
                 ViewCommand::SweepSites => self.sweep_sites(),
                 ViewCommand::Find { view, words, go } => self.find(view, &words, &go),
+                ViewCommand::Reader { view } => self.reader(view),
                 ViewCommand::Zoom { view, zoom } => self.zoom(view, zoom),
                 ViewCommand::KeyboardBack => self.clicked.set(None),
                 ViewCommand::TellHome {
@@ -1673,6 +1706,7 @@ impl State {
                 _ if event.repeat => {}
                 ShortcutAction::ZoomReset => self.zoom(id, Zoom::Reset),
                 ShortcutAction::FindInPage => self.ask_find(id),
+                ShortcutAction::ReadingMode => self.reader(id),
                 ShortcutAction::ReloadPage => self.nav(id, VisitNav::Reload),
                 ShortcutAction::ReopenPage => {
                     self.tell_home("__hubioReopenPage", &serde_json::Value::Null);
@@ -2290,6 +2324,8 @@ const DOWNLOAD_SCRIPT: &str = r#"(() => {
 const NAMED_FILE: &str = "hubio-download ";
 /// Finds words in a page: a function of the words and where to go.
 const FIND_SCRIPT: &str = include_str!("find.js");
+/// Reading mode.
+const READER_SCRIPT: &str = include_str!("reader.js");
 
 /// A page at this size, in percent.
 fn size_page(page: &WebView, percent: u16) {

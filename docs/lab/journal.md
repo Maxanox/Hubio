@@ -28,6 +28,7 @@ mais `main` ignore ce qu'il ne connaît pas (l'agenda, les blocs `agenda` et
   <kbd>Ctrl</kbd>+<kbd>+</kbd>, un clic du milieu sur un lien, un téléchargement ;
 - <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>D</kbd> dans une app ou une page, puis aller ailleurs ;
 - <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>V</kbd> pour recoller une copie d'avant ;
+- <kbd>F9</kbd> sur un article ;
 - un hub avec un PDF dedans ; Files ; Agenda ; l'icône tout à droite de la barre.
 
 ## Fait
@@ -71,13 +72,25 @@ Aussi : téléchargements vers Files, recherche dans la page, taille par site,
 icônes des sites, onglet fermé qu'on rouvre, thème sombre, pages d'erreur
 lisibles.
 
+![Le même article, seul, avec un mot cherché dedans](reader.webp)
+
+<kbd>F9</kbd> (ou le livre dans la barre) ne garde que l'article d'une page :
+plus de pubs, de menus ni de colonnes, dans les couleurs de Hubio. La page
+revient telle quelle à la deuxième pression. Essayé sur une page piégée du
+labo, sur GitHub et sur le blog de Node.js.
+
 ### Agenda et Files
 
-![L'agenda](agenda.webp)
+![L'agenda, avec deux calendriers venus d'ailleurs](agenda.webp)
 
 L'agenda est nouveau : choses à faire, rendez-vous, rappels dans la barre, et
 routines (« tous les matins, dis-moi… ») que Hubio exécute à l'heure. On
 écrit « Lunch with Sam on Friday at noon », il comprend.
+
+Tes calendriers existants (Google, Apple, Outlook, ou un fichier `.ics`) s'y
+ajoutent, chacun avec sa couleur : dans la liste, le mois, le Home, Super+K et
+les rappels. Hubio les lit sans jamais y écrire, et sait répondre à « quelles
+réunions demain ? » ([agenda](../agenda.md)).
 
 ![Files](files.webp)
 
@@ -90,6 +103,8 @@ trouvés par leur contenu et affichés.
 - Les réponses s'affichent pendant qu'elles s'écrivent, et plusieurs threads
   avancent en même temps, même avec le même agent.
 - Thème clair, sombre ou selon l'heure ; couleur d'accent.
+- `note` suivi d'une phrase dans la recherche : elle est gardée dans le doc
+  Quick notes, sous son jour.
 - Un historique du presse-papiers, en mémoire seulement.
 - Le menu de l'ordinateur : son, luminosité, Wi-Fi, ce qui occupe la machine,
   veille et arrêt.
@@ -112,7 +127,17 @@ trouvés par leur contenu et affichés.
 - **Le basculeur du bas de la page Hubs est parti** : les apps ouvertes sont
   dans le menu du logo, sur toutes les pages.
 
+- **Les invitations sont écrites par d'autres.** Hubio n'en voit d'abord que
+  le nombre ; quand il les lit, sa demande est marquée comme ayant lu du
+  contenu non fiable, et avec un modèle dans le nuage il redemande l'accord.
+
 ## Pas encore, ou pas prouvé
+
+- Les adresses iCal sont essayées contre un faux service Web, pas contre un
+  vrai compte Google, Apple ou Outlook ; les fichiers `.ics`, oui.
+- Avec une clé Claude ou OpenAI (arrivées de `main`), la réponse vient d'un
+  bloc ; en direct seulement avec Gemini, Mistral, OpenRouter et les services
+  compatibles.
 
 - Vidéo et musique dans les pages : Servo ne sait pas les lire en continu.
 - Une connexion par fenêtre surgissante (« Se connecter avec… ») peut échouer.

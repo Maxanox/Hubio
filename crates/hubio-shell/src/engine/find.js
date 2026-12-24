@@ -47,7 +47,7 @@
       }
       space = true;
     };
-    const walk = document.createTreeWalker(document.body || document.documentElement, 5, {
+    const walk = document.createTreeWalker(document.documentElement, 5, {
       acceptNode: (n) => (n.nodeType === 1 && skipped.has(n.tagName.toUpperCase()) ? 2 : 1)
     });
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {

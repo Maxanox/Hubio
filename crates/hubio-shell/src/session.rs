@@ -225,6 +225,9 @@ pub enum ViewCommand {
         words: String,
         go: String,
     },
+    /// Show only the article of a page (engine/reader.js), or the page
+    /// again. The home page is told which.
+    Reader { view: u64 },
     /// Call this function of the home page with this value; `keyboard`: it
     /// also takes the keyboard.
     TellHome {

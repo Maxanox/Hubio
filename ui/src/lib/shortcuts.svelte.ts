@@ -23,6 +23,7 @@ export type ShortcutAction =
 	| 'clipboard'
 	| 'beside'
 	| 'find_in_page'
+	| 'reading_mode'
 	| 'reload_page'
 	| 'reopen_page'
 	| 'page_back'
@@ -64,6 +65,7 @@ const DEFAULTS: Record<ShortcutAction, string[]> = {
 	clipboard: ['Ctrl+Shift+V', 'Super+V', 'Ctrl+Alt+V'],
 	beside: ['Ctrl+Shift+D', 'Super+D', 'Ctrl+Alt+D'],
 	find_in_page: ['Ctrl+F', 'F3'],
+	reading_mode: ['F9', 'Ctrl+Alt+R'],
 	reload_page: ['Ctrl+R', 'F5'],
 	reopen_page: ['Ctrl+Shift+T'],
 	page_back: ['Alt+Left'],
