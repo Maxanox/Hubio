@@ -18,6 +18,8 @@ import { threadTitle } from '#lib/thread-list.js';
 export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda' | 'planned' | 'note';
 
 export interface Result {
+	/** Offered, but Enter goes to Hubio unless the user picks it. */
+	weak?: boolean;
 	key: string;
 	kind: Kind;
 	title: string;
@@ -466,6 +468,8 @@ export function groupResults(d: SearchData): ResultGroup[] {
 							}
 			)
 			.filter((r) => !alreadyThere.has(r.key))
+			// A sentence said before is more likely one to say again.
+			.map((r) => ({ ...r, weak: d.query.trim().split(/\s+/).length > 3 }))
 	);
 	// En dernier, chercher sur le Web ce qu'on a tapé (sans prendre la place
 	// d'une adresse, déjà proposée en tête).
@@ -473,9 +477,9 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	if (!toSite && d.engine) add('On the Web', [searchResult(d.engine, d.query)]);
 	// A line with an hour in it may be something to keep: offered last.
 	if (plan && !firm && (reading.asked || !reading.allDay) && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))
-		add('Agenda', [plan]);
+		add('Agenda', [{ ...plan, weak: true }]);
 	// A few words that ask nothing may be a thought to keep.
-	else if (!words && !plan && d.query.trim().split(/\s+/).length > 3 && !/\?\s*$/.test(d.query)) add('Docs', [note(d.query.trim())]);
+	else if (!words && !plan && d.query.trim().split(/\s+/).length > 3 && !/\?\s*$/.test(d.query)) add('Docs', [{ ...note(d.query.trim()), weak: true }]);
 
 	return groups;
 }

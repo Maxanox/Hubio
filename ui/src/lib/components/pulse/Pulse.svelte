@@ -361,6 +361,8 @@
 			if (running.has(key)) return;
 			running.add(key);
 		}
+		// Answered from the bar, without a stop: back to what was being typed.
+		if (unique && !inList) OverApp.keyboardBack();
 		try {
 			switch (a.do) {
 				case 'resolve': {

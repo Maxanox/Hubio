@@ -445,9 +445,9 @@
 	$effect(() => {
 		// Dans Super+K, « Search the Web » (en dernier) ne prend pas Entrée à
 		// Hubio : sans autre résultat, Entrée lui pose la question.
-		const withResults =
-			!!query.trim() && choice.slice(1).some((r) => mode === 'web' || !r.key.startsWith('search:'));
-		if (!untrack(() => selMoved)) sel = withResults && mode !== 'clipboard' ? 1 : 0;
+		// Neither does what is only a guess (a note to keep, an event to add).
+		const first = choice.findIndex((r, i) => i > 0 && !r.weak && (mode === 'web' || !r.key.startsWith('search:')));
+		if (!untrack(() => selMoved)) sel = query.trim() && mode !== 'clipboard' ? Math.max(0, first) : 0;
 	});
 
 	/** The answer just copied (its line says so). */
@@ -962,8 +962,8 @@
 							{#if r.sub}<span class="sub">{r.sub}</span>{/if}
 							{#if r.pending}<span class="hb-chip warn">{r.pending} to approve</span>{/if}
 							<span class="what">
-								{#if r.kind === 'ask'}<span class="hb-kbd">Tab</span>{:else if copied === r.key}Copied{:else}{r.what}{/if}
-								{#if i === sel && r.kind !== 'ask'}<CornerDownLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />{/if}
+								{#if r.kind === 'ask'}{#if i !== sel}<span class="hb-kbd">Tab</span>{/if}{:else if copied === r.key}Copied{:else}{r.what}{/if}
+								{#if i === sel}<CornerDownLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />{/if}
 							</span>
 						</button>
 					{:else}

@@ -47,6 +47,12 @@ export class OverApp {
 		}
 	}
 
+	/** After a button of the bar: the app in front goes on with the keyboard,
+	 *  unless something opened over it. */
+	static keyboardBack() {
+		if (!OverApp.#shown && !OverApp.#asking) shell.popup(null, { back: true }).catch(() => {});
+	}
+
 	/** Darkens all the rest itself: the home page must not (it would darken
 	 *  only its own part). */
 	#dims: boolean;
