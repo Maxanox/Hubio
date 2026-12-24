@@ -30,6 +30,7 @@ pub mod app_context;
 pub mod app_index;
 pub mod app_preview;
 pub mod appdata;
+pub mod appearance;
 pub mod apps;
 pub mod audit;
 pub mod broker;

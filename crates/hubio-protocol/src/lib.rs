@@ -12,6 +12,7 @@
 //! shell peuvent parler au cœur sans tirer `hubio-core` entier.
 //! `hubio-core` ré-exporte ces deux modules pour ne rien casser.
 
+pub mod appearance;
 pub mod budget;
 pub mod client;
 pub mod model;

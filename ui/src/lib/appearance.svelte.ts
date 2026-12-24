@@ -1,84 +1,138 @@
-// Settings › Appearance: dark, light or by the hour, one accent, a backdrop.
+// Settings › Appearance, applied (docs/appearance.md).
 //
-// The core keeps the choice (`interface.theme`, `accent`, `backdrop`). The
-// interface sets it on its own <html> (the tokens of ui/theme/hubio.css and
-// the icons' colours follow) and tells the shell, which does the same in
-// every open app and in the ones to come.
+// The core keeps the choices. This file works out the tokens (#lib/look.ts),
+// sets them on <html>, gives the icons their colours, and tells the shell,
+// which does the same in every app, open or to come. Hubio can change the
+// look too: Pulse, read all the time, says when (`look_ms`).
 
 import { untrack } from 'svelte';
-import { core, type InterfacePreferences } from './core.js';
-import { accents, paint, type AccentName } from './palette.svelte.js';
-import { keep, readKept } from './kept.js';
+import { core, type AppearanceView } from './core.js';
+import { DEFAULT_LOOK, isLightAt, paint, type Appearance, type Painted } from './look.js';
+import { setPalette } from './palette.svelte.js';
+import { repaintIcons } from './servo-compat.js';
 import { shell } from './shell.js';
 
-export type ThemeChoice = 'dark' | 'light' | 'auto';
-export const BACKDROPS = {
-	glow: 'Glow',
-	plain: 'Plain',
-	aurora: 'Aurora',
-	dusk: 'Dusk',
-	meadow: 'Meadow',
-	paper: 'Paper'
-} as const;
-export type Backdrop = keyof typeof BACKDROPS;
+class Look {
+	/** What the core keeps. */
+	view = $state.raw<AppearanceView>({ look: { ...DEFAULT_LOOK, notes: '' }, updated_ms: 0, by_hubio: null });
+	/** On screen now: "auto" is light by day only. */
+	light = $state(false);
+	#shown = '';
+	#asked = 0;
+	#pending = 0;
+	/** A colour being picked is on screen, not kept yet. */
+	#trying = false;
+	#frame = 0;
+	/** For the shell: one call at a time, then the latest look. */
+	#next: Painted | null = null;
+	#sending = false;
 
-/** "Auto" is light from 7:00 to 19:00. */
-const DAY = [7, 19];
-
-const chosen = $state<{ theme: ThemeChoice; accent: AccentName; backdrop: Backdrop }>({
-	theme: 'dark',
-	accent: 'periwinkle',
-	backdrop: 'glow'
-});
-/** What is on screen now, by the hour or not. */
-let lit = $state(false);
-export const appearance = {
-	get light() {
-		return lit;
-	},
-	get theme() {
-		return chosen.theme;
-	},
-	get accent() {
-		return chosen.accent;
-	},
-	get backdrop() {
-		return chosen.backdrop;
+	get now(): Appearance {
+		return this.view.look;
 	}
-};
 
-const KEPT = 'appearance';
-let applied = '';
+	/** Shows a colour being picked, once per frame. */
+	try(look: Appearance): void {
+		this.#trying = true;
+		cancelAnimationFrame(this.#frame);
+		this.#frame = requestAnimationFrame(() => this.show(look));
+	}
 
-/** Takes the core's settings, after a read or a change. */
-export function applyAppearance(p: InterfacePreferences | null | undefined, now = new Date()) {
-	untrack(() => {
-		if (p) {
-			chosen.theme = p.theme ?? 'dark';
-			chosen.accent = p.accent && p.accent in accents ? p.accent : 'periwinkle';
-			chosen.backdrop = p.backdrop && p.backdrop in BACKDROPS ? p.backdrop : 'glow';
+	/** Back to what is kept, if a colour was being picked. */
+	stopTrying(): void {
+		if (!this.#trying) return;
+		this.#trying = false;
+		cancelAnimationFrame(this.#frame);
+		this.show(this.now);
+	}
+
+	async #tell(p: Painted): Promise<void> {
+		this.#next = p;
+		if (this.#sending) return;
+		this.#sending = true;
+		while (this.#next) {
+			const { light, tokens } = this.#next;
+			this.#next = null;
+			await shell.appearance(light, tokens).catch(() => {});
 		}
-		const hour = now.getHours();
-		const light = chosen.theme === 'light' || (chosen.theme === 'auto' && hour >= DAY[0] && hour < DAY[1]);
-		lit = light;
-		const look = { theme: light ? 'light' : 'dark', accent: chosen.accent, backdrop: chosen.backdrop };
-		if (JSON.stringify(look) === applied) return;
-		applied = JSON.stringify(look);
-		const root = document.documentElement;
-		Object.assign(root.dataset, look);
-		root.classList.toggle('dark', !light);
-		paint(light, chosen.accent);
-		shell.appearance(look).catch(() => {});
-		// For the first frame after a start.
-		keep(KEPT, chosen);
-	});
+		this.#sending = false;
+	}
+
+	/** Draws a look. */
+	show(look: Appearance): void {
+		untrack(() => {
+			const p = paint(look, isLightAt(look.theme, new Date().getHours()));
+			const key = JSON.stringify([p.light, p.tokens]);
+			if (key === this.#shown) return;
+			this.#shown = key;
+			const root = document.documentElement;
+			for (const [name, value] of Object.entries(p.tokens)) root.style.setProperty(name, value);
+			root.style.setProperty('color-scheme', p.light ? 'light' : 'dark');
+			root.classList.toggle('dark', !p.light);
+			this.light = p.light;
+			setPalette(p);
+			repaintIcons();
+			void this.#tell(p);
+		});
+	}
+
+	take(view: AppearanceView): void {
+		if (view.updated_ms < this.view.updated_ms) return;
+		this.view = view;
+		if (!this.#trying) this.show(view.look);
+	}
+
+	async load(): Promise<void> {
+		const view = await core.getAppearance();
+		// A choice on its way is newer.
+		if (!this.#pending) this.take(view);
+	}
+
+	/** Changes a part of it: on screen right away, then kept. */
+	async change(change: Partial<Appearance>): Promise<void> {
+		const before = this.view;
+		this.#trying = false;
+		cancelAnimationFrame(this.#frame);
+		this.view = { ...before, look: { ...before.look, ...change } };
+		this.show(this.view.look);
+		const n = ++this.#asked;
+		this.#pending++;
+		try {
+			const view = await core.setAppearance(change);
+			// A newer choice is already on screen.
+			if (n === this.#asked) this.take(view);
+		} catch (e) {
+			if (n === this.#asked) {
+				this.view = before;
+				this.show(before.look);
+				// What was shown before may not have been kept either.
+				core.getAppearance().then(
+					(v) => n === this.#asked && ((this.view = v), this.show(v.look)),
+					() => {}
+				);
+			}
+			throw e;
+		} finally {
+			this.#pending--;
+		}
+	}
+
+	/** Back to the look before Hubio's last change. */
+	async undoHubio(): Promise<void> {
+		this.#asked++;
+		this.take(await core.setAppearance({}, true));
+	}
+
+	/** From Pulse: when the look last changed. */
+	noticed(ms: number | undefined): void {
+		if (ms && !this.#pending && ms > this.view.updated_ms) this.load().catch(() => {});
+	}
+
+	/** Follows the hour, for "auto". */
+	watch(): () => void {
+		const t = setInterval(() => !this.#trying && this.show(this.now), 60_000);
+		return () => clearInterval(t);
+	}
 }
 
-/** At start: how it was last time, right away, then what the core says. */
-export function loadAppearance() {
-	applyAppearance(readKept<InterfacePreferences>(KEPT));
-	core.getSettings().then(
-		(s) => applyAppearance(s.interface),
-		() => {}
-	);
-}
+export const appearance = new Look();

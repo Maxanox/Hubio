@@ -11,11 +11,22 @@
 // (`setLucideProps`), en couleurs rgb() lues dans le thème. Ailleurs que sous
 // Servo, rien n'est fait et les icônes gardent `currentColor`.
 
+import { tick } from 'svelte';
 import { setLucideProps } from '@lucide/svelte';
 import { ink } from './palette.svelte.js';
 
 export function isServo(): boolean {
 	return typeof navigator !== 'undefined' && /Servo/i.test(navigator.userAgent);
+}
+
+let look = 0;
+/** The theme changed: a colour changed inside an SVG is not drawn by itself
+ *  under Servo, touching the SVG draws it again. */
+export async function repaintIcons(): Promise<void> {
+	if (!isServo()) return;
+	await tick();
+	look++;
+	for (const svg of document.querySelectorAll('svg')) svg.setAttribute('data-look', String(look));
 }
 
 /**

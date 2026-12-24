@@ -67,7 +67,7 @@
 		border-radius: 999px;
 		border: 1px solid var(--hb-line-strong);
 		background: var(--hb-menu);
-		box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.35);
+		box-shadow: 0 0.375rem 1.25rem var(--hb-shadow);
 		color: var(--hb-text);
 		font-family: inherit;
 		font-size: var(--hb-text-sm);

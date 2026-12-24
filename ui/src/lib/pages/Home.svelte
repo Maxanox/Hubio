@@ -24,6 +24,7 @@
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
 	import { appTheme, ink, isLight } from '#lib/palette.svelte.js';
+	import { appearance } from '#lib/appearance.svelte.js';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import HubIcon from '#lib/components/hub/HubIcon.svelte';
 	import ThreadsCard from '#lib/components/home/ThreadsCard.svelte';
@@ -385,9 +386,13 @@
 	const day = $derived(dayCard(new Date(dayKey)));
 	/** Un bloc habillé : le fond, et les jetons --hb-* que lisent ses textes. */
 	const dress = (l: Look) =>
-		`background: ${l.background}; border-color: transparent; --hb-text: ${color(l, 'text')}; --hb-text-2: ${color(l, 'muted')}; --hb-text-3: ${color(l, 'muted')}; --hb-accent: ${color(l, 'accent')}; --hb-warn: ${color(l, 'warn')}; --hb-ok: ${color(l, 'ok')}; --hb-line: ${color(l, 'line')}; --hb-surface: ${color(l, 'surface')}; --hb-surface-strong: ${color(l, 'track')}`;
+		`background: ${l.background}; border-color: transparent; color: ${color(l, 'text')}; --hb-text: ${color(l, 'text')}; --hb-text-2: ${color(l, 'muted')}; --hb-text-3: ${color(l, 'muted')}; --hb-accent: ${color(l, 'accent')}; --hb-warn: ${color(l, 'warn')}; --hb-ok: ${color(l, 'ok')}; --hb-line: ${color(l, 'line')}; --hb-surface: ${color(l, 'surface')}; --hb-surface-strong: ${color(l, 'track')}; --hb-surface-hover: ${color(l, 'track')}; --hb-line-strong: ${color(l, 'track')}; --hb-on-light: ${l.bright ? 'rgb(255, 255, 255)' : 'rgb(19, 20, 26)'}; --hb-text-strong: ${color(l, 'text')}`;
+	/** Settings › Appearance: Hubio's own blocks in the colours of the page. */
+	const quiet = $derived(appearance.now.blocks === 'quiet');
 	const dressOf = (kind: string) =>
-		kind === 'today'
+		quiet
+			? undefined
+			: kind === 'today'
 			? dress(lookOf(sky.theme))
 			: kind === 'game'
 				? dress(lookOf(isLight() ? 'lilac' : 'plum'))
@@ -561,7 +566,7 @@
 			<footer class="foot">
 				{#if briefWaiting || briefLate}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
 				<button class="hb-btn quiet" title="Put back the previous brief" onclick={() => reply('undo_brief')}>
-					<Undo2Icon class="size-3.5" color={ink.muted} data-n={n()} /> Undo
+					<Undo2Icon class="size-3.5" color={ink.text} data-n={n()} /> Undo
 				</button>
 				<span class="subtle">Updated {time(brief.updated_ms)}</span>
 			</footer>
@@ -598,7 +603,7 @@
 					<button class="hb-btn primary" onclick={review}>Review</button>
 				{/if}
 				<span class="subtle">
-					{#if finished > 0}<CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> {finished} done{/if}
+					{#if finished > 0}<CheckIcon class="size-3.5" color={ink.text} data-n={n()} /> {finished} done{/if}
 				</span>
 			</footer>
 		{/if}
@@ -674,7 +679,7 @@
 {#snippet game()}
 		{#if !lastGame}
 				<header class="header">
-					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
+					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.text} data-n={n()} /> Games</h2>
 				</header>
 				<div class="pads"><GamepadIcon class="size-16" color="rgb(240, 166, 255)" strokeWidth={1.25} data-n={n()} /></div>
 				<p class="invite">Ready when you are</p>
@@ -682,7 +687,7 @@
 		{:else}
 			{@const image = art(lastGame)}
 				<header class="header">
-					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
+					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.text} data-n={n()} /> Games</h2>
 					<span class="when">{timeAgo(lastGame.last_played * 1000)}</span>
 				</header>
 				<div class="shown">
@@ -828,13 +833,13 @@
 									if (w.app) goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''));
 								}}
 							/>
-						{:else if b.kind === 'day'}<Widget card={day} label="Day" size={b.size} openable={false} onopen={() => {}} />
+						{:else if b.kind === 'day'}<Widget card={day} label="Day" plain={quiet} size={b.size} openable={false} onopen={() => {}} />
 						{:else if b.kind === 'agenda'}{@render agendaBlock(b.size)}
 						{:else if b.kind === 'today'}
 							{#key sky}
 								{@const l = lookOf(sky.theme)}
-								<svg class="behind" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(sky.scene, l)}</svg>
-								<svg class="sky" width="132" height="132" viewBox="0 0 100 100" data-n={n()}>{@html drawing(sky.art, sky.level)}</svg>
+								{#if !quiet}<svg class="behind" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(sky.scene, l)}</svg>{/if}
+								{#if !quiet || !appearance.light}<svg class="sky" width="132" height="132" viewBox="0 0 100 100" data-n={n()}>{@html drawing(sky.art, sky.level)}</svg>{/if}
 							{/key}
 							{@render today(b.size)}
 						{:else if b.kind === 'pickup'}{@render pickup()}

@@ -16,8 +16,8 @@
     dark: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
   };
 
-  /** The theme on screen. `data-theme` is only there once it was changed: until
-   *  then the sheet of the shell has the right colours without a word. */
+  /** The theme on screen. Read from the page's ground, and again when the
+   *  shell sets another look on <html>. */
   let light = null;
   const isLight = () => (light ??= look());
   function look() {

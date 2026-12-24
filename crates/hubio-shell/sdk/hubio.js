@@ -583,7 +583,7 @@ function painted(el, attribute, tone) {
 }
 new MutationObserver(() => document.querySelectorAll("[data-paint]").forEach(paint)).observe(document.documentElement, {
   attributes: true,
-  attributeFilter: ["data-theme", "data-accent"],
+  attributeFilter: ["style"],
 });
 
 /** A Lucide icon: icon("flame", { size: 20, tone: "accent" }). Tones: text,

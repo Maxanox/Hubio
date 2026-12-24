@@ -20,7 +20,7 @@
   --h-text: var(--hb-text);
   --h-muted: var(--hb-text-2);
   --h-accent: var(--hb-accent);
-  --h-accent-text: var(--hb-on-light);
+  --h-accent-text: var(--hb-on-accent);
   --h-ok: var(--hb-ok);
   --h-warn: var(--hb-warn);
   --h-error: var(--hb-danger);

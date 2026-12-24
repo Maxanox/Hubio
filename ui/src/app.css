@@ -17,10 +17,10 @@
 	--font-mono: var(--hb-font-mono);
 }
 
+/* The shadcn components take Hubio's own theme: light, dark or the user's
+   colours (Settings › Appearance). */
 :root {
-	--radius: 0.625rem;
-	/* The shadcn components (the Activity page, a thread's log) follow
-	   Hubio's tokens, in the dark and in the light. */
+	--radius: calc(var(--hb-radius-md) - 0.125rem);
 	--background: var(--hb-bg);
 	--foreground: var(--hb-text);
 	--card: var(--hb-panel);

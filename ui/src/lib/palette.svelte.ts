@@ -6,24 +6,10 @@
 // #lib/appearance.svelte.ts): read `ink` and `tint()` from a template or a
 // `$derived`, never once into a constant.
 
-export type AccentName = 'periwinkle' | 'sky' | 'teal' | 'green' | 'rose' | 'violet' | 'coral' | 'graphite';
-type Rgb = readonly [number, number, number];
+import { ACCENTS, type Painted, type Rgb } from './look.js';
 
-/** Each accent on a dark page, and on a light one. The same numbers are in
- *  ui/theme/hubio.css (`data-accent`). */
-export const accents: Record<AccentName, { name: string; dark: Rgb; light: Rgb }> = {
-	periwinkle: { name: 'Periwinkle', dark: [142, 150, 255], light: [84, 88, 214] },
-	sky: { name: 'Sky', dark: [110, 190, 250], light: [14, 116, 190] },
-	teal: { name: 'Teal', dark: [94, 208, 188], light: [10, 128, 116] },
-	green: { name: 'Green', dark: [124, 210, 128], light: [38, 130, 62] },
-	rose: { name: 'Rose', dark: [244, 140, 178], light: [196, 50, 106] },
-	violet: { name: 'Violet', dark: [184, 152, 250], light: [126, 74, 206] },
-	coral: { name: 'Coral', dark: [248, 150, 118], light: [196, 78, 38] },
-	graphite: { name: 'Graphite', dark: [186, 190, 204], light: [88, 92, 108] }
-};
-
+const rgb = (c: Rgb) => `rgb(${c.join(', ')})`;
 const DARK = {
-	text: 'rgb(236, 237, 241)',
 	muted: 'rgb(160, 163, 175)',
 	faint: 'rgb(112, 115, 128)',
 	warn: 'rgb(238, 184, 92)',
@@ -32,12 +18,11 @@ const DARK = {
 	onLight: 'rgb(19, 20, 26)'
 };
 const LIGHT: typeof DARK = {
-	text: 'rgb(28, 29, 36)',
-	muted: 'rgb(92, 95, 108)',
-	faint: 'rgb(132, 135, 148)',
-	warn: 'rgb(166, 104, 8)',
-	ok: 'rgb(28, 134, 78)',
-	danger: 'rgb(200, 52, 60)',
+	muted: 'rgb(88, 91, 104)',
+	faint: 'rgb(124, 127, 140)',
+	warn: 'rgb(148, 90, 4)',
+	ok: 'rgb(22, 118, 66)',
+	danger: 'rgb(192, 46, 54)',
 	onLight: 'rgb(255, 255, 255)'
 };
 
@@ -53,48 +38,53 @@ const TINTS: readonly { dark: Rgb; light: Rgb }[] = [
 	{ dark: [140, 200, 120], light: [58, 128, 40] }
 ];
 
-const now = $state<{ light: boolean; accent: AccentName }>({ light: false, accent: 'periwinkle' });
+type Ink = typeof DARK & { text: string; accent: string };
+
+const now = $state({ light: false });
+let current = $state.raw<Ink>({ ...DARK, text: 'rgb(236, 237, 241)', accent: rgb(ACCENTS.periwinkle.dark) });
 
 /** Set by #lib/appearance.svelte.ts. */
-export function paint(light: boolean, accent: AccentName) {
-	now.light = light;
-	now.accent = accent;
+export function setPalette(p: Painted): void {
+	now.light = p.light;
+	current = { ...(p.light ? LIGHT : DARK), text: rgb(p.text), accent: rgb(p.accent) };
 }
-
 export const isLight = () => now.light;
-const base = $derived(now.light ? LIGHT : DARK);
-export const ink = {
+
+/** On a picture that stays dark in every theme (a game's). Its text is a hair
+ *  off the dark theme's, so that `repaintIcons` never takes one for the other. */
+export const deepInk: Readonly<Ink> = { ...DARK, text: 'rgb(237, 238, 242)', accent: 'rgb(255, 255, 255)' };
+
+export const ink: Readonly<Ink> = {
 	get text() {
-		return base.text;
+		return current.text;
 	},
 	get muted() {
-		return base.muted;
+		return current.muted;
 	},
 	get faint() {
-		return base.faint;
+		return current.faint;
 	},
 	get accent() {
-		return `rgb(${accents[now.accent][now.light ? 'light' : 'dark'].join(', ')})`;
+		return current.accent;
 	},
 	get warn() {
-		return base.warn;
+		return current.warn;
 	},
 	get ok() {
-		return base.ok;
+		return current.ok;
 	},
 	get danger() {
-		return base.danger;
+		return current.danger;
 	},
 	/** On a button filled with the text's colour. */
 	get onLight() {
-		return base.onLight;
+		return current.onLight;
 	}
 };
 
 /** One of the accents by its name, whatever the user's own is. */
 export const accentOf = (name: string): string => {
-	const accent = accents[name as AccentName] ?? accents.graphite;
-	return `rgb(${accent[now.light ? 'light' : 'dark'].join(', ')})`;
+	return rgb((ACCENTS[name] ?? ACCENTS.graphite)[now.light ? 'light' : 'dark']);
 };
 
 /** One of the tints by its place, for the parts of a drawing: in this order. */

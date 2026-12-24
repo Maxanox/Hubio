@@ -6,9 +6,9 @@
 	import { syncFields, iconColors } from '#lib/servo-compat.js';
 	import { core, shell, type UseKind } from '#lib';
 	import { provideClipboard } from '#lib/clipboard.js';
-	import { applyAppearance, loadAppearance } from '#lib/appearance.svelte.js';
 	import { memo, preheat } from '#lib/memo.js';
 	import { loadMotion } from '#lib/motion.js';
+	import { appearance } from '#lib/appearance.svelte.js';
 	import { params } from '#lib/navigation.js';
 	import { wentTo } from '#lib/places.js';
 	import { session } from '#lib/session.svelte.js';
@@ -37,9 +37,6 @@
 	// Sous Servo, Entrée ne doit pas partir avant les dernières lettres tapées.
 	syncFields();
 	provideClipboard();
-	loadAppearance();
-	// "Auto" turns with the hour.
-	$effect(() => applyAppearance(null, session.now));
 	$effect(() => {
 		const list = windows.downloads;
 		untrack(() => downloads.follow(list));
@@ -93,6 +90,14 @@
 		for (const id of ['/', '/agenda', '/files', '/apps', '/games', '/store', '/hub', '/app'] as const) preloadCode(id).catch(() => {});
 		preheat();
 		loadMotion();
+		// The first picture already has the user's look; never blank for long
+		// if the core is slow.
+		const root = document.documentElement;
+		root.style.visibility = 'hidden';
+		const visible = () => (root.style.visibility = '');
+		setTimeout(visible, 600);
+		appearance.load().catch(() => {}).finally(visible);
+		const stopLook = appearance.watch();
 		// Un seul sondage du cœur pour la barre système et la conversation avec
 		// Hubio, continues d'une page à l'autre ; un de la session pour les
 		// apps qui flottent.
@@ -110,6 +115,7 @@
 			stopWindows();
 			stopPulse();
 			stopBeside();
+			stopLook();
 			window.removeEventListener('click', settingsLink, true);
 		};
 	});

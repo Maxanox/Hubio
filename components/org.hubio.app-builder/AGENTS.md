@@ -324,7 +324,11 @@ dark and the accent.
   the app or in the SDK. No emoji (the font has none): use SVG.
 - Handle the three cases of each piece of data: loading, error (missing
   right, not approved yet: show the message), data.
-- Interface in English, plain, in Hubio's theme.
+- Interface in English, plain, in Hubio's own theme: only its `--hb-*`
+  variables for colors, corners and fonts. The user may choose a light theme,
+  another accent, another font: a fixed color would become unreadable.
+- Style notes at the end of your instructions are the user's: follow them
+  for the layout, the density and the tone of the app.
 
 ## Example
 

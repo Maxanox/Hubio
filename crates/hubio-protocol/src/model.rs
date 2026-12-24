@@ -509,52 +509,8 @@ pub struct InterfacePreferences {
     /// pixels de l'écran). Absente : automatique, d'après l'écran (le shell
     /// la choisit). Entre [`SCALE_MIN`] et [`SCALE_MAX`].
     pub scale: Option<u16>,
-    /// Dark, light, or light by day.
-    pub theme: Theme,
-    /// The one colour of links, choices and focus.
-    pub accent: Accent,
-    /// What is drawn behind the pages.
-    pub backdrop: Backdrop,
     /// Don't keep what is copied (Super+V then shows nothing).
     pub clipboard_off: bool,
-}
-
-/// Settings › Appearance. The home page applies them; the apps follow.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Theme {
-    #[default]
-    Dark,
-    Light,
-    /// Light by day, dark in the evening.
-    Auto,
-}
-
-/// Amber is missing on purpose: it means "waits for you".
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Accent {
-    #[default]
-    Periwinkle,
-    Sky,
-    Teal,
-    Green,
-    Rose,
-    Violet,
-    Coral,
-    Graphite,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Backdrop {
-    #[default]
-    Glow,
-    Plain,
-    Aurora,
-    Dusk,
-    Meadow,
-    Paper,
 }
 
 /// La plus petite taille d'interface réglable, en pour cent.

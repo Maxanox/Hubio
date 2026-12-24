@@ -257,6 +257,17 @@ impl<P: Port> Pilot<'_, P> {
         })
     }
 
+    /// How Hubio looks and the user's style notes, for an agent that draws
+    /// something (`agent_style`); the core says who that is.
+    fn style(&mut self) -> Option<String> {
+        let answer = self
+            .call(Request::AgentStyle {
+                component: self.component.clone(),
+            })
+            .ok()?;
+        Some(format!("\n\n## Style\n{}\n", answer["style"].as_str()?))
+    }
+
     /// La conversation du hub d'une demande faite à l'agent, servie par le
     /// cœur (`hub_history`) : c'est lui qui écarte les réponses non fiables
     /// et reporte l'étiquette « privé » sur la tâche. Rien si le cœur ne
@@ -343,6 +354,9 @@ impl<P: Port> Pilot<'_, P> {
         config.max_turns = loop_turns(config.max_turns, live.turns, live.wake);
         if config.conversational || live.follows {
             config.hub = self.hub_context(task);
+        }
+        if let Some(style) = self.style() {
+            config.instructions.push_str(&style);
         }
         // Une panique dans la boucle compte comme une erreur : sinon
         // le processus meurt, est relancé et rejoue la même panique.

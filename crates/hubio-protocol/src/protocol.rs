@@ -613,6 +613,12 @@ pub enum Request {
         component: Option<ComponentId>,
         task: TaskId,
     },
+    /// For an agent that draws something (an app, a widget, the Home): how
+    /// Hubio looks and the user's style notes (`{"style": "…" | null}`).
+    AgentStyle {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+    },
     /// Les tâches confiées à l'appelant (un agent), quel que soit leur état.
     MyTasks {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1291,6 +1297,17 @@ pub enum Request {
         app: String,
         control: String,
     },
+    /// Settings › Appearance: how Hubio looks, when it last changed, and what
+    /// Hubio changed itself.
+    GetAppearance,
+    /// Changes a part of it. `undo`: first back to the look before Hubio's
+    /// last change.
+    SetAppearance {
+        #[serde(default)]
+        change: crate::appearance::AppearanceChange,
+        #[serde(default)]
+        undo: bool,
+    },
     /// Settings › Pulse (`prefs` : tout le réglage) et le bouton Calm
     /// (`calm` : lancer ou arrêter).
     SetPulseSettings {
@@ -1536,6 +1553,9 @@ impl Request {
             Request::MarkThreadSeen { .. } => "mark_thread_seen",
             Request::MyTasks { .. } => "my_tasks",
             Request::HubHistory { .. } => "hub_history",
+            Request::AgentStyle { .. } => "agent_style",
+            Request::GetAppearance => "get_appearance",
+            Request::SetAppearance { .. } => "set_appearance",
             Request::TaskJournal { .. } => "task_journal",
             Request::WaitEvents { .. } => "wait_events",
             Request::TaskEvents { .. } => "task_events",
@@ -1775,6 +1795,8 @@ impl Request {
             | Request::RecentUses { .. }
             | Request::PulseView { .. }
             | Request::PulseControl { .. }
+            | Request::GetAppearance
+            | Request::SetAppearance { .. }
             | Request::SetPulseSettings { .. }
             | Request::WebPages { .. }
             | Request::WebPageSave { .. }
@@ -1806,6 +1828,7 @@ impl Request {
             | Request::FailTask { .. }
             | Request::MyTasks { .. }
             | Request::HubHistory { .. }
+            | Request::AgentStyle { .. }
             | Request::TaskJournal { .. }
             | Request::ListTools { .. }
             | Request::CallTool { .. }

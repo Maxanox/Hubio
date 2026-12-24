@@ -6,7 +6,7 @@
 	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import type { Hub } from '#lib/hubs.js';
 	import { art, artWidth } from '../widget/art.js';
-	import { lookOf } from '../widget/widget.js';
+	import { blockLook } from '../widget/block-look.js';
 	import { n } from '#lib/svg-number.js';
 
 	let { hub }: { hub: Hub } = $props();
@@ -43,7 +43,7 @@
 
 <div class="starts">
 	{#each starts as s (s.title)}
-		{@const look = lookOf(s.theme)}
+		{@const look = blockLook(s.theme)}
 		<button onclick={s.run} style="background: {look.background}; color: {look.tokens.text}; --muted: {look.tokens.muted}">
 			{#key look}
 				<svg viewBox="0 0 {artWidth(s.art)} 100" data-n={n()}>{@html art(s.art, undefined, look.bright ? look.tokens.text : undefined)}</svg>

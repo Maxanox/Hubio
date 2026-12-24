@@ -29,6 +29,7 @@ use serde_json::Value;
 pub mod agenda;
 pub mod agent;
 pub mod app;
+pub mod appearance;
 pub mod ask;
 pub mod component;
 mod csv;
@@ -163,6 +164,9 @@ pub enum UndoEntry {
         before: Value,
         to_ms: u64,
     },
+    /// Back to the look before `appearance_set`. `after`: the look it
+    /// gave; if the look was changed since, nothing is given back.
+    AppearanceRestore { before: Value, after: Value },
 }
 
 impl UndoEntry {
@@ -443,6 +447,8 @@ impl Registry {
         registry.add(Arc::new(home::HomeBrief));
         registry.add(Arc::new(board::OverviewGet));
         registry.add(Arc::new(board::OverviewSet));
+        registry.add(Arc::new(appearance::AppearanceGet));
+        registry.add(Arc::new(appearance::AppearanceSet));
         registry.add(Arc::new(pages::WebPagesGet));
         registry.add(Arc::new(pages::WebPagesArrange));
         registry.add(Arc::new(agenda::AgendaList));

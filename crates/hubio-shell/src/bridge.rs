@@ -34,7 +34,6 @@ use hubio_core::protocol::{Request, Response};
 use hubio_protocol::shortcuts::Keymap;
 use serde_json::{Value, json};
 
-use crate::appearance::Appearance;
 use crate::machine::Machine;
 use crate::session::{
     Compositor, ContentBox, FloatError, FloatFrame, PipSizes, Popup, SystemInfo, Viewport, Views,
@@ -111,6 +110,8 @@ pub const UI_METHODS: &[&str] = &[
     "note_use",
     "recent_uses",
     "pulse_view",
+    "get_appearance",
+    "set_appearance",
     "pulse_control",
     "set_pulse_settings",
     "web_pages",
@@ -1086,6 +1087,20 @@ impl Bridge {
             }
             // `shortcuts_paused?on=1` : Settings › Shortcuts enregistre une
             // touche, les raccourcis la laissent arriver à la page.
+            // How Hubio looks (Settings › Appearance), worked out by the home
+            // page: every app follows.
+            "appearance" => {
+                let get = |name| query_param(query, name).unwrap_or_default();
+                match crate::appearance::set(get("theme") == "light", &get("tokens")) {
+                    Ok(changed) => {
+                        if changed {
+                            views.repaint_apps();
+                        }
+                        ok()
+                    }
+                    Err(e) => BridgeResponse::error(400, e),
+                }
+            }
             "shortcuts_paused" => {
                 views.pause_shortcuts(query_param(query, "on").is_some());
                 ok()
@@ -1309,19 +1324,6 @@ impl Bridge {
                         ok()
                     }
                     None => BridgeResponse::error(404, "nothing to copy"),
-                }
-            }
-            // Settings › Appearance: the apps look like the home page.
-            "appearance" => {
-                let get = |name| query_param(query, name).unwrap_or_default();
-                match Appearance::new(&get("theme"), &get("accent"), &get("backdrop")) {
-                    Some(look) => {
-                        if look.apply() {
-                            views.repaint_apps();
-                        }
-                        ok()
-                    }
-                    None => BridgeResponse::error(400, "theme, accent and backdrop: names"),
                 }
             }
             // What this page keeps for the next start (ui/src/lib/kept.ts).
@@ -2500,6 +2502,54 @@ const THEME: &[(&str, &[u8])] = &[
         "fonts/inter-latin-ext-600-normal.woff2",
         include_bytes!("../../../ui/theme/fonts/inter-latin-ext-600-normal.woff2"),
     ),
+    (
+        "fonts/nunito-latin-400-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/nunito-latin-400-normal.woff2"),
+    ),
+    (
+        "fonts/nunito-latin-500-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/nunito-latin-500-normal.woff2"),
+    ),
+    (
+        "fonts/nunito-latin-600-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/nunito-latin-600-normal.woff2"),
+    ),
+    (
+        "fonts/nunito-latin-ext-400-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/nunito-latin-ext-400-normal.woff2"),
+    ),
+    (
+        "fonts/nunito-latin-ext-500-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/nunito-latin-ext-500-normal.woff2"),
+    ),
+    (
+        "fonts/nunito-latin-ext-600-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/nunito-latin-ext-600-normal.woff2"),
+    ),
+    (
+        "fonts/source-serif-4-latin-400-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/source-serif-4-latin-400-normal.woff2"),
+    ),
+    (
+        "fonts/source-serif-4-latin-500-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/source-serif-4-latin-500-normal.woff2"),
+    ),
+    (
+        "fonts/source-serif-4-latin-600-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/source-serif-4-latin-600-normal.woff2"),
+    ),
+    (
+        "fonts/source-serif-4-latin-ext-400-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/source-serif-4-latin-ext-400-normal.woff2"),
+    ),
+    (
+        "fonts/source-serif-4-latin-ext-500-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/source-serif-4-latin-ext-500-normal.woff2"),
+    ),
+    (
+        "fonts/source-serif-4-latin-ext-600-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/source-serif-4-latin-ext-600-normal.woff2"),
+    ),
     // KaTeX (formules mathématiques des docs et des réponses), servi à
     // toute app sous hubio://theme/katex/ : woff2 seulement (Servo les lit).
     (
@@ -2594,16 +2644,17 @@ const THEME: &[(&str, &[u8])] = &[
 
 fn serve_theme(path: &str) -> BridgeResponse {
     match THEME.iter().find(|(name, _)| *name == path) {
-        Some((name, body)) => BridgeResponse {
-            status: 200,
-            content_type: content_type(Path::new(name)),
-            body: match *name {
-                "hubio.css" => crate::appearance::current()
-                    .sheet(&String::from_utf8_lossy(body))
-                    .into_bytes(),
-                _ => body.to_vec(),
-            },
-        },
+        Some((name, body)) => {
+            let mut body = body.to_vec();
+            if *name == "hubio.css" {
+                body.extend(crate::appearance::sheet().into_bytes());
+            }
+            BridgeResponse {
+                status: 200,
+                content_type: content_type(Path::new(name)),
+                body,
+            }
+        }
         None => BridgeResponse::error(404, format!("not found in the theme: {path}")),
     }
 }

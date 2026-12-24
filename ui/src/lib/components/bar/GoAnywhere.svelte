@@ -177,7 +177,7 @@
 			.sort((a, b) => begins(b) - begins(a))
 			.slice(0, 7);
 		// A page of Settings, a place by another name, a change of look.
-		const orders = findCommands(q, { theme: appearance.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') })
+		const orders = findCommands(q, { theme: appearance.now.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') })
 			.filter((c) => !ELSEWHERE.includes(c.id) && !r.some((l) => l.id === `p:${c.id.slice(6)}` || l.label === c.title))
 			.slice(0, 7 - r.length)
 			.map((c) => ({ id: `do:${c.id}`, label: c.title, icon: c.id.startsWith('place:') ? AppWindowIcon : SettingsIcon, right: c.sub ?? '' }));

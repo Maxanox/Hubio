@@ -2762,7 +2762,7 @@ function drawSheetChart() {
 new MutationObserver(() => {
   charts.themeChanged();
   drawSheetChart();
-}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
 $("chartButton").addEventListener("click", (e) => {
   e.stopPropagation();
   makeChart();

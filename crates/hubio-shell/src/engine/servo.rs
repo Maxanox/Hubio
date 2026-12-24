@@ -307,7 +307,7 @@ const POPUP_RADIUS: f32 = 12.0;
 
 /// The theme of Hubio, as the pages ask for it (`prefers-color-scheme`).
 fn theme() -> Theme {
-    if crate::appearance::current().theme == "light" {
+    if crate::appearance::is_light() {
         Theme::Light
     } else {
         Theme::Dark
@@ -956,6 +956,21 @@ impl State {
                         }
                     }
                 }
+                ViewCommand::Appearance => {
+                    let script = crate::appearance::script();
+                    let list = views.list();
+                    for (id, view) in self.apps.borrow().iter() {
+                        // What `prefers-color-scheme` says, on the Web too.
+                        view.webview.notify_theme_change(theme());
+                        // The rest is for Hubio's apps only.
+                        if list
+                            .iter()
+                            .any(|v| v.id == *id && v.url.starts_with("hubio://app/"))
+                        {
+                            view.webview.evaluate_javascript(&script, |_| {});
+                        }
+                    }
+                }
                 ViewCommand::SweepSites => self.sweep_sites(),
                 ViewCommand::Find { view, words, go } => self.find(view, &words, &go),
                 ViewCommand::Reader { view } => self.reader(view),
@@ -1010,21 +1025,6 @@ impl State {
                         home.webview
                             .clipboard_delegate()
                             .set_text(home.webview.clone(), text);
-                    }
-                }
-                ViewCommand::Appearance => {
-                    let script = crate::appearance::current().script();
-                    let list = views.list();
-                    for (id, view) in self.apps.borrow().iter() {
-                        // What `prefers-color-scheme` says, on the Web too.
-                        view.webview.notify_theme_change(theme());
-                        // The rest is for Hubio's apps only.
-                        if list
-                            .iter()
-                            .any(|v| v.id == *id && v.url.starts_with("hubio://app/"))
-                        {
-                            view.webview.evaluate_javascript(&script, |_| {});
-                        }
                     }
                 }
                 ViewCommand::PageAsk { view, mut ask, at } => {

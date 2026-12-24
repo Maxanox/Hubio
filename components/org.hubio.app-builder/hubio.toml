@@ -6,7 +6,7 @@
 # l'utilisateur ne les a pas approuvés depuis l'accueil.
 id = "org.hubio.app-builder"
 name = "App builder"
-version = "0.1.0"
+version = "0.2.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [

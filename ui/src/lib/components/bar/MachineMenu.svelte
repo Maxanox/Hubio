@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte';
 	import { MACHINE_MENU, breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import { appearance } from '#lib/appearance.svelte.js';
+	import { session } from '#lib/session.svelte.js';
 	import { sizeText } from '#lib/files.js';
 	import { machine, type MachineKey } from '#lib/machine.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
@@ -210,7 +211,7 @@
 						<BellOffIcon class="size-4" color={pulse.isCalm ? ink.accent : ink.muted} data-n="mm-calm" />
 						<span class="hb-row-title">Calm</span>
 					</button>
-					<button class="tile" onclick={() => change({ theme: appearance.light ? 'dark' : 'light' })}>
+					<button class="tile" onclick={() => appearance.change({ theme: appearance.light ? 'dark' : 'light' }).catch((e: Error) => (session.error = e.message))}>
 						{#if appearance.light}<MoonIcon class="size-4" color={ink.muted} data-n="mm-dark" />
 						{:else}<SunIcon class="size-4" color={ink.muted} data-n="mm-light" />{/if}
 						<span class="hb-row-title">{appearance.light ? 'Dark' : 'Light'}</span>

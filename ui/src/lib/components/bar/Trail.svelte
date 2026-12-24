@@ -37,6 +37,7 @@
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import TableIcon from '@lucide/svelte/icons/table-2';
+	import { iconOfPath } from '../files/FileIcon.svelte';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
@@ -116,7 +117,7 @@
 			let t: SegmentLabel | null = null;
 			if (h) {
 				const tab = h.tabs.find((x) => x.key === h.tab) ?? h.tabs[0];
-				if (tab) t = { key: tab.key, label: tab.label, icon: ICONS[tab.icon] };
+				if (tab) t = { key: tab.key, label: tab.label, icon: tab.key.startsWith('file:') ? iconOfPath(tab.key.slice(5)) : ICONS[tab.icon] };
 			} else {
 				// The next hub's page has not said its tabs yet: keep the one
 				// asked for (it only rolls if it really changes).

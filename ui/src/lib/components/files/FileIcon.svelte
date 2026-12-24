@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	// The icon of a file by its kind; a picture shows itself.
 	import type { Component } from 'svelte';
-	import type { FileKind } from '#lib/files.js';
+	import { entryOf, fileUrl, kindOf, type FileKind } from '#lib/files.js';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
@@ -28,11 +28,12 @@
 		archive: FileArchiveIcon,
 		other: FileIconPlain
 	};
+	/** The icon alone, for a place that draws it by itself. */
+	export const iconOfPath = (path: string) => ICONS[kindOf(entryOf(path))];
 	let number = 0;
 </script>
 
 <script lang="ts">
-	import { fileUrl, kindOf } from '#lib/files.js';
 	import { appTint, ink } from '#lib/palette.svelte.js';
 
 	let { entry, size = 'sm', thumb = 0 }: { entry: { id?: string; name: string; dir: boolean; path?: string; size?: number; modified_ms?: number }; size?: 'xs' | 'sm' | 'lg'; /** Pixels of the small picture; 0: the icon. */ thumb?: number } = $props();

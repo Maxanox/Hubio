@@ -34,7 +34,7 @@
 		else if (data && hidden.length < data.series.length - 1) hidden = [...hidden, name];
 	};
 	$effect(() => {
-		void appearance.theme;
+		void appearance.light;
 		if (!charts || !host || !data || width < 80) return;
 		charts.themeChanged();
 		charts.drawChart(host, data, {

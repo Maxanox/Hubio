@@ -12,6 +12,7 @@
 // - la même source se met à jour sur place, sans nouvelle entrée ;
 // - le choix de l'utilisateur tient jusqu'à la fin de l'activité.
 
+import { appearance } from "./appearance.svelte.js";
 import { core, type PulseEntry, type PulseView } from "./core.js";
 import { windows } from "./floating.svelte.js";
 import { session } from "./session.svelte.js";
@@ -174,6 +175,7 @@ class Pulse {
     }
     if (n < this.#applied) return;
     this.#applied = n;
+    appearance.noticed(v.look_ms);
     // Au premier passage, les événements d'avant ne se rejouent pas ; un
     // cœur relancé repart de zéro.
     if (this.#seen < 0 || v.seq < this.#seen) this.#seen = v.seq;

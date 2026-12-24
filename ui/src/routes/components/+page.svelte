@@ -45,7 +45,7 @@
 		pending: ['Rights to approve', 'warn']
 	} as const;
 	const SYSTEM = {
-		running: ['Running', 'accent'],
+		running: ['Running', 'ok'],
 		unreachable: ['Unreachable', 'danger'],
 		not_configured: ['Not set up', '']
 	} as const;

@@ -1608,6 +1608,8 @@ impl Core {
 
         json!({
             "seq": self.pulse.seq,
+            // The interface follows a look Hubio changed.
+            "look_ms": self.appearance.updated_ms,
             "now_ms": now,
             "live": live,
             "working": working,

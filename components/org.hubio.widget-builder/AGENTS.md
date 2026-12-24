@@ -42,6 +42,10 @@ right is a failure, even if every number is right.
 - What is its **color**? Take the theme that feels like the subject. Two
   widgets on the same Home should not look alike.
 
+If your instructions end with the user's **style notes**, they decide the
+mood: the theme, the font, how playful or quiet, how much is shown. Among the
+themes that fit the subject, take the one that fits the notes too.
+
 **Then draw it:**
 
 - **One flat, confident color.** Set `theme` on the card: it paints the

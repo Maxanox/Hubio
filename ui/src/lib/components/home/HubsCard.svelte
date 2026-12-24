@@ -6,7 +6,7 @@
 	import { plainWords, type HubGlance } from '#lib/board.js';
 	import type { HubSummary } from '#lib/hubs.js';
 	import { hubTheme, hubTint, ink } from '#lib/palette.svelte.js';
-	import { lookOf } from '../widget/widget.js';
+	import { blockLook } from '../widget/block-look.js';
 	import HubIcon from '../hub/HubIcon.svelte';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { n } from '#lib/svg-number.js';
@@ -21,7 +21,7 @@
 	const href = (id: string) => resolve('/hub') + '?id=' + encodeURIComponent(id);
 	/** The hub's colour, flat, and the inks that read on it. */
 	function dress(id: string): string {
-		const { tokens: t, background } = lookOf(hubTheme(id));
+		const { tokens: t, background } = blockLook(hubTheme(id));
 		return `background: ${background}; --hub: ${hubTint(id).join(' ')}; --hb-text: ${t.text}; --hb-text-strong: ${t.text}; --hb-text-2: ${t.muted}; --hb-surface-strong: ${t.track}; --hb-danger: ${t.danger}; --hb-danger-soft: ${t.track}`;
 	}
 	/** One line: what to do first there. */

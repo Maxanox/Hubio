@@ -16,7 +16,7 @@
 	import FileIcon from '../files/FileIcon.svelte';
 	import Widget from '../widget/Widget.svelte';
 	import { art, artWidth, scene } from '../widget/art.js';
-	import { lookOf } from '../widget/widget.js';
+	import { blockLook } from '../widget/block-look.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 
@@ -61,7 +61,7 @@
 		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(2) : hubTint(hub.id)).join(' ')
 	);
 	/** The day ahead wears the hub's colour, whole, with a landscape. */
-	const look = $derived(lookOf(hubTheme(hub.id)));
+	const look = $derived(blockLook(hubTheme(hub.id)));
 	const land = $derived.by(() => {
 		const words = `${hub.name} ${next?.day?.title ?? ''}`;
 		if (/trip|travel|voyage|holiday|vacance|beach|sea|mer\b|lisbon/i.test(words)) return 'waves';
@@ -172,13 +172,14 @@
 		name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 	// ---- States
-	// Amber is for approvals only: what is still open wears the accent, then
-	// other hues, so that “To do” and “In progress” are told apart.
-	const color: Record<Tone, string> = { good: 'var(--hb-ok)', waiting: 'var(--hb-accent)', bad: 'var(--hb-danger)', plain: 'var(--hb-text-3)' };
+	// Amber is for approvals only, and the user's accent may be the green of
+	// “done”: what is still open wears hues of its own, so that “To do” and
+	// “In progress” are told apart.
+	const color: Record<Tone, string> = { good: 'var(--hb-ok)', waiting: '', bad: 'var(--hb-danger)', plain: 'var(--hb-text-3)' };
 	const open = $derived(states?.states.filter((s) => s.tone === 'waiting') ?? []);
 	const colorOf = (s: StatesData['states'][number]) => {
 		const i = open.indexOf(s);
-		return i > 0 ? `rgb(${hue(i === 1 ? 5 : 2).join(' ')})` : color[s.tone];
+		return i < 0 ? color[s.tone] : `rgb(${hue([0, 5, 1][i % 3]).join(' ')})`;
 	};
 	const lead = $derived(
 		open.length > 1 ? { count: open.reduce((t, s) => t + s.count, 0), name: 'still open' } : (open[0] ?? states?.states[0])

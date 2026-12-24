@@ -13,7 +13,7 @@
 	import Audit from '#lib/components/Audit.svelte';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
-	import { accents, ink, type AccentName } from '#lib/palette.svelte.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import CloudIcon from '@lucide/svelte/icons/cloud';
@@ -21,7 +21,8 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import PaletteIcon from '@lucide/svelte/icons/palette';
+	import AppearanceSettings from './AppearanceSettings.svelte';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
@@ -36,8 +37,6 @@
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import { reduceMotion } from '#lib/motion.js';
-	import PaletteIcon from '@lucide/svelte/icons/palette';
-	import { appearance, applyAppearance, BACKDROPS, type Backdrop } from '#lib/appearance.svelte.js';
 	import SafetySettings from '#lib/components/SafetySettings.svelte';
 	import { ENGINES } from '#lib/components/modal/search.js';
 
@@ -56,6 +55,7 @@
 
 	const SECTIONS = [
 		['models', 'Models', CpuIcon],
+		['interface', 'Appearance', PaletteIcon],
 		['safety', 'Safety', ShieldCheckIcon],
 		['connected', 'Connected agents', PlugIcon],
 		['limits', 'Limits', GaugeIcon],
@@ -64,7 +64,6 @@
 		['webpages', 'Web pages', AppWindowIcon],
 		['audit', 'Audit log', ScrollTextIcon],
 		['privacy', 'Privacy', LockIcon],
-		['interface', 'Appearance', PaletteIcon],
 		['pulse', 'Pulse', ActivityIcon],
 		['shortcuts', 'Shortcuts', KeyboardIcon],
 		['updates', 'Updates', RefreshIcon],
@@ -140,24 +139,6 @@
 			error = String(e);
 		}
 	}
-
-	const THEMES = [
-		['dark', 'Dark', 'Easy on the eyes'],
-		['light', 'Light', 'For bright rooms'],
-		['auto', 'By the hour', 'Light from 7:00 to 19:00']
-	] as const;
-	/** Seen at once; the core keeps it. */
-	async function look(change: Partial<InterfacePreferences>) {
-		error = '';
-		applyAppearance({ ...(settings?.interface as InterfacePreferences), ...$state.snapshot(lookNow()), ...change });
-		try {
-			settings = await core.setInterface(change);
-		} catch (e) {
-			error = String(e).replace(/^Error: /, '');
-			applyAppearance(settings?.interface);
-		}
-	}
-	const lookNow = () => ({ theme: appearance.theme, accent: appearance.accent, backdrop: appearance.backdrop });
 
 	/** Super+V: what is copied is kept, in memory only. */
 	const clipboardOn = $derived(!settings?.interface?.clipboard_off);
@@ -1121,50 +1102,12 @@
 				{:else if section === 'interface'}
 					<header>
 						<h1 class="hb-title">Appearance</h1>
-						<p class="hb-text">How Hubio looks, how big it is and how it moves. Applied right away, in every app too.</p>
+						<p class="hb-text">
+							Make Hubio yours. Everything applies right away, to Hubio and every app. You can also ask Hubio: “make it
+							warmer”.
+						</p>
 					</header>
-					<section class="flex flex-col gap-3">
-						<h2 class="hb-label">Theme</h2>
-						<div class="themes" role="group" aria-label="Theme">
-							{#each THEMES as [id, name, hint] (id)}
-								<button type="button" class={['theme', appearance.theme === id && 'checked']} aria-pressed={appearance.theme === id} onclick={() => look({ theme: id })}>
-									<span class={['sample', id]} aria-hidden="true"><i></i><b></b><b></b></span>
-									<span class="tile-title">{name}</span>
-									<span class="hb-hint">{hint}</span>
-								</button>
-							{/each}
-						</div>
-					</section>
-					<section class="flex flex-col gap-3">
-						<h2 class="hb-label">Accent</h2>
-						<div class="accents" role="group" aria-label="Accent colour">
-							{#each Object.entries(accents) as [id, a] (id)}
-								<button
-									type="button"
-									class={['accent', appearance.accent === id && 'checked']}
-									aria-pressed={appearance.accent === id}
-									aria-label={a.name}
-									title={a.name}
-									style:--c="rgb({a.dark.join(' ')})"
-									onclick={() => look({ accent: id as AccentName })}
-								>
-									<span></span>
-								</button>
-							{/each}
-							<span class="hb-hint">{accents[appearance.accent].name}</span>
-						</div>
-					</section>
-					<section class="flex flex-col gap-3">
-						<h2 class="hb-label">Backdrop</h2>
-						<div class="backdrops" role="group" aria-label="Backdrop">
-							{#each Object.entries(BACKDROPS) as [id, name] (id)}
-								<button type="button" class={['backdrop', appearance.backdrop === id && 'checked']} aria-pressed={appearance.backdrop === id} onclick={() => look({ backdrop: id as Backdrop })}>
-									<span class={['view', id]} aria-hidden="true"></span>
-									{name}
-								</button>
-							{/each}
-						</div>
-					</section>
+					<AppearanceSettings />
 					<section class="flex flex-col gap-3">
 						<h2 class="hb-label">Size</h2>
 						<button
@@ -1319,141 +1262,6 @@
 	}
 	.limit {
 		width: 7rem;
-	}
-	.themes,
-	.backdrops {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 0.625rem;
-	}
-	.theme,
-	.backdrop {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		padding: 0.625rem;
-		border: 1px solid var(--hb-line);
-		border-radius: var(--hb-radius-md);
-		background: var(--hb-surface);
-		font-size: var(--hb-text-sm);
-		color: var(--hb-text);
-		text-align: left;
-		cursor: pointer;
-		transition: border-color var(--hb-motion-1) var(--hb-ease-out);
-	}
-	.theme:hover,
-	.backdrop:hover {
-		border-color: var(--hb-line-strong);
-	}
-	.theme.checked,
-	.backdrop.checked {
-		border-color: var(--hb-accent);
-		box-shadow: var(--hb-focus-ring);
-	}
-	/* A page in small: its bar, two cards. The colours are the themes'
-	   own, whichever is on. */
-	.sample {
-		position: relative;
-		width: 100%;
-		height: 4.5rem;
-		margin-bottom: 0.5rem;
-		border-radius: 0.5rem;
-		border: 1px solid var(--hb-line);
-		--paper: rgb(13 14 18);
-		--card: rgb(38 40 49);
-		background: var(--paper);
-		background-origin: border-box;
-		overflow: hidden;
-	}
-	.sample.light {
-		--paper: rgb(245 245 248);
-		--card: rgb(255 255 255);
-	}
-	.sample.auto {
-		background: border-box linear-gradient(105deg, rgb(245 245 248) 50%, rgb(13 14 18) 50.5%);
-		--card: rgb(130 134 160 / 0.4);
-	}
-	.sample i,
-	.sample b {
-		position: absolute;
-		border-radius: 0.25rem;
-	}
-	.sample i {
-		left: 0.5rem;
-		top: 0.5rem;
-		width: 34%;
-		height: 0.375rem;
-		background: var(--hb-accent);
-	}
-	.sample b {
-		top: 1.375rem;
-		bottom: 0.5rem;
-		left: 0.5rem;
-		width: calc(60% - 0.75rem);
-		background: var(--card);
-		border: 1px solid rgb(130 134 160 / 0.2);
-	}
-	.sample b + b {
-		left: 60%;
-		width: calc(40% - 0.5rem);
-	}
-	.accents {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-	.accent {
-		width: 2rem;
-		height: 2rem;
-		padding: 0.25rem;
-		border: 2px solid transparent;
-		border-radius: 50%;
-		background: none;
-		cursor: pointer;
-	}
-	.accent span {
-		display: block;
-		width: 100%;
-		height: 100%;
-		border-radius: 50%;
-		background: var(--c);
-	}
-	.accent.checked {
-		border-color: var(--c);
-	}
-	.accents .hb-hint {
-		margin-left: 0.25rem;
-	}
-	.backdrop .view {
-		width: 100%;
-		height: 3.75rem;
-		margin-bottom: 0.5rem;
-		border-radius: 0.5rem;
-		border: 1px solid var(--hb-line);
-		background-color: var(--hb-bg);
-		background-origin: border-box;
-	}
-	.view.glow {
-		background-image: radial-gradient(70% 90% at 30% -10%, rgb(var(--hb-accent-c) / 0.4), transparent);
-	}
-	.view.aurora {
-		background-image:
-			radial-gradient(50% 80% at 10% -10%, rgb(70 210 180 / 0.45), transparent),
-			radial-gradient(60% 80% at 58% -20%, rgb(110 130 255 / 0.45), transparent),
-			radial-gradient(50% 90% at 104% 10%, rgb(190 110 240 / 0.4), transparent);
-	}
-	.view.dusk {
-		background-image:
-			radial-gradient(70% 90% at 85% 115%, rgb(250 130 90 / 0.5), transparent),
-			radial-gradient(70% 90% at 15% 118%, rgb(220 80 150 / 0.4), transparent);
-	}
-	.view.meadow {
-		background-image:
-			radial-gradient(70% 90% at 8% 112%, rgb(120 200 90 / 0.4), transparent),
-			radial-gradient(60% 80% at 92% -10%, rgb(80 190 230 / 0.4), transparent);
-	}
-	.view.paper {
-		background-image: linear-gradient(170deg, rgb(230 190 130 / 0.28), rgb(230 190 130 / 0.08));
 	}
 	.sizes {
 		display: flex;

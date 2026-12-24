@@ -472,7 +472,7 @@
 			planned: agenda.all,
 			agent: session.name,
 			engine,
-			state: { theme: appearance.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') }
+			state: { theme: appearance.now.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') }
 		})
 	);
 	const ask: Result = $derived({

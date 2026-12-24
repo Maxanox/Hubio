@@ -254,6 +254,7 @@ impl Core {
             UndoEntry::AgendaRemove { .. } | UndoEntry::AgendaRestore { .. } => {
                 self.describe_agenda_change(entry).unwrap_or_default()
             }
+            UndoEntry::AppearanceRestore { .. } => "changed how Hubio looks".into(),
             UndoEntry::WebPagesRestore { .. } => {
                 Core::describe_web_pages_change(entry).unwrap_or_default()
             }
@@ -276,6 +277,7 @@ impl Core {
             UndoEntry::AgendaRemove { .. } | UndoEntry::AgendaRestore { .. } => {
                 self.agenda_undo_blocked(entry)
             }
+            UndoEntry::AppearanceRestore { after, .. } => self.appearance_undo_blocked(after),
             UndoEntry::WebPagesRestore { .. } => self.web_pages_undo_blocked(entry),
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
@@ -483,6 +485,7 @@ impl Core {
             UndoEntry::AgendaRemove { .. } | UndoEntry::AgendaRestore { .. } => {
                 self.agenda_undo_entry(actor, entry)
             }
+            UndoEntry::AppearanceRestore { before, after } => self.appearance_undo(before, after),
             UndoEntry::WebPagesRestore { .. } => self.web_pages_undo(entry),
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }

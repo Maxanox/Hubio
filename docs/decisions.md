@@ -868,13 +868,22 @@ avant le prototype ».
     l'agent quand la carte est terne. Écarté : des couleurs libres seules
     (essai : des gradients sombres qui se ressemblent) et des images
     envoyées par l'app. Voir [widgets.md](widgets.md).
-73. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+73. **Hubio prend les goûts de son utilisateur, et ses agents les
+    connaissent.** Demande de Maxence (24 décembre 2026) : personnaliser le
+    thème le plus possible, et décrire l'ambiance voulue pour que Hubio en
+    tienne compte quand il change le thème ou crée une app, un widget. Le
+    cœur garde des noms et des couleurs, l'interface en déduit les jetons en
+    gardant tout lisible. Écarté : du CSS libre (un agent ou une app
+    pourrait cacher une carte d'accord). Les consignes sont écrites par
+    l'utilisateur seul et données aux agents qui dessinent. Voir
+    [appearance.md](appearance.md).
+74. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
     `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
     chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
     si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
     ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
     Voir [files.md](files.md).
-74. **Le profil de développement optimise les dépendances.** Même branche. La
+75. **Le profil de développement optimise les dépendances.** Même branche. La
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.

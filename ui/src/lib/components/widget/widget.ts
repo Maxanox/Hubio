@@ -104,6 +104,12 @@ export function lookOf(theme?: string, font?: string): Look {
 	return { ...(theme && Object.hasOwn(looks, theme) ? looks[theme] : neutral()), font };
 }
 
+/** The colours of the page itself, for Hubio's own blocks and for simple
+ *  cards when the user wants quiet blocks (Settings › Appearance). */
+export function pageLook(font?: string): Look {
+	return { ...neutral(), font };
+}
+
 /** Une couleur pleine en CSS (un dégradé donne sa première couleur). */
 // Le cœur a vérifié les couleurs ; ici, seule une couleur connue va dans
 // un style (jeton ou #hex), jamais une chaîne quelconque.

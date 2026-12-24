@@ -436,9 +436,6 @@ export const shell = {
 	launchGame: (id: number) => call('launch_game', id),
 	/** L'adresse d'une image d'un jeu (cache d'images de Steam). */
 	gameArt: (id: number, kind: Game['art'][number]) => `hubio://shell/game_art?id=${id}&kind=${kind}`,
-	/** How the interface looks, for the apps (#lib/appearance.svelte.ts). */
-	appearance: (look: { theme: string; accent: string; backdrop: string }) =>
-		call('appearance', undefined, '?' + new URLSearchParams(look)),
 	/** Keeps something for the next start (#lib/kept.ts). */
 	keep: (name: string, value: string) => call('keep', undefined, '?' + new URLSearchParams({ name, value })),
 	/** Takes a picture of the screen; `__hubioCapture` gives its id. */
@@ -489,6 +486,13 @@ export const shell = {
 	pauseShortcuts: (paused: boolean) => call('shortcuts_paused', undefined, paused ? '?on=1' : ''),
 	/** L'app ne flotte plus et revient au premier plan. */
 	unfloat: (id: number) => call('float', undefined, `?id=${id}&off=1`),
+	/** How Hubio looks, for every app (Settings › Appearance). */
+	appearance: (light: boolean, tokens: Record<string, string>) =>
+		call(
+			'appearance',
+			undefined,
+			`?theme=${light ? 'light' : 'dark'}&tokens=${encodeURIComponent(JSON.stringify(tokens))}`
+		),
 	/** Déclare la zone (pixels CSS de la page) où le shell affiche les apps. */
 	viewport: (r: { x: number; y: number; width: number; height: number }) =>
 		call(

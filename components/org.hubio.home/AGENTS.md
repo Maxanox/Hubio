@@ -52,6 +52,8 @@ one thing to know now, and a few points.
      there is one);
    - working hours: Pick up and Hubs higher; the game lower or smaller;
    - when threads wait for the user or work: Today first and large;
+   - the user's style notes, if your instructions end with some (few blocks,
+     big ones, calm);
    - a widget on the Home with `relevant_now` close to 1 (a flight
      boarding in an hour, a match starting) higher. `relevant_now` is the
      app's own estimate: weigh it, never add a widget because of it, and

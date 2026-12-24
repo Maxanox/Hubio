@@ -961,10 +961,6 @@ impl Views {
         self.change(|s| s.commands.push_back(ViewCommand::Copy(text)));
     }
 
-    pub fn repaint_apps(&self) {
-        self.change(|s| s.commands.push_back(ViewCommand::Appearance));
-    }
-
     pub fn paste(&self) {
         self.change(|s| s.commands.push_back(ViewCommand::Paste));
     }
@@ -1120,6 +1116,11 @@ impl Views {
     /// Ramène l'accueil devant (les apps restent ouvertes, cachées).
     pub fn home(&self) {
         self.change(|s| s.focused = None);
+    }
+
+    /// The look of Hubio changed (Settings › Appearance).
+    pub fn repaint_apps(&self) {
+        self.change(|s| s.commands.push_back(ViewCommand::Appearance));
     }
 
     /// Alt+Tab : l'app suivante (dans l'ordre d'ouverture), en revenant à

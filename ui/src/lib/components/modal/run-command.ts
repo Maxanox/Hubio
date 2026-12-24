@@ -2,7 +2,7 @@
 
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { applyAppearance } from '#lib/appearance.svelte.js';
+import { appearance } from '#lib/appearance.svelte.js';
 import { PLACES, TOOLS } from '#lib/components/bar/places.js';
 import { core, type InterfacePreferences } from '#lib/core.js';
 import { files, TRASH } from '#lib/files.svelte.js';
@@ -16,7 +16,6 @@ import { session } from '#lib/session.svelte.js';
 export async function change(prefs: Partial<InterfacePreferences>) {
 	try {
 		const kept = (await core.setInterface(prefs)).interface;
-		applyAppearance(kept);
 		reduceMotion(kept.reduce_motion);
 	} catch (e) {
 		session.error = (e as Error).message;
@@ -39,7 +38,7 @@ export async function runCommand(id: string): Promise<void> {
 		case 'light':
 		case 'auto':
 			session.closeModal();
-			return change({ theme: name });
+			return void (await appearance.change({ theme: name }).catch((e: Error) => (session.error = e.message)));
 		case 'still':
 		case 'motion':
 			session.closeModal();
