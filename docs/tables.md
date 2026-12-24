@@ -111,6 +111,12 @@ hub. L'agent généraliste a les trois outils et le droit d'écrire dans
   barre de revue dit le contenu d'avant de la cellule active, « Undo this »
   la remet, ‹ › passe d'un changement à l'autre, « Undo all » remet tout,
   « Keep all » garde tout.
+- Un graphique par feuille (bouton de la barre, `charts.js`) : colonnes,
+  barres, lignes ou parts, des cases choisies, ou du tableau autour de la
+  cellule. Il trouve les noms et les en-têtes, laisse de côté le total et ce
+  qui n'est pas à la même échelle (un clic dans la légende le montre), et suit
+  les cellules. Il est gardé dans les réglages de l'app (`charts/<chemin>`),
+  pas dans le `.xlsx` : Excel ne le voit pas, un agent non plus.
 - Quatre classeurs tout prêts (`templates.js` : budget du mois, budget de
   voyage, suivi de tâches, plan d'épargne), sur la page vide et sous le bouton
   « + ». Ce sont des feuilles ordinaires : `sheet_create`, puis `sheet_save`
@@ -131,7 +137,7 @@ hub. L'agent généraliste a les trois outils et le droit d'écrire dans
   marquer les cellules déplacées. « Undo all » de l'app remet les contenus,
   pas la structure ; l'agent, lui, peut tout défaire (`changes_undo` remet
   le fichier d'avant).
-- Pas encore : graphiques, mise en forme conditionnelle, tableaux croisés,
+- Pas encore : graphiques gardés dans le `.xlsx`, mise en forme conditionnelle, tableaux croisés,
   cellules fusionnées dans l'app, validation de données, plusieurs
   utilisateurs en même temps.
 - IronCalc retape les cellules qu'il déplace : un texte qui ressemble à un

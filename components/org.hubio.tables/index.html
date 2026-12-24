@@ -71,6 +71,7 @@
         <button class="tool" data-fmt="#,##0.00" title="Number with 2 decimals">.00</button>
         <button class="tool" data-sum="1" title="Sum of the numbers above">Σ</button>
         <span class="tools-line"></span>
+        <button id="chartButton" class="tool" title="Chart of these cells"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-4"/><path d="M13 17V7"/><path d="M18 17v-7"/></svg></button>
         <button class="tool large" data-menu="freeze" title="Freeze rows and columns">Freeze ▾</button>
       </div>
       <div class="formula">
@@ -80,7 +81,18 @@
       </div>
       <div id="reading" class="reading is-hidden"></div>
       <div id="review" class="review is-hidden"></div>
-      <div id="zone" tabindex="-1"></div>
+      <div class="middle">
+        <div id="zone" tabindex="-1"></div>
+        <aside id="chart" class="is-hidden">
+          <header>
+            <strong id="chartTitle"></strong>
+            <button id="chartClose" class="hb-btn quiet icon" title="Remove the chart" aria-label="Remove the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+          </header>
+          <div id="chartKinds"></div>
+          <div id="chartHost"></div>
+          <footer id="chartNote"></footer>
+        </aside>
+      </div>
       <div class="tabs">
         <div id="tabs" class="tab-list"></div>
         <button id="addSheetButton" class="tab-add" title="Add a sheet">+</button>
@@ -95,6 +107,7 @@
 
 <script src="hubio.js"></script>
 <script src="formulas.js"></script>
+<script src="charts.js"></script>
 <script src="templates.js"></script>
 <script src="tables.js"></script>
 </body>

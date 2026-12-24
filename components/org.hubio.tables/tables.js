@@ -99,6 +99,7 @@ const state = {
   tabFrom: null, // the column a row of Tabs started from: Enter goes back to it
   clip: null, // the cells copied last, with their formulas and looks
   filling: null, // the corner of the selection is being pulled: { to, along }
+  charts: {}, // sheet → { range, grows, kind, hidden }, of this workbook
   renamed: false, // un onglet est en train d'être renommé
 };
 
@@ -115,6 +116,7 @@ const SETTINGS = {
   last: `last-table/${HUB || "all"}`,
   seen: (path) => `seen-rev/${path}`,
   sheet: (path) => `last-sheet/${path}`,
+  charts: (path) => `charts/${path}`,
 };
 const keep = (key, value) => hubio.storage.set(key, value).catch(() => {});
 
@@ -197,6 +199,7 @@ function dimensions() {
 
 const cellAt = (r, c) => state.cells.get(cellName(r, c));
 const styleOf = (cell) => (cell && cell.s != null ? state.styles[cell.s] || {} : {});
+const isDate = (cell) => cell?.t === "n" && /[ymd]/i.test(styleOf(cell).fmt || "") && !/[#0]/.test(styleOf(cell).fmt);
 const isCsv = () => state.data?.kind === "csv";
 /** What to write for the same cell again. A number shown as a date or a
  *  percentage goes as the number it is: "15 Dec 2026" would come back a text. */
@@ -219,8 +222,7 @@ function brightness(hex) {
 /** The colour of a text: its own if it can be read there, on its fill or on
  *  the theme. "" is the theme's. */
 function readable(color, background) {
-  const light = document.documentElement.dataset.theme === "light";
-  const under = background ? brightness(background) : light ? 1 : 0.1;
+  const under = background ? brightness(background) : charts.isLight() ? 1 : 0.1;
   const own = brightness(color);
   if (own != null && Math.abs(own - under) > 0.25) return color;
   if (!background) return "";
@@ -358,13 +360,16 @@ async function open(path, sheet = null) {
   keep(SETTINGS.last, path);
   renderList();
   renderWorkbook();
-  const [seen, last] = await Promise.all([
+  state.charts = {};
+  const [seen, last, charts] = await Promise.all([
     hubio.storage.get(SETTINGS.seen(path), 0).catch(() => 0),
     sheet ? Promise.resolve(sheet) : hubio.storage.get(SETTINGS.sheet(path), null).catch(() => null),
+    hubio.storage.get(SETTINGS.charts(path), {}).catch(() => ({})),
   ]);
   if (path !== state.current) return;
   state.seen = Number(seen) || 0;
   state.sheet = last || null;
+  state.charts = charts || {};
   await load();
   reportContext();
 }
@@ -1035,6 +1040,7 @@ function renderWorkbook(error) {
     drawn = look;
   }
   paintSelection();
+  drawSheetChart();
 }
 
 /** What the grid is drawn for: anything else is painted in place. */
@@ -2260,7 +2266,7 @@ function pullTo(r, c) {
 function fillTo(to) {
   const p = range();
   const along = to.c1 === p.c1 && to.c2 === p.c2 ? "row" : "col";
-  const asDate = (cell) => cell?.t === "n" && !cell.in?.startsWith("=") && /[ymd]/i.test(styleOf(cell).fmt || "") && !/[#0]/.test(styleOf(cell).fmt);
+  const asDate = (cell) => isDate(cell) && !cell.in?.startsWith("=");
   const line = (n) => {
     const cells = [];
     if (along === "row") for (let r = p.r1; r <= p.r2; r++) cells.push(cellAt(r, n));
@@ -2544,6 +2550,11 @@ function renameSheet(name, tab) {
       const shown = state.sheet === name;
       if (shown) state.sheet = fresh;
       const ok = await save([{ kind: "renameSheet", sheet: name, name: fresh }]);
+      if (ok && state.charts[name]) {
+        state.charts[fresh] = state.charts[name];
+        delete state.charts[name];
+        keepCharts();
+      }
       if (shown && state.sheet === fresh) {
         if (!ok) state.sheet = name;
         keep(SETTINGS.sheet(state.current), state.sheet);
@@ -2643,6 +2654,103 @@ document.addEventListener("mousedown", (e) => {
   if (ui.menu.classList.contains("is-hidden") || ui.menu.contains(e.target)) return;
   if (e.target.closest("th, .tool, .tab")) return;
   closeMenu();
+});
+
+// ---- The chart of the sheet -----------------------------------------------------------
+//
+// One a sheet, beside it, of the cells chosen when it was made. It is kept with
+// the settings of the app, not in the .xlsx: another program does not see it.
+
+const KINDS = { columns: "Columns", bars: "Bars", lines: "Lines", share: "Share" };
+let chartDrawn = "";
+
+const chartCell = (r, c) => {
+  const cell = cellAt(r, c);
+  return cell && { ...cell, date: isDate(cell) };
+};
+
+function keepCharts() {
+  chartDrawn = "";
+  keep(SETTINGS.charts(state.current), state.charts);
+  drawSheetChart();
+}
+
+function makeChart() {
+  if (!state.data) return;
+  const filled = parseRange(state.data.filledRange);
+  if (!filled) return message("Write something first: a chart is made of cells.");
+  let p = range();
+  const alone = p.r1 === p.r2 && p.c1 === p.c2;
+  if (alone) p = charts.around(state.active, cellAt, { r: filled.r2, c: filled.c2 });
+  p = { ...p, r2: Math.min(p.r2, Math.max(filled.r2, p.r1)), c2: Math.min(p.c2, Math.max(filled.c2, p.c1)) };
+  const chart = charts.readChart(p, chartCell, letter);
+  if (chart.why) return message(`${chart.why} Choose some with numbers in them.`);
+  // What is written under it later joins, if it went to the end of its table.
+  const grows = isEmptyRow(p.r2 + 1, p);
+  state.charts[state.sheet] = { range: rangeText(p), grows, kind: charts.kindFor(chart), hidden: charts.hiddenAtFirst(chart) };
+  keepCharts();
+}
+
+function isEmptyRow(r, p) {
+  for (let c = p.c1; c <= p.c2; c++) if (cellAt(r, c)?.v) return false;
+  return true;
+}
+
+function drawSheetChart() {
+  const made = state.charts[state.sheet];
+  const p = made && state.data && parseRange(made.range);
+  $("chart").classList.toggle("is-hidden", !p);
+  $("chartButton").classList.toggle("active", !!p);
+  if (!p) return void (chartDrawn = "");
+  if (made.grows) while (!isEmptyRow(p.r2 + 1, p)) p.r2++;
+  const chart = charts.readChart(p, chartCell, letter);
+  // Drawn again only when something in it changed.
+  const now = JSON.stringify([state.current, state.sheet, made, chart, charts.isLight()]);
+  if (now === chartDrawn) return;
+  chartDrawn = now;
+  const shown = chart.series?.filter((s) => !made.hidden.includes(s.name)) ?? [];
+  const names = (made.kind === "share" ? shown.slice(0, 1) : shown).map((s) => s.name);
+  $("chartTitle").textContent = names.length > 2 ? state.sheet : names.join(" and ") + (chart.along && !/^(what|name|item)$/i.test(chart.along) ? ` by ${chart.along.toLowerCase()}` : "");
+  $("chartKinds").textContent = "";
+  for (const [kind, name] of Object.entries(KINDS)) {
+    const b = el("button", `hb-chip${made.kind === kind ? " on" : ""}`, name);
+    b.type = "button";
+    b.setAttribute("aria-pressed", made.kind === kind);
+    b.addEventListener("click", () => {
+      made.kind = kind;
+      keepCharts();
+    });
+    $("chartKinds").appendChild(b);
+  }
+  const notes = [`From ${rangeText(p)}.`];
+  if (chart.total) notes.push("Its total is left out.");
+  if (chart.cut) notes.push("Only the beginning is drawn.");
+  $("chartNote").textContent = notes.join(" ");
+  if (chart.why) return void ($("chartHost").textContent = chart.why);
+  charts.drawChart($("chartHost"), chart, {
+    kind: made.kind,
+    hidden: made.hidden,
+    width: $("chartHost").clientWidth || 366,
+    toggle: (name) => {
+      const left = chart.series.filter((s) => !made.hidden.includes(s.name) && s.name !== name);
+      if (made.hidden.includes(name)) made.hidden = made.hidden.filter((x) => x !== name);
+      else if (left.length) made.hidden = [...made.hidden, name];
+      keepCharts();
+    },
+  });
+}
+
+new MutationObserver(() => {
+  charts.themeChanged();
+  drawSheetChart();
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+$("chartButton").addEventListener("click", (e) => {
+  e.stopPropagation();
+  makeChart();
+});
+$("chartClose").addEventListener("click", () => {
+  delete state.charts[state.sheet];
+  keepCharts();
 });
 
 // ---- Ce que l'utilisateur regarde, pour Hubio ----------------------------------------

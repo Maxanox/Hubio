@@ -165,6 +165,11 @@ Essayé avec Gemini Flash-Lite : il a lu le tableau et fait la bonne somme, mais
 sur une question plus longue il s'est repris au milieu de sa réponse. Un
 modèle plus fort fera mieux.
 
+- Des graphiques : on choisit des cases, le bouton de la barre les dessine à
+  côté (colonnes, barres, lignes, parts), et le dessin suit les cellules.
+
+![Un graphique dans Tables](chart.webp)
+
 ### Et partout
 
 - Un minuteur depuis la recherche : `timer 8 min pasta`. La barre compte, dit
