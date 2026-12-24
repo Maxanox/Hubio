@@ -16,6 +16,7 @@
 		compact = false,
 		focus = false,
 		day = null,
+		hub,
 		placeholder = 'Call mum tomorrow at 5pm, lunch with Sam on Friday at noon…'
 	}: {
 		compact?: boolean;
@@ -23,6 +24,8 @@
 		focus?: boolean;
 		/** The day chosen in the month: used when the line gives none. */
 		day?: Date | null;
+		/** The hub it is for. */
+		hub?: string;
 		placeholder?: string;
 	} = $props();
 
@@ -47,7 +50,7 @@
 		busy = true;
 		error = '';
 		try {
-			await agenda.add(draftOf(reading, kind));
+			await agenda.add({ ...draftOf(reading, kind), ...(hub ? { hub } : {}) });
 			text = '';
 			forced = null;
 		} catch (err) {

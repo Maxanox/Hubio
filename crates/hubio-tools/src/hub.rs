@@ -120,7 +120,7 @@ pub struct UpdateArgs {
     /// true to archive the hub (optional; only the user can bring it back).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
-    /// REPLACES the whole overview, in order (optional; [] goes back to the template): only when the user asks to rearrange it or to remove blocks. To show one more thing, use add_blocks. Each block: {"kind": "member"|"resources"|"threads"|"agents"|"apps", "member": {"kind", "target"} for "member" only, "size": "small"|"wide"|"tall"|"large"}. A "member" block shows a member already in the hub (an app's block shows its preview if the app has one). hub_get's "overview" is what the overview shows now.
+    /// REPLACES the whole overview, in order (optional; [] goes back to the template): only when the user asks to rearrange it or to remove blocks. To show one more thing, use add_blocks. Each block: {"kind": "member"|"resources"|"threads"|"agents"|"apps"|"agenda"|"web", "member": {"kind", "target"} for "member" only, "size": "small"|"wide"|"tall"|"large"}. A "member" block shows a member already in the hub (an app's block shows its preview if the app has one); "agenda" what is planned in the hub; "web" its Web pages. hub_get's "overview" is what the overview shows now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocks: Option<Vec<Value>>,
     /// Blocks to ADD at the end of the overview, keeping every block already there (optional; same form as blocks). The usual way to show something more, e.g. an app's preview: [{"kind": "member", "member": {"kind": "app", "target": "<app id>"}, "size": "wide"}].

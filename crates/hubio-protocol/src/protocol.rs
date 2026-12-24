@@ -387,6 +387,10 @@ pub enum BlockKind {
     Agents,
     /// Les apps et vues du hub, à ouvrir.
     Apps,
+    /// What is planned in this hub, and a line to add something.
+    Agenda,
+    /// The pages of its Web tab.
+    Web,
 }
 
 /// La place d'un bloc dans la grille de la vue d'ensemble.

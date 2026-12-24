@@ -9,7 +9,8 @@
 </script>
 
 <script lang="ts">
-	import type { PendingRequest, Resolution, Task } from '#lib';
+	import type { PendingRequest, Resolution, Task, WebPageRecord } from '#lib';
+	import { fileUrl, kindOf } from '#lib/files.js';
 	import {
 		memberName,
 		docLines,
@@ -26,6 +27,10 @@
 	import Widget from '../widget/Widget.svelte';
 	import { inBricks } from '../widget/widget.js';
 	import Reply from '../Reply.svelte';
+	import AgendaBlock from '../agenda/AgendaBlock.svelte';
+	import SiteMark from './SiteMark.svelte';
+	import CalendarIcon from '@lucide/svelte/icons/calendar';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FolderIcon from '@lucide/svelte/icons/folder';
@@ -44,6 +49,7 @@
 		preview,
 		pending,
 		threads,
+		pages = [],
 		agentName,
 		now,
 		arranging = false,
@@ -52,6 +58,8 @@
 		onopen,
 		onitem,
 		onthread,
+		onpage,
+		onask,
 		onresolve,
 		onmove,
 		onresize,
@@ -65,6 +73,8 @@
 		pending: PendingRequest[];
 		/** Les threads du hub (hors conversation avec Hubio). */
 		threads: Task[];
+		/** The pages of its Web tab, the last used first. */
+		pages?: WebPageRecord[];
 		agentName: NameOf;
 		now: Date;
 		arranging?: boolean;
@@ -74,12 +84,17 @@
 		/** Une ligne ou une brique du widget d'une app donne un repère : l'app s'ouvre dessus. */
 		onitem?: (app: string, item: string) => void;
 		onthread: (task: number) => void;
+		/** One of its Web pages, or the Web tab. */
+		onpage: (id?: string) => void;
+		/** Hubio, in this hub. */
+		onask: () => void;
 		onresolve: (request: number, decision: Resolution) => void;
 		onmove?: (delta: number) => void;
 		onresize?: () => void;
 		onremove?: () => void;
 	} = $props();
 
+	const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname : url);
 	const nameOf = (id: string) => agentName(id);
 	const m = $derived(block.member);
 	const large = $derived(block.size === 'tall' || block.size === 'large');
@@ -87,12 +102,12 @@
 
 	const title = $derived.by(() => {
 		if (m) return memberName(m, nameOf);
-		return { resources: 'Files', threads: 'Threads', agents: 'Agents', apps: 'Apps' }[
-			block.kind as 'resources' | 'threads' | 'agents' | 'apps'
+		return { resources: 'Files', threads: 'Threads', agents: 'Agents', apps: 'Apps', agenda: 'Agenda', web: 'Web' }[
+			block.kind as Exclude<HubBlock['kind'], 'member'>
 		];
 	});
 	const kind = $derived.by(() => {
-		if (!m) return block.kind === 'threads' ? `${threads.length || ''}` : '';
+		if (!m) return `${{ threads: threads.length, web: pages.length }[block.kind as string] || ''}`;
 		if (m.kind === 'doc') return 'doc';
 		if (m.kind === 'file') return preview?.dir ? 'folder' : 'file';
 		if (m.kind === 'view') return 'view';
@@ -129,6 +144,16 @@
 		o < 1024 ? `${o} B` : o < 1024 * 1024 ? `${Math.round(o / 1024)} KB` : `${(o / 1048576).toFixed(1)} MB`;
 	const isWaiting = (t: Task) => pending.some((p) => p.task === (t.turn ?? t.id));
 
+	const fileKind = $derived(m?.kind === 'file' ? kindOf({ name: m.target, dir: !!preview?.dir }) : null);
+	/** The picture of a file: itself, or its first page. */
+	const picture = $derived(
+		m && preview?.exists && (fileKind === 'image' || fileKind === 'pdf')
+			? fileUrl({ path: m.target, modified_ms: preview.modified_ms ?? 0 }, large ? 1000 : 560)
+			: null
+	);
+	/** The picture that can't be drawn. */
+	let broken = $state<string | null>(null);
+
 	/** Opens the doc of the block, unless the click was on a link (or a
 	 *  pill) inside it: that one opens on its own, alone. */
 	function openDoc(e: Event) {
@@ -153,6 +178,10 @@
 				<BotIcon class="size-3.5" color={ink.muted} data-n={n()} />
 			{:else if block.kind === 'threads'}
 				<MessagesSquareIcon class="size-3.5" color={ink.muted} data-n={n()} />
+			{:else if block.kind === 'agenda'}
+				<CalendarIcon class="size-3.5" color={ink.muted} data-n={n()} />
+			{:else if block.kind === 'web'}
+				<GlobeIcon class="size-3.5" color={ink.muted} data-n={n()} />
 			{:else if block.kind === 'resources'}
 				<FileTextIcon class="size-3.5" color={ink.muted} data-n={n()} />
 			{:else}
@@ -161,6 +190,8 @@
 		</span>
 		{#if m && m.kind !== 'agent'}
 			<button class="title link" onclick={() => m && onopen(m)} title="Open">{title}</button>
+		{:else if block.kind === 'web'}
+			<button class="title link" onclick={() => onpage()} title="Open">{title}</button>
 		{:else}
 			<span class="title">{title}</span>
 		{/if}
@@ -212,6 +243,10 @@
 				{#if (preview.total ?? 0) > rows}
 					<p class="hb-hint">and {(preview.total ?? 0) - rows} more</p>
 				{/if}
+			{:else if picture && broken !== picture}
+				<button class={['picture', fileKind]} onclick={() => m && onopen(m)} title="Open">
+					<img src={picture} alt={title} onerror={() => (broken = picture)} />
+				</button>
 			{:else if typeof preview.text === 'string'}
 				{#if preview.text.trim() === ''}
 					<p class="hb-hint">Empty for now.</p>
@@ -231,6 +266,8 @@
 					>
 						<Reply text={preview.text} />
 					</div>
+				{:else if fileKind === 'code' || fileKind === 'sheet'}
+					<pre>{preview.text.split('\n').slice(0, rows + 4).join('\n')}</pre>
 				{:else}
 					<div class="doc-lines">
 						{#each docLines(preview.text, rows) as l, i (i)}
@@ -298,7 +335,7 @@
 			</p>
 		{:else if block.kind === 'resources'}
 			{#if resources.length === 0}
-				<p class="hb-hint">No files. Add them with + at the top.</p>
+				<p class="hb-hint">No files yet. “Add” puts some here.</p>
 			{/if}
 			<ul class="list">
 				{#each resources as r (r.kind + r.target)}
@@ -341,12 +378,28 @@
 					</li>
 				{/each}
 			</ul>
+		{:else if block.kind === 'agenda'}
+			<AgendaBlock rows={large ? 9 : 3} wide={block.size === 'wide' || block.size === 'large'} hub={hub.id} />
+		{:else if block.kind === 'web'}
+			{#if pages.length === 0}
+				<p class="hb-hint">The pages you open in this hub stay here.</p>
+				<button class="hb-btn start" onclick={() => onpage()}>Open a page</button>
+			{/if}
+			<ul class="list">
+				{#each pages.slice(0, large ? 12 : 5) as p (p.id)}
+					<li>
+						<button class="row clickable" onclick={() => onpage(p.id)}>
+							<SiteMark host={hostOf(p.url)} />
+							<span class="name">{p.name || p.title || hostOf(p.url)}</span>
+							<span class="when">{when(p.used_ms, now)}</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
 		{:else if block.kind === 'threads'}
 			{#if threads.length === 0}
-				<p class="hb-hint">
-					No threads yet. Ask for something below: Hubio will hand the work to the right agent, in
-					this hub.
-				</p>
+				<p class="hb-hint">Work you hand to Hubio here shows up in this block.</p>
+				<button class="hb-btn start" onclick={onask}>Ask for something</button>
 			{/if}
 			<ul class="list">
 				{#each sortedThreads.slice(0, large ? 10 : 5) as t (t.id)}
@@ -507,6 +560,43 @@
 	}
 	.hot {
 		color: var(--hb-warn);
+	}
+	.start {
+		align-self: flex-start;
+	}
+	/* The page or the picture fills the bottom of its block. */
+	.picture {
+		position: relative;
+		flex: 1;
+		min-height: 9rem;
+		margin: 0 -1rem -1rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		overflow: hidden;
+		cursor: pointer;
+	}
+	.picture img {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	/* A sheet of paper: its top, a little apart from the edges. */
+	.picture.pdf img {
+		left: 1rem;
+		width: calc(100% - 2rem);
+		object-position: top;
+		border-radius: var(--hb-radius-sm) var(--hb-radius-sm) 0 0;
+	}
+	pre {
+		margin: 0;
+		overflow: hidden;
+		font-family: var(--hb-font-mono);
+		font-size: var(--hb-text-xs);
+		line-height: 1.6;
+		color: var(--hb-text-2);
 	}
 	.doc-lines {
 		display: flex;

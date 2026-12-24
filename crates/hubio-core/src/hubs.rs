@@ -308,10 +308,10 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée (le
-/// même que `gabarit` dans ui/src/lib/hubs.ts) : un bloc par fichier ou
-/// doc étiqueté (trois au plus, sinon la liste), les threads, puis les
-/// apps et les agents s'il y en a.
+/// Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée :
+/// un bloc par fichier ou doc étiqueté (trois au plus, sinon la liste), les
+/// threads, ce qui est prévu, les pages du Web, puis les apps et les agents
+/// s'il y en a.
 pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlock> {
     use crate::protocol::BlockSize;
     let files: Vec<HubMember> = hub
@@ -369,6 +369,13 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
         member: None,
         size: threads,
     });
+    for kind in [BlockKind::Agenda, BlockKind::Web] {
+        blocks.push(HubBlock {
+            kind,
+            member: None,
+            size: BlockSize::Small,
+        });
+    }
     // Une app qui publie un widget a son bloc (trois au plus) ; les autres
     // vont dans le bloc Apps.
     let with_widget: Vec<&Member> = hub
@@ -2638,7 +2645,7 @@ mod tests {
         }
         let c = user(&mut core, "get_hub", json!({"id": "a"}));
         let template = c["overview"].as_array().unwrap().clone();
-        assert_eq!(template.len(), 3, "{c}");
+        assert_eq!(template.len(), 5, "{c}");
         assert!(c.get("blocks").is_none());
 
         let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
@@ -2659,12 +2666,12 @@ mod tests {
         };
         let app = json!({"kind": "member", "member": {"kind": "app", "target": "org.hubio.docs"}, "size": "wide"});
         // Docs publie un widget : la vue par défaut lui donne déjà son bloc.
-        assert_eq!(template[2]["member"]["target"], "org.hubio.docs", "{c}");
+        assert_eq!(template[4]["member"]["target"], "org.hubio.docs", "{c}");
         let more = json!({"kind": "resources", "size": "wide"});
         let out = done(&mut core, "1", json!({"hub": "a", "add_blocks": [more]}));
         let blocks = out["blocks"].as_array().unwrap();
-        assert_eq!(blocks.len(), 4, "{out}");
-        assert_eq!(&blocks[..3], &template[..], "{out}");
+        assert_eq!(blocks.len(), 6, "{out}");
+        assert_eq!(&blocks[..5], &template[..], "{out}");
         assert!(out.get("removed_blocks").is_none(), "{out}");
         // Docs a son aperçu : les docs du hub, listées par le cœur.
         assert!(
@@ -2676,10 +2683,10 @@ mod tests {
         );
         // Ajouté deux fois : une seule fois.
         let out = done(&mut core, "2", json!({"hub": "a", "add_blocks": [more]}));
-        assert_eq!(out["blocks"].as_array().unwrap().len(), 4, "{out}");
+        assert_eq!(out["blocks"].as_array().unwrap().len(), 6, "{out}");
         // Remplacer : ce qui part est dit.
         let out = done(&mut core, "3", json!({"hub": "a", "blocks": [app]}));
-        assert_eq!(out["removed_blocks"].as_array().unwrap().len(), 3, "{out}");
+        assert_eq!(out["removed_blocks"].as_array().unwrap().len(), 5, "{out}");
         // Les deux à la fois : refusé.
         let out = call_tool(
             &mut core,

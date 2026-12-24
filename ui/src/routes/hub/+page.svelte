@@ -26,6 +26,7 @@
 		type Task,
 		type AppInfo,
 		type LaunchIn,
+		type WebPageRecord,
 		type WindowInfo,
 		findView,
 		WEB_PAGE_APP
@@ -39,7 +40,6 @@
 		memberKey,
 		tagged,
 		memberName,
-		docLines,
 		pendingOf,
 		when,
 		sameMember,
@@ -57,6 +57,8 @@
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import { root } from '#lib/threads.js';
 	import HubIcon, { hubIcon } from '#lib/components/hub/HubIcon.svelte';
+	import HubHeader from '#lib/components/hub/HubHeader.svelte';
+	import FileTab from '#lib/components/hub/FileTab.svelte';
 	import HubWeb from '#lib/components/hub/HubWeb.svelte';
 	import { breadcrumb, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { drag } from '#lib/drag.svelte.js';
@@ -391,6 +393,12 @@
 		await choose({ kind: 'web' });
 	}
 
+	/** One of its pages, from the overview; or the Web tab as it was. */
+	function openPage(page?: string) {
+		if (page) void goto(`${resolve('/hub')}?id=${encodeURIComponent(id)}&page=${encodeURIComponent(page)}`);
+		else void choose({ kind: 'web' });
+	}
+
 	async function remove(m: HubMember) {
 		const openHere = tab.kind === 'member' && tab.key === memberKey(m);
 		await act(() => hubs.take(id, { kind: m.kind, target: m.target }));
@@ -491,13 +499,17 @@
 	const webPages = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && w.hub === id));
 	/** This hub's pages as the core remembers them (kept and open, some
 	 *  asleep after a restart), read again when the tab changes. */
+	let webRecords = $state.raw<WebPageRecord[]>([]);
 	let webCount = $state<number | null>(null);
 	$effect(() => {
 		const hubId = id;
 		void tab.kind;
 		const read = () =>
 			core.webPages(hubId).then(
-				(l) => (webCount = l.open.length),
+				(l) => {
+					webCount = l.open.length;
+					if (change('web', l.open)) webRecords = [...l.open].sort((a, b) => b.used_ms - a.used_ms);
+				},
 				() => (webCount = null)
 			);
 		read();
@@ -810,10 +822,23 @@
 		['resources', 'Files'],
 		['apps', 'Apps'],
 		['agents', 'Agents'],
+		['agenda', 'Agenda'],
+		['web', 'Web'],
 		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, agentLabel)]),
 		// A doc tagged by the hub, shown whole in its block.
 		...(hub ? tagged(hub) : []).map((m) => [`member:doc|${m.target}`, `Doc · ${memberName(m, agentLabel)}`])
 	]);
+
+	/** "2 files · 3 pages": the hub says itself what it is for otherwise. */
+	const facts = $derived.by(() => {
+		if (!hub) return '';
+		const count = (n: number, what: string) => (n ? [`${n} ${what}${n > 1 ? 's' : ''}`] : []);
+		const of = (k: string) => hub!.members.filter((m) => m.kind === k).length;
+		return (
+			[...count(tagged(hub).length, 'doc'), ...count(of('file'), 'file'), ...count(webCount ?? 0, 'page'), ...count(of('app') + of('view'), 'app')].join(' · ') ||
+			'What is it for?'
+		);
+	});
 
 	function describe(e: AuditEntry): string {
 		const ev = e.event as Record<string, unknown>;
@@ -862,10 +887,19 @@
 	{:else if hub}
 
 		<div class="body">
-			<main class={['content', tab.kind === 'web' && 'web']} bind:this={zone}>
+			<main class={['content', tab.kind === 'web' && 'web']} data-scrolls bind:this={zone}>
 				{#if error}<p class="hb-error error">{error}</p>{/if}
 
 				{#if tab.kind === 'overview'}
+					<HubHeader
+						{hub}
+						{facts}
+						{arranging}
+						onask={() => session.openModal('chat')}
+						onadd={() => breadcrumb.openTabMenu()}
+						onarrange={() => (arranging = !arranging)}
+						onchange={(c) => act(async () => (hub = await hubs.update(id, c)))}
+					/>
 					{#if arranging}
 						<div class="arranging">
 							<p class="hb-text">
@@ -879,7 +913,6 @@
 							{#if hub.blocks}
 								<button class="hb-btn quiet" onclick={() => arrange([])}>Back to the template</button>
 							{/if}
-							<button class="hb-btn primary" onclick={() => (arranging = false)}>Done</button>
 							<span class="flex-1"></span>
 							{#if confirmDelete}
 								<span class="hb-hint">The hub goes away; its files, apps and agents stay.</span>
@@ -898,6 +931,7 @@
 								preview={b.member ? previews[memberKey(b.member)] : undefined}
 								pending={placement.byBlock[i] ?? []}
 								threads={parts.threads}
+								pages={webRecords}
 								agentName={agentLabel}
 								{now}
 								{arranging}
@@ -906,6 +940,8 @@
 								onopen={openMember}
 								onitem={(app, item) => goto(resolve('/app') + '?id=' + encodeURIComponent(app) + '&item=' + encodeURIComponent(item))}
 								onthread={(t) => (open = t)}
+								onpage={openPage}
+								onask={() => session.openModal('chat')}
 								onresolve={resolveRequest}
 								onmove={(d) => move(i, d)}
 								onresize={() => resize(i)}
@@ -924,49 +960,17 @@
 						</p>
 					{/if}
 				{:else if tab.kind === 'member' && tabMember && !appTab}
-					{@const p = previews[memberKey(tabMember)]}
 					{@const own = isWaiting.filter((x) => touches(x, tabMember))}
-					<div class="hb-column resource hb-enter" data-box>
-						<div class="flex items-start gap-3">
-							<div class="min-w-0 flex-1">
-								<h1 class="hb-title">{memberName(tabMember, agentLabel)}</h1>
-								<p class="hb-hint hb-mono">{tabMember.target}</p>
-							</div>
-							<button class="hb-btn quiet" onclick={() => tabMember && remove(tabMember)}>Remove from the hub</button>
-						</div>
-						{#each own as x (x.request)}
-							<ApprovalRow request={x} agentName={agentLabel} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resolveRequest} onopen={(t) => (open = t)} />
-						{/each}
-						{#if !p}
-							<p class="hb-hint">…</p>
-						{:else if p.error}
-							<p class="hb-text">No preview: {p.error}</p>
-						{:else if !p.exists}
-							<p class="hb-text">This file no longer exists. You can remove it from the hub.</p>
-						{:else if p.dir}
-							<ul class="entries">
-								{#each p.entries ?? [] as e (e.name)}
-									<li>
-										{#if e.dir}<FolderIcon class="size-3.5" color={ink.faint} data-n={n()} />{:else}<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />{/if}
-										<span class="flex-1 truncate">{e.name}</span>
-										<span class="hb-hint">{when(e.modified_ms, now)}</span>
-									</li>
-								{/each}
-							</ul>
-							{#if (p.total ?? 0) > (p.entries?.length ?? 0)}
-								<p class="hb-hint">The {p.entries?.length} most recent of {p.total}.</p>
-							{/if}
-						{:else if typeof p.text === 'string'}
-							<div class="text">
-								{#each docLines(p.text, 400) as l, i (i)}
-									<p class={[l.title && 'subtitle']}>{l.text}</p>
-								{/each}
-							</div>
-							{#if p.truncated}<p class="hb-hint">Start of the file only.</p>{/if}
-						{:else}
-							<p class="hb-text">No preview for this file ({p.size} bytes).</p>
-						{/if}
-					</div>
+					{#each own as x (x.request)}
+						<div class="hb-column"><ApprovalRow request={x} agentName={agentLabel} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resolveRequest} onopen={(t) => (open = t)} /></div>
+					{/each}
+					<FileTab
+						member={tabMember}
+						name={memberName(tabMember, agentLabel)}
+						preview={previews[memberKey(tabMember)]}
+						{now}
+						onremove={() => tabMember && remove(tabMember)}
+					/>
 				{:else if appTab}
 					<div class="pending-app">
 						<p class="hb-hint">Opening {agentLabel(appTab)} here…</p>
@@ -1123,34 +1127,6 @@
 	}
 	.start {
 		margin-top: 1rem;
-	}
-	.resource {
-		padding-top: 1.5rem;
-	}
-	.text {
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-		font-size: var(--hb-text-md);
-		line-height: 1.6;
-		color: var(--hb-text-2);
-	}
-	.text .subtitle {
-		margin-top: 0.75rem;
-		font-weight: 600;
-		color: var(--hb-text);
-	}
-	.entries {
-		display: flex;
-		flex-direction: column;
-	}
-	.entries li {
-		display: flex;
-		align-items: center;
-		gap: 0.625rem;
-		padding: 0.5rem 0;
-		border-top: 1px solid var(--hb-line);
-		font-size: var(--hb-text-sm);
 	}
 	.pending-app {
 		display: flex;

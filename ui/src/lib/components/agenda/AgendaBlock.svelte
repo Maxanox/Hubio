@@ -1,16 +1,17 @@
 <script lang="ts">
-	// The agenda on the Home: what is late, today and next, and a line to add
-	// something.
+	// The agenda on the Home, or what is planned in a hub: what is late, today
+	// and next, and a line to add something.
 	import { session } from '#lib/session.svelte.js';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { sections, startOfDay } from '#lib/agenda.js';
 	import AgendaRow from './AgendaRow.svelte';
 	import QuickAdd from './QuickAdd.svelte';
 
-	let { rows = 4, wide = false }: { rows?: number; wide?: boolean } = $props();
+	let { rows = 4, wide = false, hub }: { rows?: number; wide?: boolean; /** Only this hub's. */ hub?: string } = $props();
+	$effect(() => agenda.follow());
 
 	const next = $derived(
-		sections(agenda.items, session.now)
+		sections(hub ? agenda.items.filter((i) => i.hub === hub) : agenda.items, session.now)
 			.filter((s) => s.id !== 'done')
 			.flatMap((s) => s.items)
 			.slice(0, rows)
@@ -18,13 +19,13 @@
 </script>
 
 {#if next.length === 0}
-	<p class="empty">Nothing planned. Write what you don't want to forget.</p>
+	<p class="empty">{hub ? 'Nothing planned here.' : "Nothing planned. Write what you don't want to forget."}</p>
 {:else}
 	<ul>
 		{#each next as i (i.id)}<AgendaRow item={i} plain day={startOfDay(session.now)} />{/each}
 	</ul>
 {/if}
-<div class="add"><QuickAdd compact placeholder={wide ? 'Call mum tomorrow at 5pm…' : 'Add something…'} /></div>
+<div class="add"><QuickAdd compact {hub} placeholder={wide ? 'Call mum tomorrow at 5pm…' : 'Add something…'} /></div>
 
 <style>
 	ul {

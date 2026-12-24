@@ -21,7 +21,7 @@ export interface Member extends HubMember {
 	added_by: string;
 }
 
-export type BlockKind = 'member' | 'resources' | 'threads' | 'agents' | 'apps';
+export type BlockKind = 'member' | 'resources' | 'threads' | 'agents' | 'apps' | 'agenda' | 'web';
 export type BlockSize = 'small' | 'wide' | 'tall' | 'large';
 
 /** Un bloc de la vue d'ensemble : une donnée, que le cadre sait dessiner. */
@@ -67,8 +67,10 @@ export interface Hub {
 	/** Les docs qui portent l'étiquette du hub (pas des membres : la vue
 	 *  Docs du hub les montre ; un doc peut être dans plusieurs hubs). */
 	docs?: { path: string; added_ms: number; added_by: string }[];
-	/** Absente : l'interface propose un gabarit (`template`). */
+	/** Arranged by someone; absent: `overview` is a template. */
 	blocks?: HubBlock[];
+	/** What the overview shows. */
+	overview?: HubBlock[];
 	agent_written?: boolean;
 	tasks: { id: number; description: string; state: string; agent?: string; parent?: number }[];
 	/** Les aperçus des apps du hub qui en déclarent un ([preview]) ; `card`
@@ -233,41 +235,9 @@ export const tagged = (hub: Hub): HubMember[] =>
 /** Les ressources : ce qui a un onglet (pas les agents, qui travaillent). */
 export const isResource = (m: HubMember) => m.kind !== 'agent';
 
-/**
- * Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée :
- * un bloc par fichier ou doc étiqueté (trois au plus, sinon une liste), les threads,
- * un bloc par app qui publie un widget (trois au plus), puis les autres apps
- * et les agents s'il y en a. À garder égal à `overview_template` du cœur.
- */
-export function template(hub: Hub): HubBlock[] {
-	const files = [...tagged(hub), ...hub.members.filter((m) => m.kind === 'file')];
-	const apps = hub.members.filter((m) => m.kind === 'app' || m.kind === 'view');
-	const agents = hub.members.filter((m) => m.kind === 'agent');
-	const blocks: HubBlock[] = [];
-	if (files.length > 0 && files.length <= 3) {
-		for (const m of files) {
-			blocks.push({
-				kind: 'member',
-				member: { kind: m.kind, target: m.target },
-				size: m.kind !== 'doc' ? 'small' : files.length === 1 ? 'large' : 'tall'
-			});
-		}
-	} else if (files.length > 3) {
-		blocks.push({ kind: 'resources', size: 'wide' });
-	}
-	blocks.push({ kind: 'threads', size: blocks.length === 0 ? 'wide' : 'small' });
-	// Une app qui publie un widget a son bloc (trois au plus) ; les autres
-	// vont dans le bloc Apps.
-	const withWidget = apps.filter((m) => m.kind === 'app' && hub.previews?.[m.target]).slice(0, 3);
-	for (const m of withWidget) blocks.push({ kind: 'member', member: { kind: m.kind, target: m.target }, size: 'small' });
-	if (apps.some((m) => !withWidget.includes(m))) blocks.push({ kind: 'apps', size: 'small' });
-	if (agents.length > 0) blocks.push({ kind: 'agents', size: 'small' });
-	return blocks;
-}
-
-/** La vue d'ensemble à dessiner : celle du hub, sinon le gabarit. */
+/** The overview to draw: as arranged, else the core's template. */
 export const blocksOf = (hub: Hub): HubBlock[] =>
-	hub.blocks && hub.blocks.length > 0 ? hub.blocks : template(hub);
+	hub.blocks && hub.blocks.length > 0 ? hub.blocks : (hub.overview ?? []);
 
 // ---- Les accords, sur place -----------------------------------------------
 

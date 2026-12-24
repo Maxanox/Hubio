@@ -162,9 +162,11 @@ La page d'un hub (`/hub?id=<id>`) :
    (`ui/src/routes/hub/`, `ui/src/lib/components/hub/`).
 2. **La vue d'ensemble**, une donnée du hub : la liste `blocks`, rangée par
    l'utilisateur (« Ranger ») ou par un agent (`hub_update`, avec son
-   accord). Absente, l'interface propose un gabarit tiré des membres : un
-   bloc par fichier ou doc (trois au plus, sinon une liste), les threads,
-   puis les apps et les agents.
+   accord). Absente, le cœur donne un gabarit tiré des membres (`overview`
+   de `get_hub`) : un bloc par fichier ou doc (trois au plus, sinon une
+   liste), les threads, ce qui est prévu, les pages du Web, puis les apps
+   et les agents. Au-dessus, le nom et la description du hub (un clic les
+   réécrit), « Arrange », « Add » et « Ask Hubio ».
 3. **Les vues** : les apps, chacune dans sa vue isolée. Une app qui le
    déclare s'ouvre comme vue du hub, avec des droits réduits au hub
    (étape 3, plus bas).
@@ -178,6 +180,8 @@ Un bloc : `{"kind", "member"?, "size"}`.
 | `threads` | Les threads du hub et leur état |
 | `agents` | Les agents du hub et ceux qui y travaillent |
 | `apps` | Les apps et vues du hub |
+| `agenda` | Ce qui est prévu dans ce hub, et une ligne pour ajouter quelque chose |
+| `web` | Les pages de son onglet Web |
 
 `size` : `small` (une case), `wide` (deux colonnes), `tall` (deux rangées),
 `large` (les deux). Les blocs n'ont pas de texte libre : un agent qui les
