@@ -270,6 +270,7 @@ fn sample(card: &str) -> String {
         out.push_str(match name {
             n if n.ends_with(".share") => "0.6",
             n if n.ends_with(".first") => "Lucas Bernard",
+            n if n.ends_with(".first_why") => "No reply yet",
             n if n.ends_with(".next") => "Book the removal van",
             n if n.starts_with("money") || n.ends_with("_amount") => "€1,240",
             n if n.starts_with("trend") => "+1.4 kg",

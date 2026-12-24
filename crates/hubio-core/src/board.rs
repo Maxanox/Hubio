@@ -1042,6 +1042,9 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
                 let (late, waiting) = (late_names(&tile.data), waiting_names(&tile.data));
                 if let Some(name) = late.first().or(waiting.first()) {
                     words.push((format!("{of}.first"), short(name, 40)));
+                    if let Some(why) = said_of(&tile.data, name) {
+                        words.push((format!("{of}.first_why"), short(why, 40)));
+                    }
                 }
                 let unit = tile.data["unit"].as_str().unwrap_or_default();
                 for tone in ["late", "waiting"] {
@@ -1595,6 +1598,16 @@ fn unanswered(states: &Value) -> Vec<&str> {
         .flat_map(|s| s["who"].as_array().into_iter().flatten())
         .filter_map(Value::as_str)
         .collect()
+}
+
+/// What the table says of this one, in its own words: "No reply", "Late".
+fn said_of<'a>(states: &'a Value, name: &str) -> Option<&'a str> {
+    (states["states"].as_array()?.iter()).find(|s| {
+        s["who"]
+            .as_array()
+            .is_some_and(|w| w.iter().any(|w| w == name))
+    })?["name"]
+        .as_str()
 }
 
 /// Who or what is late: an invoice past its day, a task that is blocked.
@@ -2506,7 +2519,7 @@ impl Core {
             tokens
                 .iter()
                 .map(|(k, (said, n))| {
-                    let hold = is_words(k) && hidden_words(k);
+                    let hold = (is_words(k) || k.ends_with(".first_why")) && hidden_words(k);
                     (
                         format!("{{{k}}}"),
                         if hold {

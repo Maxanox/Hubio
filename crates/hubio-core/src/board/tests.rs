@@ -228,6 +228,7 @@ fn the_examples_of_the_guide_pass() {
         ("money.left", "2\u{a0}630\u{a0}€", 2630.0),
         ("money.share", "0.35", 0.35),
         ("answers.first", "Ann Lee", 0.0),
+        ("answers.first_why", "No reply", 0.0),
     ] {
         t.insert(name.into(), (said.into(), n));
     }
@@ -647,6 +648,7 @@ fn what_is_late_in_a_table_goes_first_with_its_amount() {
     assert_eq!(d["states"][0]["name"], "Late");
     assert_eq!(late_names(&d), ["Alma Studio", "Ferryline"]);
     assert_eq!(amount_of(&d, "late"), Some(2440.0));
+    assert_eq!(said_of(&d, "Ferryline"), Some("Late"));
     // Sent, not asked: nobody owes an answer.
     assert_eq!(waiting_names(&d), ["Café Nour"]);
     assert!(unanswered(&d).is_empty());

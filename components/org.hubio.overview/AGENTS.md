@@ -62,7 +62,9 @@ to answer", not "{answers.waiting} guests haven't answered").
 
 Two tokens are words: `{answers.first}` is the first one late in a table, or
 the first who hasn't answered, `{steps.next}` the first thing to do. In a widget, always name them
-that way: when it is done, the next one takes its place.
+that way: when it is done, the next one takes its place. `{answers.first_why}`
+is what the table says of that person (“Late”, “No reply”): never write it
+yourself.
 
 Say only what `overview_get` shows. Never invent a deadline, a price, a
 person, a reason or a state of things: “waiting for a reply” is one, and is
@@ -126,7 +128,7 @@ Wide, what a doc says that matters now, so that they needn't open it:
 Small, people to call (only when there is a token `{answers.first}`):
 
 ```json
-{"title": "To call", "theme": "auto", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "{answers.first}", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "Waiting for a yes or a no", "size": 13, "color": "muted"}]}}
+{"title": "To call", "theme": "auto", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "{answers.first}", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "{answers.first_why}", "size": 13, "color": "muted"}]}}
 ```
 
 Wide, one thing in big (what a teacher asked for in a doc):
