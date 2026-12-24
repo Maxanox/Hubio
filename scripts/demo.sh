@@ -111,7 +111,7 @@ if [[ "${HUBIO_MODEL:-}" == gemma || "${HUBIO_MODEL:-}" == local ]]; then
 elif [[ "${HUBIO_MODEL:-}" =~ ^(unix:|https?://) ]]; then
   provider="openai:$HUBIO_MODEL"
 elif [[ -n "${HUBIO_MODEL:-}" ]]; then
-  # Un fournisseur dans le nuage (gemini, mistral, groq, éventuellement
+  # Un fournisseur dans le nuage (gemini, mistral, groq, anthropic, openai, openrouter, custom, éventuellement
   # gemini:<modèle>) : choisi comme dans Settings › Cloud provider, avec la
   # clé enregistrée là. hubio-modeld veut un fournisseur local : le modèle
   # simulé, mais le cœur ne l'appelle jamais (« pas de modèle local » posé

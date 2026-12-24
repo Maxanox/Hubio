@@ -402,6 +402,18 @@ export interface CloudProvider {
   note: string;
   models: CloudModel[];
   default_model: string;
+  /** The user gives the address; the key is optional. */
+  custom: boolean;
+}
+
+/** An OpenAI-compatible service, at an address the user gives. */
+export interface CustomEndpoint {
+  url: string;
+  /** Price in millionths per million tokens (0: free, or not counted). */
+  price_in: number;
+  price_out: number;
+  /** In tokens (0: a careful default). */
+  context_window: number;
 }
 
 /** Le fournisseur dans le nuage, vu de hubio-modeld : jamais la clé. */
@@ -410,6 +422,12 @@ export interface CloudStatus {
   model: string;
   key_set: boolean;
   key_hint?: string;
+  /** Calls can go to this provider. */
+  ready: boolean;
+  /** Every saved key, by its last 4 characters. */
+  keys: { provider: string; hint: string }[];
+  /** The saved address of the custom provider. */
+  endpoint?: CustomEndpoint;
   providers: CloudProvider[];
   configured: string[];
 }
@@ -559,6 +577,8 @@ export interface CloudUpdate {
   model: string;
   api_key?: string;
   forget_key?: boolean;
+  /** For the custom provider. Absent: keep the saved address. */
+  endpoint?: CustomEndpoint;
 }
 
 /** La case de Settings › Safety citée dans une raison du cœur, s'il y en a une. */

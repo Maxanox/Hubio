@@ -828,6 +828,14 @@ avant le prototype ».
     une fois par jour et le dit, sans télécharger ; il ne redémarre jamais
     seul. Revenir en arrière coupe le téléchargement automatique. Voir
     [mises-a-jour.md](mises-a-jour.md).
+68. **Chacun apporte ses clés (BYOK).** Maxence (2026-12-24). En plus de
+    Gemini, Groq et Mistral : Claude, OpenAI, OpenRouter, et tout service
+    compatible OpenAI à l'adresse donnée. Une clé par fournisseur, gardée par
+    `hubio-modeld` seul, liée à son serveur. Les règles ne dépendent pas du
+    fournisseur : étiquettes, accord pour le contenu privé, plafond de
+    dépense par jour. Claude passe par son SDK officiel, sur notre propre
+    transport HTTP ; OpenAI par l'API Responses, la seule où ses modèles
+    actuels appellent des outils. Voir [reglages.md](reglages.md).
 
 ## Choix faits en posant le squelette
 
