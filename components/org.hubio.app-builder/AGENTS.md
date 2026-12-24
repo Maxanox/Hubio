@@ -52,7 +52,8 @@ Give `app_create` a `preview` (what the widget shows, in a few words, e.g.
 
 ```js
 import { widget } from "hubio://sdk/hubio.js";
-await widget.set({ title: "Last score", value: "8/10",
+await widget.set({ theme: "indigo", font: "rounded",
+                   title: "Last score", value: "8/10",
                    caption: "Quantum basics", items: [{ label: "Best", value: "9/10" }],
                    progress: 0.8 });
 ```
@@ -61,7 +62,29 @@ Call it when what it shows changes (a quiz finished) and once when the app
 starts (from its saved state), so the hub is right even before the next
 change. Text only (no HTML); `title` ≤ 60 characters, `value` ≤ 40,
 `caption` ≤ 160, 6 `items` at most, `progress` from 0 to 1, at least one of
-`value`, `caption`, `items`. No right is needed. When the app knows what
+`value`, `caption`, `items`. No right is needed.
+
+Make it look like its subject, not like a form. Always give a `theme`, one
+flat colour for the whole card: dark `night`, `ocean`, `cobalt`, `indigo`,
+`forest`, `lagoon`, `plum`, `berry`, `ember`, `ink`; bright `taxi`, `lemon`,
+`lime`, `coral`, `lilac`, `rose`, `ice`, `cream`, `snow`. Add a `font` when
+it fits (`rounded` for daily life, `serif` for reading, `condensed` for
+boards and scores) and a `scene` behind it when it helps (`stars`, `waves`,
+`hills`, `mountains`, `city`, `rays`, `rings`, `confetti`, `dunes`, `grid`).
+When a picture says it better than words, give `views: { S, M, L }`, trees
+of bricks (`stack`, `text`, `art`, `ring`, `bar`, `chart`, `dots`…), with one
+big hero:
+
+```js
+const cups = { type: "stack", dir: "h", align: "center", justify: "between", padding: 18, children: [
+  { type: "stack", gap: 2, children: [
+    { type: "text", text: "5", size: 64, weight: "bold" },
+    { type: "text", text: "of 8 glasses", size: 15, color: "muted" }] },
+  { type: "art", name: "glass", value: 5 / 8, size: 120 }] };
+await widget.set({ theme: "ice", font: "rounded", title: "Water", view: cups });
+```
+
+When the app knows what
 comes next, say it in the card so it stays right without the app running:
 `timeline` (up to 24 `{at, value?, caption?, …}` in time order: a match
 that starts, a flight that boards), `expires_ms` (when the card means

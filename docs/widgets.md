@@ -88,22 +88,26 @@ liste des fautes (`view.children[2].size: one of 11, 13, …`).
 | `stack` | `dir` (`v`, `h`, `z` : empilées les unes sur les autres), `gap`, `align` (`start`, `center`, `end`, `stretch`, `baseline`), `justify` (`start`, `center`, `end`, `between`), `children` |
 | `grid` | `columns` (1 à 12), `gap`, `children` |
 | `spacer` | prend la place libre (`grow`, 1 par défaut) |
-| `text` | `text`, `size` (11, 13, 15, 17, 20, 24, 28, 34, 48, 64), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `font` (`sans`, `mono`), `lines` (1 à 8), `align`, `tabular`, `strike` |
-| `icon` | `name` (une des icônes permises, voir `ICONS` dans `widget.rs`), `size`, `color` |
+| `text` | `text`, `size` (11, 13, 15, 17, 20, 24, 28, 34, 40, 48, 56, 64, 80, 96), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `font` (`sans`, `mono`, `rounded`, `serif`, `condensed`), `lines` (1 à 8), `align`, `tabular`, `strike` |
+| `icon` | `name` (une des icônes permises, voir `ICONS` dans `widget.rs`), `size`, `color`, `fill` (la silhouette pleine) |
+| `art` | `name` (une des 36 illustrations de `ART` : `sun`, `moon`, `mug`, `plane`, `coins`…), `size` (24 à 360), `value` (0 à 1) pour celles qui montrent un niveau : `battery`, `coins`, `glass`, `moon`, `mug`, `plant`, `route`, `target` |
 | `shape` | `shape` (`rect`, `circle`, `capsule`), `fill`, `stroke`, `stroke_width` |
 | `path` | `d` : des pas dans un cadre de 0 à 1 (`["M", x, y]`, `["L", x, y]`, `["Q", cx, cy, x, y]`, `["C", …]`, `["Z"]`, 200 au plus), `fill`, `stroke`, `stroke_width`, `cap`, `dash` |
 | `ring` | `value` (0 à 1), `color`, `track`, `thickness`, `size`, `children` (au centre) |
-| `bar` | `value` (0 à 1), `color`, `track`, `thickness` |
-| `chart` | `kind` (`bars`, `line`, `area`), `data` (60 nombres au plus), `labels` (un par valeur, 8 caractères), `color`, `highlight` (un index, -1 le dernier : les autres pâlissent), `min`, `max`, `values` |
+| `bar` | `value` (0 à 1), `color`, `track`, `thickness`, `steps` (2 à 31 : des segments) |
+| `chart` | `kind` (`bars`, `line`, `area`, `pie`), `data` (60 nombres au plus), `labels` (un par valeur, 8 caractères), `color`, `highlight` (un index, -1 le dernier : les autres pâlissent), `min`, `max`, `goal` (une ligne pointillée), `values` |
 | `dots` | `data` (400 marques au plus, de 0 à 1 ou `null` pour une place vide), `columns`, `color`, `empty`, `shape` (`circle`, `square`), `gap`, `today` (un index, cerclé) |
 | `time` | `at` (millisecondes), `style` (`countdown`, `relative`, `clock`, `date`), et le style d'un texte. Le shell la fait avancer seul : à la seconde pour un compte à rebours de moins d'une heure, sinon toutes les 30 s |
 
-Propriétés communes : `padding` (0 à 48), `background`, `radius` (0 à 64 ou
+Propriétés communes : `padding` (0 à 48, ou `[vertical, horizontal]`), `background`, `radius` (0 à 64 ou
 `"full"`), `width` et `height` (pixels jusqu'à 800, ou `"fill"`), `grow`,
-`opacity`, `border` (une couleur), `align_self`.
+`opacity`, `border` (une couleur), `align_self`. Dans une pile `z`, `place`
+(`top-left`, `top`… `bottom-right`) dit où poser une couche et `offset`
+(`[x, y]`, -200 à 200) de combien la décaler : elle peut déborder du bloc,
+qui la coupe.
 
 **Couleurs** : un jeton du thème (`text`, `muted`, `faint`, `accent`,
-`warn`, `ok`, `danger`, `bg`, `panel`, `surface`, `surface-strong`, `line`,
+`accent-2`, `track`, `warn`, `ok`, `danger`, `bg`, `panel`, `surface`, `surface-strong`, `line`,
 `on-light`, `white`, `black`, `clear`) ou `#rgb`, `#rrggbb`, `#rrggbbaa`.
 Un remplissage (`background`, `fill`, `color` d'une jauge) peut aussi être
 un dégradé : `{"linear": ["#3b1d6e", "#1b1440"], "angle": 160}`.
@@ -121,13 +125,34 @@ compte, et l'encre doit être plus claire que toutes ou plus sombre que
 toutes ; un fond translucide est posé sur chacune). L'opacité de la brique
 et de ses parents pâlit l'encre. Il faut 4,5:1, ou 3:1 pour un grand texte
 (24 px, ou 20 px en `semibold`/`bold`) et pour une icône. Sans couleur, le
-texte est `text` ; sans fond, c'est celui du bloc (`panel`). Limite : dans
+texte est `text` ; sans fond, c'est celui du thème de la carte, ou du bloc
+(`panel`) si elle n'en a pas. Limite : dans
 une pile `z`, un texte n'est vérifié que sur le fond de la pile, pas sur les
 formes posées dessous.
 
 Une vue manquante pour une taille prend `view`, sinon la vue de la taille la
 plus proche. Le widget d'une app désactivée ou supprimée disparaît du Home
 et des hubs.
+
+## Le style d'une carte
+
+Un widget a l'air de son sujet, pas de Hubio (demande de Maxence du
+24 décembre 2026, avec les widgets de Claude pour modèle : une couleur
+franche en aplat, un seul héros, un dessin qui *est* la donnée). Trois
+champs de la carte, facultatifs, qu'une entrée de `timeline` ou un `then`
+peut aussi changer :
+
+| Champ | Effet |
+| --- | --- |
+| `theme` | La couleur du bloc entier et la valeur de chaque jeton dessus (`text`, `muted`, `accent`, `accent-2`, `track`, `ok`, `warn`, `danger`…). Sombres : `night`, `ocean`, `cobalt`, `indigo`, `forest`, `lagoon`, `plum`, `berry`, `ember`, `ink`. Clairs : `taxi`, `lemon`, `lime`, `coral`, `lilac`, `rose`, `ice`, `cream`, `snow` |
+| `scene` | Un décor derrière la vue, dans les teintes du thème : `city`, `confetti`, `dunes`, `grid`, `hills`, `mountains`, `rays`, `rings`, `stars`, `waves` |
+| `font` | La police des textes qui n'en disent pas : `rounded` (vie quotidienne), `serif` (lecture, lettres), `condensed` (panneaux, scores), `mono`, `sans` |
+
+Les thèmes sont dans `ui/theme/widget-themes.json`, lu par le cœur (pour le
+contraste) et par l'interface (pour dessiner). Un test vérifie que chacun se
+lit. Une carte simple a les mêmes champs ; sans `theme`, elle prend une
+couleur tirée de l'app, la même que son icône. Une vue en briques sans
+`theme` garde le fond neutre du bloc.
 
 ### Exemple : un compte à rebours de déménagement (taille M)
 
@@ -154,7 +179,9 @@ et des hubs.
   avec `home_arrange` ;
 - `ui/src/lib/components/widget/` : `Widget.svelte` (choix de la vue selon
   la taille, carte simple, horloge), `Brick.svelte` (chaque brique), en
-  HTML et SVG simples que Servo sait rendre.
+  HTML et SVG simples que Servo sait rendre, `art.ts` (illustrations et
+  décors), `system.ts` (les cartes de Hubio, comme le jour) ;
+- `ui/theme/widget-themes.json` : les thèmes.
 
 ## La suite
 
@@ -253,7 +280,9 @@ demande (« mets sur mon Home mes dépenses du mois »).
     hors de l'échelle, icône inventée connue, `relevance` qui n'est pas un
     objet, `expires_ms` passé, `name`/`request` glissés dans la carte),
     `now_ms`, et les fautes (une par ligne), ou ce que chaque
-    taille dessinera ;
+    taille dessinera, avec `design` : des conseils quand la carte est
+    juste mais terne (pas de thème, que des mots, pas de héros, pas de
+    vue S). Ils n'empêchent pas d'enregistrer ;
   - `widget_save {id?, name, request, card, size?}` : un widget neuf, posé
     à la fin du Home (taille M par défaut ; si le Home est plein, il
     attend dans Edit Home, et la réponse le dit), ou la mise à jour d'un

@@ -4,10 +4,15 @@
 	// ce que Servo sait rendre (pas de -webkit-line-clamp ni d'aspect-ratio).
 	import Brick from './Brick.svelte';
 	import { ICONS } from './icons.js';
-	import { frame, color, flex, WEIGHTS, time, fillStyle, type WidgetNode } from './widget.js';
+	import { art, artWidth } from './art.js';
+	import { frame as frameOf, color as colorOf, flex, WEIGHTS, time, fillStyle as fillOf, fontStyle, placeStyle, smooth, type Look, type WidgetNode } from './widget.js';
 	import { n as number } from '#lib/svg-number.js';
 
-	let { node, now }: { node: WidgetNode; now: number } = $props();
+	let { node, now, look }: { node: WidgetNode; now: number; look: Look } = $props();
+
+	const frame = (n: WidgetNode, fallback = {}) => frameOf(look, n, fallback);
+	const color = (p: unknown, fallback?: string) => colorOf(look, p, fallback);
+	const fillStyle = (p: unknown) => fillOf(look, p);
 
 	const num = (k: string, d: number) => (typeof node[k] === 'number' ? (node[k] as number) : d);
 	const kids = $derived(node.children ?? []);
@@ -18,12 +23,12 @@
 		const lines = typeof n.lines === 'number' ? n.lines : 0;
 		const s = [
 			`font-size: ${size}px`,
-			`line-height: ${size >= 28 ? 1.1 : 1.25}`,
-			`font-weight: ${WEIGHTS[(n.weight as string) ?? 'regular'] ?? 400}`,
+			`line-height: ${size >= 48 ? 1.05 : size >= 28 ? 1.1 : 1.25}`,
+			...fontStyle(n.font ?? look.font, WEIGHTS[(n.weight as string) ?? 'regular'] ?? 400),
 			`color: ${color(n.color)}`,
 			`text-align: ${n.align === 'end' ? 'right' : n.align === 'center' ? 'center' : 'left'}`
 		];
-		if (n.font === 'mono') s.push('font-family: var(--hb-font-mono)');
+		if (size >= 34) s.push('letter-spacing: -0.02em');
 		if (n.tabular) s.push('font-variant-numeric: tabular-nums');
 		if (n.strike) s.push('text-decoration: line-through');
 		if (lines === 1) s.push('white-space: nowrap', 'overflow: hidden', 'text-overflow: ellipsis');
@@ -44,16 +49,40 @@
 
 	// Un graphique : les valeurs ramenées entre 0 et 1.
 	const series = $derived.by(() => {
-		if (node.type !== 'chart') return [];
+		if (node.type !== 'chart') return { points: [], goal: null };
 		const d = node.data as number[];
-		const lo = typeof node.min === 'number' ? node.min : Math.min(0, ...d);
-		const hi = typeof node.max === 'number' ? node.max : Math.max(...d);
+		const lo = typeof node.min === 'number' ? node.min : Math.min(0, ...d, num('goal', 0));
+		const hi = typeof node.max === 'number' ? node.max : Math.max(...d, num('goal', -Infinity));
 		const span = hi - lo || 1;
-		return d.map((v) => Math.max(0, Math.min(1, (v - lo) / span)));
+		const place = (v: number) => Math.max(0, Math.min(1, (v - lo) / span));
+		return { points: d.map(place), goal: typeof node.goal === 'number' ? place(node.goal) : null };
 	});
-	const row = $derived(
-		series.map((v, i) => `${((i / Math.max(1, series.length - 1)) * 100).toFixed(2)},${(100 - v * 100).toFixed(2)}`).join(' ')
+	const curve = $derived(
+		smooth(series.points.map((v, i) => [(i / Math.max(1, series.points.length - 1)) * 100, 100 - v * 100]))
 	);
+	/** Le point marqué d'une courbe (`highlight`), en % du cadre. */
+	const mark = $derived.by(() => {
+		const i = node.highlight;
+		if (typeof i !== 'number' || series.points[i] === undefined) return null;
+		return { x: (i / Math.max(1, series.points.length - 1)) * 100, y: 100 - series.points[i] * 100 };
+	});
+	/** Les parts d'un camembert, en tracés (du haut, dans le sens horaire). */
+	const slices = $derived.by(() => {
+		if (node.kind !== 'pie') return [];
+		const d = (node.data as number[]).map((v) => Math.max(0, v));
+		const sum = d.reduce((a, b) => a + b, 0) || 1;
+		let from = 0;
+		return d.map((v) => {
+			// Une part entière : juste sous un tour, sinon l'arc est vide.
+			const to = from + Math.min(v / sum, 0.9999);
+			const at = (t: number) => `${(50 + 48 * Math.sin(t * 2 * Math.PI)).toFixed(2)} ${(50 - 48 * Math.cos(t * 2 * Math.PI)).toFixed(2)}`;
+			const path = `M50 50 L${at(from)} A48 48 0 ${to - from > 0.5 ? 1 : 0} 1 ${at(to)} Z`;
+			from = to;
+			return path;
+		});
+	});
+	const shade = (i: number) => Math.max(0.15, 1 - i * 0.28);
+	const ground = $derived(color('panel'));
 	const id = number();
 	// Une brique qu'on touche : `a:<action>` ou `i:<repère>`, lu par
 	// Widget.svelte au clic (un seul écouteur pour tout le widget).
@@ -68,7 +97,7 @@
 	{#if dir === 'z'}
 		<div class="z" style="{frame(node)}" data-hit={shortcutKey}>
 			{#each kids as c, i (i)}
-				<div class="layer" style="place-self: {flex(node.align ?? 'center')}"><Brick node={c} {now} /></div>
+				<div class="layer" style={placeStyle(c, node.align)}><Brick node={c} {now} {look} /></div>
 			{/each}
 		</div>
 	{:else}
@@ -77,12 +106,12 @@
 			data-hit={shortcutKey}
 			style="flex-direction: {dir === 'h' ? 'row' : 'column'}; gap: {num('gap', 0)}px; align-items: {flex(node.align ?? 'stretch')}; justify-content: {flex(node.justify ?? 'start')}; {frame(node)}"
 		>
-			{#each kids as c, i (i)}<Brick node={c} {now} />{/each}
+			{#each kids as c, i (i)}<Brick node={c} {now} {look} />{/each}
 		</div>
 	{/if}
 {:else if node.type === 'grid'}
 	<div class="tile-grid" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', 2)}, minmax(0, 1fr)); gap: {num('gap', 0)}px; {frame(node)}">
-		{#each kids as c, i (i)}<Brick node={c} {now} />{/each}
+		{#each kids as c, i (i)}<Brick node={c} {now} {look} />{/each}
 	</div>
 {:else if node.type === 'spacer'}
 	<div style="flex: {num('grow', 1)} 1 0; {frame(node)}" data-hit={shortcutKey}></div>
@@ -93,8 +122,13 @@
 {:else if node.type === 'icon'}
 	{@const Icon = ICONS[node.name as string]}
 	<span class="icon" style={frame(node)} data-hit={shortcutKey}>
-		{#if Icon}<Icon size={num('size', 20)} color={color(node.color)} data-n={id} />{/if}
+		{#if Icon}<Icon size={num('size', 20)} color={color(node.color)} fill={node.fill ? color(node.fill) : 'none'} data-n={id} />{/if}
 	</span>
+{:else if node.type === 'art'}
+	{@const name = node.name as string}
+	{@const size = num('size', 96)}
+	{@const w = artWidth(name)}
+	<svg class="art" data-hit={shortcutKey} width={(size * w) / 100} height={size} viewBox="0 0 {w} 100" style={frame(node)} data-n={id}>{@html art(name, node.value as number | undefined)}</svg>
 {:else if node.type === 'shape'}
 	<div
 		data-hit={shortcutKey}
@@ -120,13 +154,13 @@
 	{@const turn = 2 * Math.PI * r}
 	<div class="ring-gauge" data-hit={shortcutKey} style="width: {size}px; height: {size}px; {frame(node)}">
 		<svg width={size} height={size} viewBox="0 0 {size} {size}" data-n={id}>
-			<circle cx={size / 2} cy={size / 2} {r} fill="none" stroke={color(node.track, 'rgba(255, 255, 255, 0.1)')} stroke-width={thickness} />
+			<circle cx={size / 2} cy={size / 2} {r} fill="none" stroke={color(node.track, 'track')} stroke-width={thickness} />
 			<circle
 				cx={size / 2}
 				cy={size / 2}
 				{r}
 				fill="none"
-				stroke={color(node.color, 'rgb(142, 150, 255)')}
+				stroke={color(node.color, 'accent')}
 				stroke-width={thickness}
 				stroke-linecap="round"
 				stroke-dasharray="{(num('value', 0) * turn).toFixed(2)} {turn.toFixed(2)}"
@@ -134,22 +168,41 @@
 			/>
 		</svg>
 		{#if kids.length > 0}
-			<div class="center">{#each kids as c, i (i)}<Brick node={c} {now} />{/each}</div>
+			<div class="center">{#each kids as c, i (i)}<Brick node={c} {now} {look} />{/each}</div>
 		{/if}
 	</div>
 {:else if node.type === 'bar'}
 	{@const thickness = num('thickness', 6)}
-	<div class="track" data-hit={shortcutKey} style="height: {thickness}px; background: {fillStyle(node.track) ?? 'rgba(255, 255, 255, 0.1)'}; {frame(node)}">
-		<div style="width: {(num('value', 0) * 100).toFixed(1)}%; height: 100%; border-radius: 9999px; background: {fillStyle(node.color) ?? 'rgb(142, 150, 255)'}"></div>
-	</div>
+	{@const steps = num('steps', 0)}
+	{@const full = fillStyle(node.color) ?? color('accent')}
+	{@const empty = fillStyle(node.track) ?? color('track')}
+	{#if steps > 1}
+		<div class="steps" data-hit={shortcutKey} style="height: {thickness}px; {frame(node)}">
+			{#each { length: steps } as _, i (i)}
+				<div style="background: {i < Math.round(num('value', 0) * steps) ? full : empty}"></div>
+			{/each}
+		</div>
+	{:else}
+		<div class="track" data-hit={shortcutKey} style="height: {thickness}px; background: {empty}; {frame(node)}">
+			<div style="width: {(num('value', 0) * 100).toFixed(1)}%; height: 100%; border-radius: 9999px; background: {full}"></div>
+		</div>
+	{/if}
 {:else if node.type === 'chart'}
 	{@const labels = (node.labels as string[] | undefined) ?? []}
-	{@const c = color(node.color, 'rgb(142, 150, 255)')}
-	<div class="chart" data-hit={shortcutKey} style={frame(node, { height: '100%' })}>
-		{#if (node.kind ?? 'bars') === 'bars'}
+	{@const c = color(node.color, 'accent')}
+	<div class="chart" data-hit={shortcutKey} style="{frame(node, { height: '100%' })}; color: {color('muted')}">
+		{#if node.kind === 'pie'}
+			<!-- Des parts, de la plus forte à la plus pâle, et leur légende. -->
+			<div class="pie">
+				<svg width="100%" height="100%" viewBox="0 0 100 100" data-n={id}>
+					{#each slices as p, i (i)}<path d={p} fill={c} fill-opacity={shade(i)} stroke={ground} stroke-width="1.5" />{/each}
+				</svg>
+			</div>
+		{:else if (node.kind ?? 'bars') === 'bars'}
 			<div class="bars">
-				{#each series as v, i (i)}
-					<div class="column" style="opacity: {typeof node.highlight === 'number' && node.highlight !== i ? 0.45 : 1}">
+				{#if series.goal !== null}<div class="goal" style="bottom: {series.goal * 100}%"></div>{/if}
+				{#each series.points as v, i (i)}
+					<div class="column" style="opacity: {typeof node.highlight === 'number' && node.highlight !== i ? 0.4 : 1}">
 						{#if node.values}<span class="value">{figure((node.data as number[])[i])}</span>{/if}
 						<div class="bar" style="height: {Math.max(2, v * 100).toFixed(1)}%; background: {fillStyle(node.color) ?? c}"></div>
 					</div>
@@ -161,13 +214,15 @@
 			<div class="curve-frame">
 				<svg class="curve" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" data-n={id}>
 					{#if node.kind === 'area'}
-						<polygon points="0,100 {row} 100,100" fill={c} fill-opacity="0.22" />
+						<path d="{curve} L100 100 L0 100 Z" fill={c} fill-opacity="0.2" />
 					{/if}
-					<polyline points={row} fill="none" stroke={c} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+					<path d={curve} fill="none" stroke={c} stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
 				</svg>
+				{#if series.goal !== null}<div class="goal" style="bottom: {series.goal * 100}%"></div>{/if}
+				{#if mark}<span class="mark-dot" style="left: {mark.x}%; top: {mark.y}%; background: {c}; border-color: {color('text')}"></span>{/if}
 			</div>
 		{/if}
-		{#if labels.length > 0}
+		{#if labels.length > 0 && node.kind !== 'pie'}
 			<div class="ticks">
 				{#each labels as l, i (i)}<span>{l}</span>{/each}
 			</div>
@@ -175,15 +230,15 @@
 	</div>
 {:else if node.type === 'dots'}
 	{@const data = node.data as (number | null)[]}
-	{@const full = color(node.color, 'rgb(142, 150, 255)')}
-	{@const empty = color(node.empty, 'rgba(255, 255, 255, 0.12)')}
+	{@const full = color(node.color, 'accent')}
+	{@const empty = color(node.empty, 'track')}
 	<div class="points" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', Math.min(7, data.length))}, minmax(0, 1fr)); gap: {num('gap', 3)}px; {frame(node)}">
 		{#each data as v, i (i)}
 			<span class="case">
 				{#if v !== null}
 					<span
 						class="mark"
-						style="background: {v > 0 ? full : empty}; opacity: {v > 0 ? Math.max(0.3, v) : 1}; border-radius: {node.shape === 'square' ? '22%' : '50%'}; {node.today === i ? 'box-shadow: 0 0 0 2px rgb(236, 237, 241);' : ''}"
+						style="background: {v > 0 ? full : empty}; opacity: {v > 0 ? Math.max(0.3, v) : 1}; border-radius: {node.shape === 'square' ? '22%' : '50%'}; {node.today === i ? `box-shadow: 0 0 0 2px ${color('text')};` : ''}"
 					></span>
 				{/if}
 			</span>
@@ -203,6 +258,7 @@
 	}
 	.z {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		min-width: 0;
 		box-sizing: border-box;
 	}
@@ -244,6 +300,44 @@
 		flex-direction: column;
 		align-items: center;
 	}
+	.art {
+		display: block;
+		flex: none;
+		overflow: visible;
+	}
+	.pie {
+		flex: 1;
+		min-height: 0;
+	}
+	.pie svg {
+		display: block;
+	}
+	.steps {
+		display: flex;
+		gap: 5px;
+		width: 100%;
+		flex: none;
+	}
+	.steps > div {
+		flex: 1;
+		border-radius: 9999px;
+	}
+	.goal {
+		position: absolute;
+		left: 0;
+		right: 0;
+		border-top: 2px dashed currentColor;
+		opacity: 0.6;
+	}
+	.mark-dot {
+		position: absolute;
+		width: 11px;
+		height: 11px;
+		margin: -6px 0 0 -6px;
+		box-sizing: border-box;
+		border: 2.5px solid;
+		border-radius: 50%;
+	}
 	.track {
 		width: 100%;
 		border-radius: 9999px;
@@ -258,6 +352,7 @@
 		min-height: 2.5rem;
 	}
 	.bars {
+		position: relative;
 		display: flex;
 		align-items: flex-end;
 		gap: 4px;
@@ -275,12 +370,11 @@
 	}
 	.bar {
 		width: 100%;
-		border-radius: 4px 4px 2px 2px;
+		border-radius: 6px;
 	}
 	.value {
 		font-size: 11px;
-		color: rgb(160, 163, 175);
-		margin-bottom: 2px;
+				margin-bottom: 2px;
 	}
 	.curve-frame {
 		position: relative;
@@ -305,8 +399,7 @@
 		min-width: 0;
 		text-align: center;
 		font-size: 11px;
-		color: rgb(160, 163, 175);
-		white-space: nowrap;
+				white-space: nowrap;
 		overflow: hidden;
 	}
 	/* Les rangs ne s'étirent pas : une case reste carrée. */

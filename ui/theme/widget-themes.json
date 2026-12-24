@@ -1,0 +1,363 @@
+[
+	{
+		"name": "night",
+		"hint": "sleep, moon, stars, evening",
+		"bright": false,
+		"background": [
+			"#16224f"
+		],
+		"angle": 0,
+		"text": "#fdf3e3",
+		"muted": "#aab6e2",
+		"accent": "#fbe3b8",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb3ab",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#8ea2ff"
+	},
+	{
+		"name": "ocean",
+		"hint": "water, swimming, sea, travel",
+		"bright": false,
+		"background": [
+			"#075a86"
+		],
+		"angle": 0,
+		"text": "#f3fbff",
+		"muted": "#c2e4f5",
+		"accent": "#7fe4ff",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb9b2",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#ffd36b"
+	},
+	{
+		"name": "cobalt",
+		"hint": "weather, flights, football, news",
+		"bright": false,
+		"background": [
+			"#1a49c2"
+		],
+		"angle": 0,
+		"text": "#ffffff",
+		"muted": "#d6e2ff",
+		"accent": "#ffe066",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb6ae",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#bcd4ff"
+	},
+	{
+		"name": "indigo",
+		"hint": "facts, science, space, music",
+		"bright": false,
+		"background": [
+			"#3a2ba6"
+		],
+		"angle": 0,
+		"text": "#ffffff",
+		"muted": "#d5cfff",
+		"accent": "#ffe08a",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb3ab",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#c4b5ff"
+	},
+	{
+		"name": "forest",
+		"hint": "nature, countdowns, money saved, games",
+		"bright": false,
+		"background": [
+			"#0f5f3c"
+		],
+		"angle": 0,
+		"text": "#f5fff8",
+		"muted": "#bfe8cf",
+		"accent": "#c8f75a",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb3ab",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#ffd36b"
+	},
+	{
+		"name": "lagoon",
+		"hint": "health, calm, breathing, cycling",
+		"bright": false,
+		"background": [
+			"#0a5558"
+		],
+		"angle": 0,
+		"text": "#f0fffc",
+		"muted": "#aee3dc",
+		"accent": "#62f0cf",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb3ab",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#ffd36b"
+	},
+	{
+		"name": "plum",
+		"hint": "reading, films, scores, night out",
+		"bright": false,
+		"background": [
+			"#56196b"
+		],
+		"angle": 0,
+		"text": "#fdf5ff",
+		"muted": "#e2c0ee",
+		"accent": "#f5a8ff",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb3ab",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#ffcf6b"
+	},
+	{
+		"name": "berry",
+		"hint": "streaks, habits, love, birthdays",
+		"bright": false,
+		"background": [
+			"#ad1f52"
+		],
+		"angle": 0,
+		"text": "#fff5f7",
+		"muted": "#fddae4",
+		"accent": "#ffc7be",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffc6c0",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#ffe08a"
+	},
+	{
+		"name": "ember",
+		"hint": "training, cooking, fire",
+		"bright": false,
+		"background": [
+			"#a83210"
+		],
+		"angle": 0,
+		"text": "#fff8f2",
+		"muted": "#ffe0cf",
+		"accent": "#ffcf70",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffc6c0",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#ffe9b0"
+	},
+	{
+		"name": "ink",
+		"hint": "code, status, words, anything formal",
+		"bright": false,
+		"background": [
+			"#1c1d23"
+		],
+		"angle": 0,
+		"text": "#f6f6f4",
+		"muted": "#a9abb3",
+		"accent": "#dcf763",
+		"ok": "#8fe8ae",
+		"warn": "#ffd27a",
+		"danger": "#ffb3ab",
+		"track": "#ffffff2e",
+		"surface": "#ffffff17",
+		"line": "#ffffff2e",
+		"accent-2": "#ffb454"
+	},
+	{
+		"name": "taxi",
+		"hint": "boarding, transport, deadlines",
+		"bright": true,
+		"background": [
+			"#ffd21f"
+		],
+		"angle": 0,
+		"text": "#17140a",
+		"muted": "#5a4a00",
+		"accent": "#17140a",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#a3260f"
+	},
+	{
+		"name": "lemon",
+		"hint": "to-dos, reminders, mornings",
+		"bright": true,
+		"background": [
+			"#ffe873"
+		],
+		"angle": 0,
+		"text": "#2a2204",
+		"muted": "#6a5710",
+		"accent": "#6b4e00",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#5524c9"
+	},
+	{
+		"name": "lime",
+		"hint": "energy, sport, scores",
+		"bright": true,
+		"background": [
+			"#d5f73d"
+		],
+		"angle": 0,
+		"text": "#1a2204",
+		"muted": "#485a0a",
+		"accent": "#1a2204",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#5b2bd6"
+	},
+	{
+		"name": "coral",
+		"hint": "opening hours, food, warm days",
+		"bright": true,
+		"background": [
+			"#ff9d86"
+		],
+		"angle": 0,
+		"text": "#3d0f05",
+		"muted": "#6e2213",
+		"accent": "#8c1c06",
+		"ok": "#125127",
+		"warn": "#703800",
+		"danger": "#8e1414",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#4a1a7a"
+	},
+	{
+		"name": "lilac",
+		"hint": "plans, messages, study, design",
+		"bright": true,
+		"background": [
+			"#d2c1fb"
+		],
+		"angle": 0,
+		"text": "#1f1147",
+		"muted": "#4f3c86",
+		"accent": "#4419c4",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#a11954"
+	},
+	{
+		"name": "rose",
+		"hint": "gifts, weddings, self care",
+		"bright": true,
+		"background": [
+			"#ffcbd9"
+		],
+		"angle": 0,
+		"text": "#470b21",
+		"muted": "#80294b",
+		"accent": "#b0124a",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#5524c9"
+	},
+	{
+		"name": "ice",
+		"hint": "winter, clocks, orders, clean lists",
+		"bright": true,
+		"background": [
+			"#cfe8f7"
+		],
+		"angle": 0,
+		"text": "#07283c",
+		"muted": "#2c546d",
+		"accent": "#1450c8",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#b0124a"
+	},
+	{
+		"name": "cream",
+		"hint": "recipes, letters, quotes, books",
+		"bright": true,
+		"background": [
+			"#f3ead2"
+		],
+		"angle": 0,
+		"text": "#262015",
+		"muted": "#665a41",
+		"accent": "#a63c10",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#1d5fbf"
+	},
+	{
+		"name": "snow",
+		"hint": "charts, news, briefs, clean numbers",
+		"bright": true,
+		"background": [
+			"#fbfbf9"
+		],
+		"angle": 0,
+		"text": "#17171a",
+		"muted": "#5f6068",
+		"accent": "#ba530a",
+		"ok": "#145c2c",
+		"warn": "#7a3d00",
+		"danger": "#a01717",
+		"track": "#00000021",
+		"surface": "#00000012",
+		"line": "#00000026",
+		"accent-2": "#1450c8"
+	}
+]

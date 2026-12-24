@@ -828,6 +828,14 @@ avant le prototype ».
     une fois par jour et le dit, sans télécharger ; il ne redémarre jamais
     seul. Revenir en arrière coupe le téléchargement automatique. Voir
     [mises-a-jour.md](mises-a-jour.md).
+68. **Un widget a l'air de son sujet.** Maxence trouvait les widgets bien
+    moins beaux que ceux de Claude (24 décembre 2026). Une carte choisit un
+    thème (une couleur franche en aplat), un décor, une police et des
+    illustrations dans des listes fermées : toujours des données, jamais du
+    code. Le cœur vérifie le contraste sur la couleur choisie et conseille
+    l'agent quand la carte est terne. Écarté : des couleurs libres seules
+    (essai : des gradients sombres qui se ressemblent) et des images
+    envoyées par l'app. Voir [widgets.md](widgets.md).
 
 ## Choix faits en posant le squelette
 

@@ -81,6 +81,8 @@ const NUMBER_KEYS: &[&str] = &[
     "highlight",
     "at",
     "angle",
+    "steps",
+    "goal",
 ];
 /// Les propriétés de carte qui sont des objets ou des listes.
 const STRUCT_KEYS: &[&str] = &["view", "views", "relevance", "timeline", "items", "actions"];
@@ -322,6 +324,60 @@ fn agent_card(card: &Value, now: u64) -> (Result<PreviewCard, Vec<String>>, Vec<
     (r, fixed)
 }
 
+/// Ce qui manque à une carte valide pour avoir de l'allure : une couleur,
+/// une forme qui montre, un héros, une vue pensée pour les petites tailles.
+/// Des conseils pour l'agent, jamais un refus.
+fn design_notes(c: &PreviewCard) -> Vec<String> {
+    fn any(v: &Value, test: &dyn Fn(&Value) -> bool) -> bool {
+        test(v)
+            || v.get("children")
+                .and_then(Value::as_array)
+                .is_some_and(|k| k.iter().any(|x| any(x, test)))
+    }
+    let kind = |v: &Value, names: &[&str]| v["type"].as_str().is_some_and(|t| names.contains(&t));
+    let size = |v: &Value| v["size"].as_f64().unwrap_or(0.0);
+    let views: Vec<(String, &Value)> = c
+        .view
+        .iter()
+        .map(|v| ("view".to_owned(), v))
+        .chain(c.views.iter().map(|(s, v)| (format!("views.{s}"), v)))
+        .collect();
+    let mut notes = Vec::new();
+    if c.theme.is_none() && !views.iter().any(|(_, v)| v.get("background").is_some()) {
+        notes.push("theme: none, so the widget is gray; pick the one that fits the subject".into());
+    }
+    if views.is_empty() {
+        notes.push("view: none, so only the simple card shows; draw one with bricks".into());
+    }
+    for (path, v) in &views {
+        let shows = |x: &Value| {
+            kind(x, &["art", "ring", "chart", "dots", "bar", "path"])
+                || (kind(x, &["icon"]) && size(x) >= 28.0)
+                // Une plaque de couleur posée sur la carte (une porte, un score).
+                || (kind(x, &["stack"])
+                    && !std::ptr::eq(x, *v)
+                    && x["background"].as_str().is_some_and(|b| b != "surface"))
+        };
+        if !any(v, &shows) {
+            notes.push(format!(
+                "{path}: only words; add the shape that shows the fact (art, chart, ring, dots, bar with steps)"
+            ));
+        }
+        if !any(v, &|x| {
+            (kind(x, &["text", "time"]) && size(x) >= 34.0)
+                || (kind(x, &["art"]) && size(x) >= 90.0)
+        }) {
+            notes.push(format!(
+                "{path}: no hero; make the one thing to read 40 to 80 px"
+            ));
+        }
+    }
+    if c.view.is_some() && !c.views.contains_key("S") {
+        notes.push("views.S: missing; the small size needs its own simpler view".into());
+    }
+    notes
+}
+
 /// Une clé `item` ou `action` n'importe où dans la carte (lignes, lignes
 /// d'un instant de la timeline, briques).
 fn touches(v: &Value) -> bool {
@@ -476,6 +532,12 @@ impl Core {
                         "the simple card (title, value, caption, items)".into()
                     }
                 };
+                let design = design_notes(&c);
+                let next = if design.is_empty() {
+                    "The card is fine: call widget_save now with this same card (the corrections above are applied again)."
+                } else {
+                    "The card is valid but plain: fix each design note, check once more, then call widget_save."
+                };
                 let bytes = serde_json::to_vec(&c).map(|b| b.len()).unwrap_or(0);
                 Ok(output(json!({
                     "ok": true,
@@ -483,8 +545,9 @@ impl Core {
                     "bytes": bytes,
                     "fixed": fixed,
                     "now_ms": now,
-                    "next": "The card is fine: call widget_save now with this same card (the corrections above are applied again).",
-                    "note": "S is 1 column by 1 row (about 230×180 px), M is 2 columns (about 480×180 px), L is 2 columns by 2 rows (about 480×380 px)."
+                    "design": design,
+                    "next": next,
+                    "note": "S is about 370×185 px, M about 760×185 px, L about 760×385 px."
                 })))
             }
         }
@@ -721,8 +784,10 @@ mod lenient_tests {
             let text = block.split("```").next().unwrap();
             let card: Value = serde_json::from_str(text).unwrap();
             let (r, fixed) = agent_card(&card, NOW);
-            r.unwrap_or_else(|f| panic!("exemple {n} : {f:?}"));
+            let card = r.unwrap_or_else(|f| panic!("exemple {n} : {f:?}"));
             assert!(fixed.is_empty(), "exemple {n} : {fixed:?}");
+            let notes = design_notes(&card);
+            assert!(notes.is_empty(), "exemple {n} : {notes:?}");
             n += 1;
         }
         assert!(n >= 3);
