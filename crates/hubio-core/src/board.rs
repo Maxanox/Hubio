@@ -70,7 +70,7 @@ const DOC_BYTES: usize = 256 * 1024;
 /// Tiles shown at most.
 const MAX_TILES: usize = 9;
 /// Hubs the Home looks into.
-const MAX_GLANCES: usize = 12;
+const MAX_GLANCES: usize = 60;
 /// Files understood kept in memory.
 const KEPT: usize = 128;
 
@@ -1258,6 +1258,16 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
                     say(format!("{waiting} of {all} still open"), "plain", &t.id);
                 }
             }
+            BlockKind::Offers => {
+                let prices = t.data["prices"].as_array().map_or(&[][..], Vec::as_slice);
+                if let Some(limit) = t.data["limit"].as_f64() {
+                    let fit = prices.iter().filter(|o| o["price"].as_f64() <= Some(limit));
+                    let (fit, all) = (fit.count(), prices.len());
+                    say(format!("{fit} of {all} within budget"), "plain", &t.id);
+                } else {
+                    say(format!("{} to choose from", prices.len()), "plain", &t.id);
+                }
+            }
             _ => {}
         }
     }
@@ -1296,7 +1306,14 @@ fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
     let owed = tiles.iter().find_map(|t| {
         let late = late_names(&t.data);
         (t.block.kind == BlockKind::States && !late.is_empty()).then(|| {
-            json!({"text": late.join(", "), "late": true,
+            let unit = t.data["unit"].as_str().unwrap_or_default();
+            let sum = amount_of(&t.data, "late").map(|n| money(n, unit));
+            let table = title_of(t);
+            let of = match sum {
+                Some(sum) => format!("{table}, {sum} in all"),
+                None => table,
+            };
+            json!({"text": late.join(", "), "late": true, "of": of,
                    "path": t.block.member.as_ref().map(|m| &m.target)})
         })
     });
@@ -2065,7 +2082,9 @@ impl Core {
             .collect();
         if let Some(first) = first {
             if g["first"]["late"] == true {
-                return Some((-1, format!("Late in “{name}”: {first}")));
+                let of = g["first"]["of"].as_str();
+                let of = of.map_or(String::new(), |of| format!(" ({of})"));
+                return Some((-1, format!("Late in “{name}”{of}: {first}")));
             }
             if let Some(by) = by.filter(|by| days_to(now, *by) <= 14) {
                 let day = date(by).format("%A %-d %B");
