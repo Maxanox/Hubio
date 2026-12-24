@@ -228,7 +228,7 @@ export type PageAsk = {
 	| { kind: 'dialog'; what: 'alert' | 'confirm' | 'prompt'; message: string; value: string | null }
 	| { kind: 'files'; multiple: boolean; endings: string[] }
 	| { kind: 'color'; value: string }
-	| { kind: 'sign_in'; host: string }
+	| { kind: 'sign_in'; host: string; wrong: boolean }
 );
 
 export type MachineSetting = 'volume' | 'brightness' | 'muted' | 'wifi' | 'network' | 'power';

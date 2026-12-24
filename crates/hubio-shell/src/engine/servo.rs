@@ -341,6 +341,8 @@ struct State {
     visit: Cell<Option<FloatArea>>,
     /// What the pages ask the person, until they answer.
     asks: Rc<Asks>,
+    /// Questions of pages that are not on screen yet.
+    held: RefCell<Vec<ViewCommand>>,
     /// The part of the window where the home page is over everything, and
     /// how much the rest darkens.
     popup: Cell<Option<PopupArea>>,
@@ -840,6 +842,11 @@ impl State {
                     self.apps.borrow_mut().retain(|(i, _)| *i != id);
                     self.visible.borrow_mut().retain(|i| *i != id);
                     self.left(id);
+                    views.downloads.closed(id);
+                    self.asks.take_back(id);
+                    for ask in self.asks.closed(id) {
+                        views.command(ViewCommand::PageAskGone(ask));
+                    }
                     let mut seen = views.closed_seen(id);
                     // A page of a hub's Web tab: closed in the core's list
                     // too (whoever closed it: the sidebar, Ctrl+W, the page
@@ -960,10 +967,19 @@ impl State {
                     }
                 }
                 ViewCommand::PageAsk { view, mut ask, at } => {
-                    // Asked by a page nobody sees: closed, as if the person
-                    // had closed it.
+                    let id = ask["ask"].as_u64().unwrap_or(0);
+                    if !self.asks.waits(id) {
+                        continue;
+                    }
+                    // Asked by a page nobody sees (or not yet: a site may ask
+                    // for a password before its page is on screen). A question
+                    // waits for it to be seen; what follows a click closes.
                     if view != 0 && !self.visible.borrow().contains(&view) {
-                        if let Some(id) = ask["ask"].as_u64() {
+                        if matches!(ask["kind"].as_str(), Some("dialog" | "sign_in")) {
+                            self.held
+                                .borrow_mut()
+                                .push(ViewCommand::PageAsk { view, ask, at });
+                        } else {
                             self.asks.answer(id, None, |_| None);
                         }
                         continue;
@@ -1101,6 +1117,9 @@ impl State {
             if *visible != wanted {
                 *visible = wanted;
                 changed = true;
+                for ask in self.held.take() {
+                    views.command(ask);
+                }
             }
         }
         if self.beside.replace(beside) != beside {
@@ -3006,6 +3025,7 @@ impl ApplicationHandler<WakerEvent> for App {
             worked_beside: Cell::new(false),
             visit: Cell::new(None),
             asks: Rc::default(),
+            held: RefCell::default(),
             popup: Cell::new(None),
             find_bar: Cell::new(None),
             wheel: Cell::new(0.0),

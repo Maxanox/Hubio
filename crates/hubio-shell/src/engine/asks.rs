@@ -9,6 +9,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
+use std::time::Instant;
 
 use serde_json::{Value, json};
 use servo::{
@@ -62,6 +63,8 @@ pub struct Asks {
     pub opened: RefCell<Vec<WebView>>,
     /// The copies of files given to each view, gone with it.
     given: RefCell<Vec<(u64, PathBuf)>>,
+    /// The last name and password given: from where, to which site, when.
+    signed_in: RefCell<Option<(u64, String, Instant)>>,
 }
 
 /// Each copy has a folder of its own.
@@ -205,10 +208,13 @@ impl Asks {
 
     /// The server of a page asks for a name and a password.
     pub fn sign_in(&self, view: u64, request: AuthenticationRequest) -> Told {
-        let ask = json!({
-            "kind": "sign_in",
-            "host": request.url().host_str().unwrap_or_default(),
-        });
+        let host = request.url().host_str().unwrap_or_default().to_owned();
+        // Asked again right after an answer: it was not the right one.
+        let wrong = self
+            .signed_in
+            .take()
+            .is_some_and(|(v, h, at)| v == view && h == host && at.elapsed().as_secs() < 20);
+        let ask = json!({ "kind": "sign_in", "host": host, "wrong": wrong });
         self.keep(view, None, Asked::SignIn(request), ask, None)
     }
 
@@ -256,6 +262,11 @@ impl Asks {
 
     /// The person's answer (`None`: closed without choosing). `file` finds
     /// a file of theirs from its `~/` path.
+    /// Nobody answered it yet, and its page is still there.
+    pub fn waits(&self, ask: u64) -> bool {
+        self.waiting.borrow().iter().any(|w| w.id == ask)
+    }
+
     /// These copies were made for the view that asked.
     pub fn give(&self, ask: u64, copies: impl Iterator<Item = PathBuf>) {
         let view = self
@@ -378,7 +389,11 @@ impl Asks {
                 }
                 c.submit();
             }
-            (Asked::SignIn(r), Some(_)) => r.authenticate(text("name"), text("password")),
+            (Asked::SignIn(r), Some(_)) => {
+                let host = r.url().host_str().unwrap_or_default().to_owned();
+                *self.signed_in.borrow_mut() = Some((found.view, host, Instant::now()));
+                r.authenticate(text("name"), text("password"));
+            }
             // Closed: what Servo answers when the request is dropped (no
             // choice, « Cancel », no password).
             (_, None) => {}

@@ -249,7 +249,10 @@ pub fn uploads() -> Result<PathBuf, String> {
     if dir.is_none() {
         forget_old_uploads();
         let prefix = format!("{UPLOADS_NAME}{}-", std::process::id());
-        let made = tempfile::Builder::new().prefix(&prefix).tempdir();
+        let made = tempfile::Builder::new()
+            .prefix(&prefix)
+            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .tempdir();
         *dir = Some(made.map_err(|e| format!("no folder to prepare the file in: {e}"))?);
     }
     Ok(dir.as_ref().expect("just made").path().to_owned())

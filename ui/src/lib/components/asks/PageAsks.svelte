@@ -381,7 +381,9 @@
 				}}
 			>
 				<p class="from">Sign in to {a.host}</p>
-				<p class="message">This site asks for a name and a password. They go to {a.host} only.</p>
+				<p class="message">
+					{a.wrong ? 'The site didn’t accept that name and password. Try again.' : `This site asks for a name and a password. They go to ${a.host} only.`}
+				</p>
 				<input class="hb-input" bind:value={name} placeholder="Name" aria-label="Name" autocomplete="off" {@attach focus} />
 				<input class="hb-input" type="password" bind:value={password} placeholder="Password" aria-label="Password" />
 				<div class="end">
