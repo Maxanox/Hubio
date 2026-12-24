@@ -125,7 +125,8 @@ struct Demo {
     /// Real model: `gemma` starts a local Gemma 4 E2B with llama-server (both
     /// downloaded on first use), or the URL of a running llama-server
     /// (http://127.0.0.1:8080, started with --jinja) or unix:/path.sock, or
-    /// a cloud provider (gemini, mistral, groq, or gemini:<model>) with the
+    /// a cloud provider (gemini, groq, mistral, anthropic, openai, openrouter,
+    /// custom, or gemini:<model>) with the
     /// key saved in Settings › Cloud provider, or `simulated` for a scripted
     /// model that plays a few known requests. Kept for the next demos:
     /// without it, the demo reuses the previous one (simulated the first time).
