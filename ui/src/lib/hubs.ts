@@ -51,6 +51,8 @@ export interface HubSummary {
 	tasks: number;
 	live_tasks: number;
 	grants: number;
+	/** The last things put in it, the newest first. */
+	inside?: HubMember[];
 }
 
 /** Un hub en entier (`get_hub`). */

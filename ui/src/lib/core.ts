@@ -1009,6 +1009,8 @@ export interface HomeBrief {
   task: number;
   /** Écrit à la demande de l'utilisateur. */
   asked?: boolean;
+  /** The approvals that waited when it was written. */
+  approvals?: number[];
 }
 /** Le dernier arrangement de Hubio, tant que l'utilisateur n'a pas répondu. */
 export interface HomeChange {

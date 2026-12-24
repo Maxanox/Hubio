@@ -8,6 +8,7 @@
 	import { atOf, dayName, draftFrom, hour, isLate, repeatText, REPEATS, sameDay, whenText } from '#lib/agenda.js';
 	import { readWhen } from '#lib/when.js';
 	import type { AgendaItem, AgendaRepeat } from '#lib';
+	import { n } from '#lib/svg-number.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import RepeatIcon from '@lucide/svelte/icons/repeat';
@@ -48,6 +49,8 @@
 							: hour(at)
 					: whenText(at, !!item.all_day, end, session.now)
 	);
+	/** The same thing may be on several pages kept ready: each its icons. */
+	const number = n();
 	const hub = $derived(item.hub ? memo.hubs.find((h) => h.id === item.hub)?.name : undefined);
 
 	// ---- Changing it
@@ -109,16 +112,16 @@
 			title={item.done_ms ? 'Not done after all' : 'Done'}
 			onclick={tick}
 		>
-			{#if item.done_ms}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="done-{item.id}" />
-			{:else if item.kind === 'event'}<CalendarIcon class="size-3.5" color={ink.accent} data-n="event-{item.id}" />{/if}
+			{#if item.done_ms}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="done-{number}" />
+			{:else if item.kind === 'event'}<CalendarIcon class="size-3.5" color={ink.accent} data-n="event-{number}" />{/if}
 		</button>
 		<svelte:element this={plain ? 'span' : 'button'} class="what" role={plain ? undefined : 'button'} onclick={plain ? undefined : ontoggle}>
 			<span class="name">{item.title}</span>
 			{#if item.note && !plain && !open}<span class="note">{item.note}</span>{/if}
 		</svelte:element>
-		{#if hub && !plain}<span class="hb-chip"><LayersIcon class="size-3" color={ink.muted} data-n="hub-{item.id}" /> {hub}</span>{/if}
-		{#if item.repeat && at}<span class="mini" title={repeatText(item.repeat, at)}><RepeatIcon class="size-3" color={ink.faint} data-n="rep-{item.id}" /></span>{/if}
-		{#if item.by === 'hubio' && !plain}<span class="mini" title="Added by Hubio"><SparklesIcon class="size-3" color={ink.accent} data-n="by-{item.id}" /></span>{/if}
+		{#if hub && !plain}<span class="hb-chip"><LayersIcon class="size-3" color={ink.muted} data-n="hub-{number}" /> {hub}</span>{/if}
+		{#if item.repeat && at}<span class="mini" title={repeatText(item.repeat, at)}><RepeatIcon class="size-3" color={ink.faint} data-n="rep-{number}" /></span>{/if}
+		{#if item.by === 'hubio' && !plain}<span class="mini" title="Added by Hubio"><SparklesIcon class="size-3" color={ink.accent} data-n="by-{number}" /></span>{/if}
 		{#if live}<span class="when now">now</span>{:else if when}<span class={['when', late && 'late']}>{when}</span>{/if}
 	</div>
 	{#if open}

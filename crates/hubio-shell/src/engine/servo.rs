@@ -1655,7 +1655,10 @@ impl State {
                 ShortcutAction::Chat => self.ask("chat"),
                 ShortcutAction::Web => self.ask("web"),
                 ShortcutAction::Settings => self.ask("settings"),
-                ShortcutAction::Home => views.home(),
+                ShortcutAction::Home => {
+                    views.home();
+                    self.tell_home("__hubioHome", &serde_json::Value::Null);
+                }
                 ShortcutAction::NextWindow => views.next(),
                 ShortcutAction::CloseApp => views.close_focused(),
                 ShortcutAction::Float => views.toggle_float(),

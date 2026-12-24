@@ -2182,7 +2182,7 @@ impl Core {
             Request::AppUntagDoc { app, hub, path } => {
                 Response::ok(self.app_untag_doc(&app, &hub, &path)?)
             }
-            Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
+            Request::ListHubs { archived } => Response::ok(self.hub_cards(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub_view(&id)?),
             Request::ClearConversation { hub } => {
                 Response::ok(self.clear_conversation(Self::actor(peer), hub.as_deref())?)

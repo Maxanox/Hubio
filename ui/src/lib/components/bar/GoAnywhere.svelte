@@ -12,6 +12,7 @@
 	import { memo } from '#lib/memo.js';
 	import { hubs } from '#lib/hubs.js';
 	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
+	import { shell } from '#lib/shell.js';
 	import { windows } from '#lib/floating.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -68,7 +69,7 @@
 	/** What is running: open apps (with what Pulse says about them), and threads at work. */
 	const running = $derived.by((): MenuRow[] => {
 		const rows: MenuRow[] = [];
-		const views = windows.list.filter((w) => !w.home && !w.guest);
+		const views = windows.list.filter((w) => !w.home);
 		const seen = new Set<string>();
 		for (const w of views) {
 			// A hub's Web pages: one row for its Web tab.
@@ -83,6 +84,10 @@
 					icon: GlobeIcon,
 					right: n === 1 ? '1 page' : `${n} pages`
 				});
+				continue;
+			}
+			if (w.guest) {
+				rows.push({ id: `w:${w.id}`, label: w.title || w.app_id || 'Untitled', icon: AppWindowIcon, right: 'open' });
 				continue;
 			}
 			const key = `${w.app_id}|${w.hub ?? ''}|${w.open ?? ''}`;
@@ -199,6 +204,13 @@
 		if (k === 'o' && v === 'settings') {
 			breadcrumb.pass();
 			session.openSettings();
+			return;
+		}
+		// A Linux app has its own window: the compositor brings it in front.
+		const guest = k === 'w' && windows.list.find((x) => String(x.id) === v && x.guest);
+		if (guest) {
+			breadcrumb.close();
+			shell.focus(guest.id).catch(() => {});
 			return;
 		}
 		// Going where you already are: the hidden app comes back, nothing else.

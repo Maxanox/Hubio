@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 
 use crate::core::{Core, now_ms};
 use crate::journal::blob_ref;
-use crate::protocol::TaskId;
+use crate::protocol::{RequestId, TaskId};
 
 const STATE_FILE: &str = "home.json";
 const MAX_BLOCKS: usize = 24;
@@ -275,6 +275,10 @@ pub struct Brief {
     /// « Write the brief » est coupé.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asked: bool,
+    /// The approvals that waited when it was written: once one is answered,
+    /// what it says of them is no longer true.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvals: Vec<RequestId>,
 }
 
 /// Le dernier arrangement de Hubio, montré sur le Home tant que
@@ -1000,9 +1004,16 @@ impl Core {
             json!({"move_and_resize": true, "add_and_hide": true, "write_brief": true,
                    "note": "the user asked you: do what they asked; pinned blocks still never move"})
         };
+        let waiting = self.waiting_requests();
         let brief = self.home.brief.as_ref().map(|b| {
-            json!({"headline": b.headline, "subline": b.subline, "points": b.points,
-                   "written": ago(now, b.updated_ms)})
+            let mut v = json!({"headline": b.headline, "subline": b.subline, "points": b.points,
+                   "written": ago(now, b.updated_ms)});
+            if b.approvals.iter().any(|r| !waiting.contains(r)) {
+                v["out_of_date"] = json!(
+                    "an approval it was written with is answered: the user no longer sees it"
+                );
+            }
+            v
         });
         let output = json!({
             "now": local.describe(),
@@ -1041,6 +1052,14 @@ impl Core {
             }
             _ => false,
         }
+    }
+
+    fn waiting_requests(&self) -> Vec<RequestId> {
+        self.requests
+            .iter()
+            .filter(|(_, (_, s))| matches!(s, crate::protocol::RequestState::Pending { .. }))
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// Les faits d'un brief : threads (avec leur avancement), ce qui attend
@@ -1108,11 +1127,7 @@ impl Core {
                 })
             })
             .collect();
-        let approvals = self
-            .requests
-            .values()
-            .filter(|(_, s)| matches!(s, crate::protocol::RequestState::Pending { .. }))
-            .count();
+        let approvals = self.waiting_requests().len();
         let mut hubs: Vec<&crate::hubs::Hub> =
             self.hubs.hubs.values().filter(|h| !h.archived).collect();
         hubs.sort_by_key(|h| std::cmp::Reverse(h.updated_ms));
@@ -1277,6 +1292,7 @@ impl Core {
             task,
             op: op.to_owned(),
             asked: !scheduled,
+            approvals: self.waiting_requests(),
         });
         self.save_home()
             .map_err(|e| ToolError::Failed(e.to_string()))?;

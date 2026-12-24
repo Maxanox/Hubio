@@ -339,8 +339,15 @@
 		breadcrumb.openTabMenu();
 	}
 	$effect(() => {
-		const w = window as unknown as { __hubioAnywhere?: () => void; __hubioAddTab?: () => void };
+		const w = window as unknown as { __hubioAnywhere?: () => void; __hubioAddTab?: () => void; __hubioHome?: () => void };
 		w.__hubioAddTab = addTab;
+		// The Home shortcut: the shell brought the home page in front.
+		w.__hubioHome = () => {
+			if (session.modal) session.closeWithoutReturn();
+			if (session.settingsModal) session.closeSettings();
+			breadcrumb.close(false);
+			if (page.route.id !== '/') void goto(resolve('/'));
+		};
 		w.__hubioAnywhere = async () => {
 			if (session.modal) session.closeModal();
 			if (session.settingsModal) session.closeSettings();
@@ -350,6 +357,7 @@
 		return () => {
 			delete w.__hubioAnywhere;
 			delete w.__hubioAddTab;
+			delete w.__hubioHome;
 		};
 	});
 

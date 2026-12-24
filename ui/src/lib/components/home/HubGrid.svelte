@@ -3,18 +3,32 @@
 	// projet), avec ce qu'il contient, ce qui y tourne et ce qui y attend ton
 	// accord. « Nouveau » en crée un sur place.
 	import { resolve } from '$app/paths';
-	import type { HubSummary } from '#lib/hubs.js';
+	import type { WebPageRecord } from '#lib';
+	import { memberName, type HubSummary, type NameOf } from '#lib/hubs.js';
+	import { agenda } from '#lib/agenda.svelte.js';
+	import { sections, whenText } from '#lib/agenda.js';
+	import { nameOf } from '#lib/files.js';
+	import { session } from '#lib/session.svelte.js';
 	import HubIcon from '../hub/HubIcon.svelte';
+	import AppIcon from './AppIcon.svelte';
+	import FileIcon from '../files/FileIcon.svelte';
+	import CalendarIcon from '@lucide/svelte/icons/calendar';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import { ink } from '#lib/palette.svelte.js';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { n } from '../hub/Block.svelte';
 
 	let {
 		hubs,
+		pages,
+		name: nameOfApp,
 		pending,
 		oncreate
 	}: {
 		hubs: HubSummary[];
+		/** The Web pages of all of them. */
+		pages: WebPageRecord[];
+		name: NameOf;
 		/** Les accords en attente, par hub. */
 		pending: Record<string, number>;
 		/** Crée un hub ; rend un message d'erreur, ou rien. */
@@ -43,6 +57,20 @@
 			description = '';
 		}
 	}
+
+	$effect(() => agenda.follow());
+	/** What comes first in each hub. */
+	const next = $derived.by(() => {
+		const first: Record<string, { title: string; when: string }> = {};
+		for (const s of sections(agenda.items, session.now)) {
+			if (s.id === 'done') continue;
+			for (const i of s.items)
+				if (i.hub && !first[i.hub])
+					first[i.hub] = { title: i.title, when: i.at_ms === undefined ? '' : whenText(new Date(i.at_ms), !!i.all_day, null, session.now) };
+		}
+		return first;
+	});
+	const pagesOf = (id: string) => pages.filter((p) => p.hub === id).length;
 
 	const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 </script>
@@ -107,16 +135,27 @@
 							<span class="hb-chip warn approval"><span class="point"></span>{plural(pending[h.id], 'approval')}</span>
 						{/if}
 					</span>
+					{#if h.inside?.length}
+						<span class="inside">
+							{#each h.inside as m (m.kind + m.target)}
+								<span class="thing">
+									{#if m.kind === 'app' || m.kind === 'view' || m.kind === 'agent'}
+										<AppIcon id={m.target.split('#')[0]} kind={m.kind === 'agent' ? 'agent' : 'app'} size="xs" />
+									{:else}
+										<FileIcon entry={{ path: m.target, name: nameOf(m.target), dir: !/\.[^./]+$/.test(m.target), size: 0, modified_ms: 0, id: m.target }} />
+									{/if}
+									<span class="what">{memberName(m, nameOfApp)}</span>
+								</span>
+							{/each}
+						</span>
+					{/if}
 					<span class="meta">
-						{plural(h.members, 'resource')}
-						<span class="sep">·</span>
-						{#if h.live_tasks > 0}
-							{h.live_tasks} running
-						{:else if h.tasks > 0}
-							{plural(h.tasks, 'task')}, nothing running
-						{:else}
-							no tasks
+						{#if next[h.id]}
+							<span class="fact next"><CalendarIcon class="size-3.5" color={ink.accent} data-n={n()} /><span class="what">{next[h.id].title}</span>{next[h.id].when}</span>
 						{/if}
+						{#if h.live_tasks > 0}<span class="fact live"><span class="point"></span>{h.live_tasks} at work</span>{/if}
+						{#if pagesOf(h.id)}<span class="fact"><GlobeIcon class="size-3.5" color={ink.faint} data-n={n()} />{plural(pagesOf(h.id), 'page')}</span>{/if}
+						{#if !next[h.id] && !h.live_tasks && !pagesOf(h.id) && !h.inside?.length}<span class="fact">Nothing in it yet</span>{/if}
 					</span>
 				</a>
 			{/each}
@@ -143,7 +182,7 @@
 	}
 	.tile-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
 		gap: 0.75rem;
 	}
 	.card {
@@ -202,11 +241,51 @@
 		border-radius: 999px;
 		background: var(--hb-warn);
 	}
+	.inside {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+	}
+	.thing {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-width: 0;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-2);
+	}
+	.what {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* At the bottom, whatever the height of its neighbours. */
 	.meta {
+		display: flex;
+		align-items: center;
+		gap: 0.875rem;
+		margin-top: auto;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.sep {
-		margin: 0 0.25rem;
+	.fact {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		flex: none;
+	}
+	.fact.next {
+		flex: 0 1 auto;
+		min-width: 0;
+	}
+	.fact.next .what {
+		color: var(--hb-text-2);
+	}
+	.live {
+		color: var(--hb-ok);
+	}
+	.live .point {
+		background: var(--hb-ok);
 	}
 </style>

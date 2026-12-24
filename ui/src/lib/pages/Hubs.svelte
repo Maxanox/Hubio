@@ -3,15 +3,13 @@
 	// (/hub), et les threads rangés par état. On parle à Hubio par-dessus
 	// n'importe quelle page (Super+K, #lib/components/modal). Les apps
 	// tournent dans le même moteur : le shell les affiche par-dessus la zone
-	// centrale (entre la barre système et le basculeur, qui restent visibles).
-	// Ctrl+Alt+H ou un clic sur la barre ramène ici.
+	// centrale. Un clic sur la barre ramène ici.
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-		import { core, shell, WEB_PAGE_APP, type Resolution, type WindowInfo } from '#lib';
+	import { core, shell, type Resolution, type WebPageRecord } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
-	import WindowDock from '#lib/components/home/WindowDock.svelte';
 	import HubGrid from '#lib/components/home/HubGrid.svelte';
 	import { hubs as hubsApi, pendingOf, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
@@ -23,15 +21,14 @@
 
 	// La barre système, les tâches, les accords et la conversation avec Hubio
 	// sont tenus par la session (le layout les sonde) ; la page ne lit en plus
-	// que les fenêtres et les hubs.
+	// que les hubs et leurs pages.
 	const now = $derived(session.now);
 	const tasks = $derived(session.tasks);
 	const pending = $derived(session.pending);
 	const hubio = $derived(session.hubio);
 	const threads = $derived(session.threads);
 	const name = session.name;
-	let windows: WindowInfo[] = $state(memo.windows);
-	let compositor = $state(memo.compositor);
+	let pages: WebPageRecord[] = $state.raw([]);
 	let error = $state('');
 	let hubs: HubSummary[] = $state(memo.hubs);
 	/** Le thread ouvert par-dessus l'accueil. */
@@ -59,16 +56,13 @@
 		await Promise.all([session.refresh(), poll()]);
 	}
 
-	/** Le sondage de la page : les fenêtres et les hubs (le reste, c'est la session). */
+	/** Le sondage de la page (le reste, c'est la session). */
 	async function poll() {
 		try {
-			const [w, h] = await Promise.all([shell.windows(), hubsApi.list().catch(() => [] as HubSummary[])]);
+			const [h, p] = await Promise.all([hubsApi.list(), core.webPages()]);
 			if (change('hubs', h)) hubs = memo.hubs = h;
 			declareZone();
-			if (change('windows', w)) {
-				windows = memo.windows = w.windows;
-				compositor = memo.compositor = w.available;
-			}
+			if (change('pages', p.open)) pages = p.open;
 		} catch (e) {
 			error = (e as Error).message;
 		}
@@ -85,32 +79,6 @@
 
 	async function resolveRequest(request: number, decision: Resolution) {
 		await core.resolve(request, decision).catch((e) => (error = (e as Error).message));
-		refresh();
-	}
-
-	/** Une app ouverte se rouvre comme partout : dans sa vue d'app seule
-	 *  (« Apps › Notes », /app), ou dans son hub si c'est une vue de hub. Pas
-	 *  par-dessus l'accueil, qui gardait sa barre Hubs | Apps et son basculeur. */
-	async function display(w: WindowInfo) {
-		// A Web page: its hub's Web tab, or Home's for a page without a hub.
-		if (w.app_id === WEB_PAGE_APP) {
-			if (w.hub) return void goto(resolve('/hub') + '?id=' + encodeURIComponent(w.hub) + '&tab=web');
-			return void goto(resolve('/web'));
-		}
-		if (w.hub) return void goto(resolve('/hub') + '?id=' + encodeURIComponent(w.hub));
-		if (!w.guest && w.app_id) return void goto(resolve('/app') + '?id=' + encodeURIComponent(w.app_id));
-		// Une app Linux invitée a sa propre fenêtre : le compositeur la passe devant.
-		await shell.focus(w.id).catch((e) => (error = (e as Error).message));
-		refresh();
-	}
-
-	async function close(w: WindowInfo) {
-		await shell.close(w.id).catch((e) => (error = (e as Error).message));
-		refresh();
-	}
-
-	async function goHome() {
-		await shell.home().catch((e) => (error = (e as Error).message));
 		refresh();
 	}
 
@@ -159,7 +127,7 @@
 	<div class="columns" bind:this={zone}>
 		<main class="main-part">
 			<div class="content">
-				<HubGrid {hubs} pending={waitingByHub} oncreate={createHub} />
+				<HubGrid {hubs} {pages} {name} pending={waitingByHub} oncreate={createHub} />
 				{#if error || session.error}<p class="error">{error || session.error}</p>{/if}
 			</div>
 		</main>
@@ -175,13 +143,6 @@
 		</aside>
 	</div>
 
-	<WindowDock
-		available={compositor}
-		{windows}
-		onfocus={display}
-		onclose={close}
-		onhome={goHome}
-	/>
 </div>
 
 {#if openTask}
@@ -197,7 +158,7 @@
 
 <style>
 	/* L'accueil : la barre système, puis Hubio au centre et les threads dans un
-	   panneau à droite, puis le basculeur. Chaque colonne défile à part. */
+	   panneau à droite. Chaque colonne défile à part. */
 	.desktop {
 		display: flex;
 		flex-direction: column;
@@ -224,7 +185,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2.5rem;
-		max-width: 44rem;
+		max-width: 64rem;
 		margin: 0 auto;
 		padding: 3rem 2rem;
 	}

@@ -719,6 +719,34 @@ impl Core {
         Value::Array(list.into_iter().map(|c| self.hub_summary(c)).collect())
     }
 
+    /// The hubs as their cards show them: with the last things put in each.
+    /// For the user only (an agent asks for one hub at a time).
+    pub fn hub_cards(&self, archived: bool) -> Value {
+        let mut list = self.list_hubs(archived);
+        for card in list.as_array_mut().into_iter().flatten() {
+            let Some(hub) = card["id"].as_str().and_then(|id| self.hubs.hubs.get(id)) else {
+                continue;
+            };
+            let mut inside: Vec<(u64, MemberKind, &str)> = hub
+                .docs
+                .iter()
+                .map(|d| (d.added_ms, MemberKind::Doc, d.path.as_str()))
+                .chain(
+                    hub.members
+                        .iter()
+                        .map(|m| (m.added_ms, m.kind, m.target.as_str())),
+                )
+                .collect();
+            inside.sort_by_key(|(at, ..)| std::cmp::Reverse(*at));
+            card["inside"] = inside
+                .iter()
+                .take(3)
+                .map(|(_, kind, target)| json!({"kind": kind, "target": target}))
+                .collect();
+        }
+        list
+    }
+
     /// Un hub en entier : membres, tâches, accords.
     pub fn get_hub(&self, id: &str) -> anyhow::Result<Value> {
         let c = self.hub(id)?;

@@ -21,7 +21,6 @@ export const memo: {
 	pending: PendingRequest[];
 	hubs: HubSummary[];
 	windows: WindowInfo[];
-	compositor: boolean;
 	store: StoreCatalog | null;
 } = {
 	system: null,
@@ -33,7 +32,6 @@ export const memo: {
 	pending: [],
 	hubs: [],
 	windows: [],
-	compositor: false,
 	store: null
 };
 

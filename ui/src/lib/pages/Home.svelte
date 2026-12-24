@@ -253,7 +253,9 @@
 	// ---- Le brief de Hubio, et ce qu'il fait du Home ----
 	const setting = $derived(home?.settings);
 	/** Le brief s'affiche tant que Hubio a le droit de l'écrire. */
-	const brief = $derived(home?.brief && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
+	/** What it says waits was answered since: what we know now instead. */
+	const answered = $derived(!!home?.brief?.approvals?.some((id) => !session.pending.some((p) => p.request === id)));
+	const brief = $derived(home?.brief && !answered && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
 	const MOMENTS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
 	const briefName = $derived(brief ? `${MOMENTS[brief.moment] ?? 'Your'} brief` : 'Today');
 	/** Le thread dont parle un point, au dernier état connu. */
