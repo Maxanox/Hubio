@@ -30,7 +30,7 @@ const page = (id: string, title: string, words: string): Command => ({
 const act = (id: string, title: string, words: string, sub?: string): Command => ({ id: 'do:' + id, title, words, sub, what: 'Do it' });
 
 const FIXED: Command[] = [
-	place('home', 'Home', 'start accueil'),
+	place('home', 'Home', 'start today accueil'),
 	place('agenda', 'Agenda', 'calendar events reminders routines calendrier rappels'),
 	place('files', 'Files', 'folders documents downloads pictures fichiers dossiers'),
 	place('hubs', 'Hubs', 'projects projets'),
@@ -43,6 +43,7 @@ const FIXED: Command[] = [
 	{ id: 'settings:', title: 'Settings', words: 'preferences options réglages paramètres', what: 'Open' },
 	page('models', 'Models', 'ai provider cloud key gemini mistral claude local modèles clé'),
 	page('safety', 'Safety', 'security approvals permissions strict balanced open sécurité accords'),
+	page('connected', 'Connected agents', 'mcp claude code desktop external token connect externes connectés'),
 	page('limits', 'Limits', 'agents threads steps minutes limites'),
 	page('memory', 'Memory', 'remember facts mémoire souvenirs'),
 	page('web', 'Web search', 'engine recherche moteur'),
@@ -52,7 +53,8 @@ const FIXED: Command[] = [
 	page('interface', 'Appearance', 'theme accent colour color backdrop wallpaper size scale apparence thème couleur fond taille'),
 	page('pulse', 'Pulse', 'notifications bar calm quiet hours barre'),
 	page('shortcuts', 'Keyboard shortcuts', 'keys raccourcis clavier'),
-	page('about', 'About Hubio', 'version update à propos'),
+	page('updates', 'Updates', 'update upgrade version mise à jour'),
+	page('about', 'About Hubio', 'version à propos'),
 	act('machine', 'This computer', 'sound volume brightness battery processor memory disk busy monitor son luminosité batterie mémoire disque moniteur sleep restart shut down éteindre redémarrer veille'),
 	act('wifi', 'Wi-Fi', 'wifi network internet connection réseau connexion'),
 	act('clipboard', 'Copied lately', 'clipboard history paste presse-papiers copier coller'),

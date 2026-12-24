@@ -21,6 +21,9 @@
 	import { hubIcon } from '../hub/HubIcon.svelte';
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import { PLACES, TOOLS } from './places.js';
+	import { findCommands } from '../modal/commands.js';
+	import { runCommand } from '../modal/run-command.js';
+	import { appearance } from '#lib/appearance.svelte.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
@@ -150,10 +153,19 @@
 		...TOOLS.map((t) => ({ id: `o:${t.id}`, label: t.label, icon: t.icon, right: 'tool' }))
 	]);
 
+	/** Menus of the bar, and lists of Super+K: they don't open from here. */
+	const ELSEWHERE = ['do:machine', 'do:wifi', 'do:clipboard'];
+
 	const matches = $derived.by((): MenuRow[] => {
 		const t = q.trim().toLowerCase();
 		if (!t) return [];
 		const r = everything.filter((l) => l.label.toLowerCase().includes(t)).slice(0, 7);
+		// A page of Settings, a place by another name, a change of look.
+		const orders = findCommands(q, { theme: appearance.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') })
+			.filter((c) => !ELSEWHERE.includes(c.id) && !r.some((l) => l.id === `p:${c.id.slice(6)}` || l.label === c.title))
+			.slice(0, 7 - r.length)
+			.map((c) => ({ id: `do:${c.id}`, label: c.title, icon: c.id.startsWith('place:') ? AppWindowIcon : SettingsIcon, right: c.sub ?? '' }));
+		r.push(...orders);
 		// Nothing here: Hubio searches everywhere (or answers), with what was typed.
 		r.push({ id: 'ask', label: `Search everywhere or ask Hubio: “${q.trim()}”`, icon: SearchIcon, key: 'Tab', group: r.length ? undefined : 'Nothing here' });
 		return r;
@@ -173,6 +185,13 @@
 			breadcrumb.pass();
 			session.pendingAskText = text;
 			session.openModal('search');
+			return;
+		}
+		if (k === 'do') {
+			const goes = v.startsWith('place:') || v === 'do:folder' || v === 'do:text';
+			if (v.startsWith('settings:')) breadcrumb.pass();
+			else breadcrumb.close(!goes);
+			void runCommand(v);
 			return;
 		}
 		if (k === 'threads') {
