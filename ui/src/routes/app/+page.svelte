@@ -1,8 +1,3 @@
-<script module lang="ts">
-	/** The version each open view runs: an app rewritten since opens again. */
-	const running = new Map<number, string>();
-</script>
-
 <script lang="ts">
 	// Une app ouverte seule, en plein écran (/app?id=…), depuis la galerie
 	// (maquette paradigmes/j2) : une barre fine « Apps › Notes », l'app dans
@@ -59,15 +54,14 @@
 			let already = findView(windows, id);
 			// Un repère (une ligne d'un widget) : l'app s'ouvre dessus.
 			const item = params().get('item') ?? '';
-			if (already && app && (running.get(already.id) ?? app.version) !== app.version) {
+			if (already && app && already.version && already.version !== app.version) {
 				await shell.close(already.id).catch(() => {});
 				already = undefined;
 			}
 			// Une seule vue par app : celle déjà ouverte se ferme d'abord.
 			if (item && already) await shell.close(already.id).catch(() => {});
 			if (item || !already) {
-				const opened = await shell.launch(id, item ? { item } : {});
-				if (app) running.set(opened, app.version);
+				await shell.launch(id, item ? { item } : {});
 			} else await shell.focus(already.id);
 			// Hubio s'est ouvert pendant le lancement : l'app passerait devant lui.
 			if (session.modal) {
@@ -86,7 +80,7 @@
 			// Hubio may have just rewritten it: the open view runs the old one.
 			untrack(async () => {
 				if (!app?.generated) return;
-				const old = view && (running.get(view.id) ?? app?.version);
+				const old = view && (view.version ?? app?.version);
 				await reread();
 				if (old && app && app.version !== old && !session.modal) void open();
 			});

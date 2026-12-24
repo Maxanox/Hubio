@@ -304,7 +304,13 @@ export const context = {
 export function persisted(key, initial) {
   const store = writable(initial);
   let written = false;
-  const ready = storage.get(key, initial).then((v) => written || store.set(v), () => {});
+  let known = false;
+  const read = () =>
+    storage.get(key, initial).then((v) => {
+      known = true;
+      if (!written) store.set(v);
+    });
+  const ready = read().catch(() => {});
   return {
     subscribe: store.subscribe,
     get: store.get,
@@ -315,9 +321,12 @@ export function persisted(key, initial) {
       store.set(value);
       return storage.set(key, value);
     },
-    /** After the reading: a change made at once must not lose what is kept. */
-    update(fn) {
-      return ready.then(() => this.set(fn(get(store))));
+    /** After the reading: a change made at once must not lose what is kept.
+     *  If it could not be read, it is read again; fails if it still can't. */
+    async update(fn) {
+      await ready;
+      if (!known && !written) await read();
+      return this.set(fn(get(store)));
     },
   };
 }

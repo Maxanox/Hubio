@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The right end of the bar: network and battery, and the menu of the
 	// machine itself (docs/machine.md). What the machine lacks is not shown.
+	import { untrack } from 'svelte';
 	import { MACHINE_MENU, breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import { appearance } from '#lib/appearance.svelte.js';
 	import { sizeText } from '#lib/files.js';
@@ -59,7 +60,8 @@
 		}
 	});
 	$effect(() => {
-		if (open && machine.showNetworks && machine.info?.wifi) void machine.readNetworks();
+		// Once per opening: what it reads is not followed here.
+		if (open && networks) untrack(() => void machine.readNetworks());
 	});
 
 	$effect(() => {

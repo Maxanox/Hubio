@@ -60,6 +60,9 @@ pub struct AppView {
     /// wrote is never seen running by its author).
     #[serde(skip)]
     pub error: Option<String>,
+    /// The version it runs: the app may be rewritten while it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// The pseudo app id of a Web page open in a hub's Web tab.
@@ -514,6 +517,7 @@ impl Views {
                 floating: None,
                 web: None,
                 error: None,
+                version: None,
             };
             s.commands
                 .push_back(ViewCommand::Open(Box::new(view.clone())));
@@ -521,6 +525,14 @@ impl Views {
             s.focused = Some(s.next_id);
             s.next_id
         })
+    }
+
+    /// The version a view has just opened with (kept while it is open).
+    pub fn opened_version(&self, id: u64, version: String) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        if let Some(view) = s.open.iter_mut().find(|v| v.id == id) {
+            view.version.get_or_insert(version);
+        }
     }
 
     /// Fait flotter la vue `id` dans `frame` (ou, sans cadre, en bas à

@@ -1,8 +1,9 @@
 // An app an agent wrote was never seen running by its author. When it hits an
 // error it did not catch, Pulse says so, with « Fix it »: Hubio opens with the
-// request ready, error included, for the user to send. Never sent by itself:
-// the words of the error are the app's own.
+// request ready for the user to send. Never sent by itself, and without the
+// words that are not the engine's (error-words.ts).
 
+import { errorWords } from './error-words.js';
 import { pulse } from './pulse.svelte.js';
 import { session } from './session.svelte.js';
 import type { WindowInfo } from './shell.js';
@@ -29,7 +30,7 @@ export function sayAppError(view: WindowInfo | undefined, app: { id: string; nam
 			{
 				do: 'local',
 				id: pulse.local(async () => {
-					session.draft = `Fix the app ${app.name} (${app.id}). It hits this error: “${error}”`;
+					session.draft = `Fix the app ${app.name} (${app.id}). It hits an error: ${errorWords(error)}`;
 					session.openModal('chat');
 				}),
 				label: 'Fix it'

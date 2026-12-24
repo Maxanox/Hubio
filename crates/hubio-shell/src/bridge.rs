@@ -778,7 +778,7 @@ impl Bridge {
                     return BridgeResponse::error(400, "item: 1 to 200 characters");
                 }
                 match self.app_entry(&id, hub.as_deref(), open.as_deref()) {
-                    Ok((title, mut url, pip)) => {
+                    Ok((title, mut url, pip, version)) => {
                         // Une app Web s'ouvre sur son site, sans le repère.
                         if let Some(item) =
                             item.as_ref().filter(|_| url.starts_with("hubio://app/"))
@@ -794,6 +794,7 @@ impl Bridge {
                             &url,
                             pip,
                         );
+                        views.opened_version(view, version);
                         shell_to_front();
                         BridgeResponse::json(
                             200,
@@ -1226,7 +1227,7 @@ impl Bridge {
         id: &str,
         hub: Option<&str>,
         open: Option<&str>,
-    ) -> Result<(String, String, Option<PipSizes>), String> {
+    ) -> Result<(String, String, Option<PipSizes>, String), String> {
         if id.parse::<hubio_manifest::ComponentId>().is_err() {
             return Err(format!("invalid component identifier: {id}"));
         }
@@ -1237,6 +1238,7 @@ impl Bridge {
         if manifest.kind != hubio_manifest::Kind::App {
             return Err(format!("{id} is not an app"));
         }
+        let version = manifest.version.to_string();
         // Une app qui sait flotter (table [pip]), et une vue de hub non :
         // elle reste dans son hub.
         let pip = manifest.pip.as_ref().filter(|_| hub.is_none()).map(|p| {
@@ -1266,7 +1268,7 @@ impl Bridge {
                     manifest.name
                 ));
             }
-            return Ok((manifest.name, start, pip));
+            return Ok((manifest.name, start, pip, version));
         }
         let mut url = format!("hubio://app/{id}/{}", manifest.entry);
         if let Some(hub) = hub {
@@ -1296,7 +1298,7 @@ impl Bridge {
             (Some(hub), None) => format!("{} · {hub}", manifest.name),
             (None, None) => manifest.name,
         };
-        Ok((title, url, pip))
+        Ok((title, url, pip, version))
     }
 
     /// `hubio://file/<path>`: see [`crate::pictures`].

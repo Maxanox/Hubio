@@ -332,6 +332,12 @@ fn a_routine_may_be_let_use_the_cloud() {
         labels: Labels::default(),
     };
     let mut draft: AgendaDraft = serde_json::from_value(routine).unwrap();
+    // Moved only: it is still the request the user agreed to.
+    draft.at_ms = Some(now_ms() + 2 * HOUR);
+    draft.cloud = false;
+    core.agenda_write(&by_hubio, Some(&id), draft.clone())
+        .unwrap();
+    assert_eq!(consent(&mut core), (Some(true), false));
     draft.prompt = Some("Read my letters".into());
     core.agenda_write(&by_hubio, Some(&id), draft).unwrap();
     assert_eq!(consent(&mut core), (None, false));

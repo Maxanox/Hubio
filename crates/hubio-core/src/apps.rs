@@ -64,6 +64,10 @@ pub struct AppMeta {
     /// much to doubt as that content for the agent that reads it back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub untrusted: bool,
+    /// Written by a task that had read the user's private content: some of it
+    /// may be in the files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// Droits approuvés par l'utilisateur, par app générée.
@@ -529,12 +533,23 @@ impl Core {
         }
         Ok(ToolRun {
             output,
-            labels: Labels {
-                untrusted: meta.untrusted,
-                ..Labels::default()
-            },
+            labels: self.app_labels(&meta),
             undo: None,
         })
+    }
+
+    /// What the files of a generated app carry: what its thread had read, as
+    /// noted with it; for an app from before these notes, what the core still
+    /// knows of that thread.
+    fn app_labels(&self, meta: &AppMeta) -> Labels {
+        let thread = meta
+            .task
+            .and_then(|t| self.tasks.get(&t))
+            .map_or_else(Labels::default, |t| t.labels);
+        Labels {
+            untrusted: meta.untrusted || thread.untrusted,
+            private: meta.private || thread.private,
+        }
     }
 
     /// Exécute `app_create` pour l'agent `caller`, dans la tâche `task`.
@@ -648,12 +663,21 @@ impl Core {
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)
                 .map_err(|e| ToolError::Invalid(e.to_string()))?;
+        // A rewrite keeps what the version before carried.
+        let labels = self.app_labels(&AppMeta {
+            task: Some(task),
+            ..AppMeta::default()
+        });
+        let before_labels = match &draft.app {
+            Some(_) => self.app_labels(&self.app_meta(&id)),
+            None => Labels::default(),
+        };
         let meta = AppMeta {
             description: draft.description.trim().to_owned(),
             author: Some(caller.clone()),
             task: Some(task),
-            untrusted: self.tasks.get(&task).is_some_and(|t| t.labels.untrusted)
-                || (draft.app.is_some() && self.app_meta(&id).untrusted),
+            untrusted: labels.untrusted || before_labels.untrusted,
+            private: labels.private || before_labels.private,
         };
         let path = write_app(&dir, &manifest, &meta, &draft).map_err(failed)?;
         // L'aperçu change de sens : l'ancienne carte ne vaut plus.
@@ -963,6 +987,42 @@ mod tests {
             core,
             json!({"method": "app_tool", "params": {"app": app, "name": name, "arguments": args}}),
         )
+    }
+
+    /// What a thread had read goes with the app it writes, for the next one
+    /// that reads its files, and stays through a rewrite.
+    #[test]
+    fn an_app_keeps_the_labels_of_the_thread_that_wrote_it() {
+        let mut f = fixture();
+        let out = ok(
+            &mut f.core,
+            json!({"method": "create_task", "params": {"agent": "org.hubio.app-builder", "description": "x"}}),
+        );
+        let task = out["id"].as_u64().unwrap();
+        let read = |core: &Core, app: &str| core.app_read(&json!({"app": app})).unwrap().labels;
+        let write = |core: &mut Core, task: u64, app: Option<&str>| {
+            let mut d = draft();
+            if let Some(app) = app {
+                d["app"] = json!(app);
+            }
+            let r = core.app_create(&builder(), task, &d).unwrap();
+            let out: Value = serde_json::from_str(&r.output).unwrap();
+            out["app"].as_str().unwrap().to_owned()
+        };
+        let app = write(&mut f.core, task, None);
+        assert_eq!(read(&f.core, &app), Labels::default());
+        f.core
+            .emit(
+                task,
+                "labels_added",
+                json!({"add": {"private": true}, "from": "test"}),
+            )
+            .unwrap();
+        write(&mut f.core, task, Some(&app));
+        assert!(read(&f.core, &app).private);
+        // Rewritten by another thread, which knows nothing private.
+        write(&mut f.core, task + 100, Some(&app));
+        assert!(read(&f.core, &app).private && !read(&f.core, &app).untrusted);
     }
 
     /// Une app générée qui montre son activité dans Pulse : `pulse` donne la

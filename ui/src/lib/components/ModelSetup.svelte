@@ -37,7 +37,7 @@
 				await core.testCloud();
 			} catch (e) {
 				// Not kept: Hubio would seem ready and fail at the first question.
-				await core.setSettings({ cloud: { provider: provider.id, model: provider.default_model, forget_key: true } });
+				await core.setSettings({ models: settings.models, cloud: { provider: provider.id, model: provider.default_model, forget_key: true } });
 				throw e;
 			}
 			session.settings = kept;

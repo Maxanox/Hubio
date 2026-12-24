@@ -92,8 +92,32 @@ pub fn unescaped(content: &str) -> Option<String> {
     if content.trim().contains('\n') || content.matches("\\n").count() < 2 {
         return None;
     }
+    // A good file on one line has `\n` in its strings only.
+    if !breaks_outside_strings(content) {
+        return None;
+    }
     let text: String = serde_json::from_str(&format!("\"{}\"", content.trim())).ok()?;
     text.contains('\n').then_some(text)
+}
+
+/// The first `\n` written out is between two lines of code: not in a string,
+/// nor in a regular expression.
+fn breaks_outside_strings(content: &str) -> bool {
+    let Some(at) = content.find("\\n") else {
+        return false;
+    };
+    let before = content[..at].trim_end_matches("\\r");
+    let mut open = None;
+    for c in before.chars() {
+        if matches!(c, '"' | '\'' | '`') {
+            match open {
+                None => open = Some(c),
+                Some(o) if o == c => open = None,
+                Some(_) => {}
+            }
+        }
+    }
+    open.is_none() && (before.ends_with("*/") || !before.ends_with(['/', '[', '(', '|', '+']))
 }
 
 /// What to correct in `files` (path, content), in plain words.
@@ -252,6 +276,13 @@ mod tests {
         assert_eq!(unescaped(twice).as_deref(), Some(good));
         assert_eq!(unescaped(good), None);
         assert_eq!(unescaped("a.join('\\n')"), None);
+        // A good file on one line stays as it is.
+        for one in [
+            "f=(a)=>a.split('\\n').map(x=>x.trim()).join('\\n');",
+            "f=(a)=>a.split(/\\n/).join(`\\n`);",
+        ] {
+            assert_eq!(unescaped(one), None, "{one}");
+        }
     }
 
     #[test]

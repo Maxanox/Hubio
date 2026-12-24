@@ -45,21 +45,25 @@
 	async function make(e: SubmitEvent) {
 		e.preventDefault();
 		const name = newHub.trim();
-		if (!name) return;
+		const file = one;
+		if (!name || !file) return;
+		// Empty at once: a second Enter must not make a second hub.
+		newHub = '';
 		try {
-			await put(await hubsApi.create(name), true);
+			await put(await hubsApi.create(name), true, file);
 		} catch (e) {
+			newHub = name;
 			files.say((e as Error).message, undefined, true);
 		}
 	}
-	async function put(hub: Pick<HubSummary, 'id' | 'name'>, add: boolean) {
-		if (!one) return;
+	async function put(hub: Pick<HubSummary, 'id' | 'name'>, add: boolean, file: FileEntry | null = one) {
+		if (!file) return;
 		choosing = false;
 		// A doc keeps its kind: the hub shows it in its Docs.
-		const kind = /^~\/Documents\/Docs\/.+\.md$/i.test(one.path) ? 'doc' : 'file';
+		const kind = /^~\/Documents\/Docs\/.+\.md$/i.test(file.path) ? 'doc' : 'file';
 		try {
-			await (add ? hubsApi.add : hubsApi.take)(hub.id, { kind, target: one.path });
-			files.say(add ? `${one.name} is in ${hub.name}` : `${one.name} is no longer in ${hub.name}`);
+			await (add ? hubsApi.add : hubsApi.take)(hub.id, { kind, target: file.path });
+			files.say(add ? `${file.name} is in ${hub.name}` : `${file.name} is no longer in ${hub.name}`);
 		} catch (e) {
 			files.say((e as Error).message, undefined, true);
 		}

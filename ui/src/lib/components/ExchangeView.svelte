@@ -103,9 +103,10 @@
 		}
 	}
 
-	/** Asked again as it is: not with quoted passages, whose labels went with
-	 *  the first request. */
-	const retryable = $derived(!ex.wake && !message && !/^>/m.test(ex.task.description));
+	/** Asked again as it is, in the user's name: not with quoted passages,
+	 *  whose labels went with the first request, nor a routine's request,
+	 *  which may not be the user's own words. */
+	const retryable = $derived(!ex.wake && !message && !ex.task.routine && !/^>/m.test(ex.task.description));
 
 	/** Who sent the request, when it is not the user typing it. */
 	const sender = $derived(author ?? (ex.task.routine ? `Routine · ${ex.task.routine}` : undefined));

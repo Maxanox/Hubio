@@ -462,23 +462,30 @@ impl Core {
         let same_time = before
             .as_ref()
             .is_some_and(|b| b.at_ms == draft.at_ms && b.all_day == draft.all_day);
+        let prompt = draft
+            .prompt
+            .map(|p| p.trim().to_owned())
+            .filter(|_| kind == Kind::Routine);
         let mut item = Item {
             id: String::new(),
             kind,
             title: one_line(&draft.title),
             note: draft.note.trim().to_owned(),
-            hub: draft.hub,
+            hub: draft.hub.clone(),
             at_ms: draft.at_ms,
             all_day: draft.all_day && draft.at_ms.is_some(),
             end_ms: draft.end_ms.filter(|_| kind == Kind::Event),
             repeat: draft.repeat,
             month_day: None,
-            prompt: draft
-                .prompt
-                .map(|p| p.trim().to_owned())
-                .filter(|_| kind == Kind::Routine),
-            // What an agent writes, even approved, is another request.
-            cloud: draft.cloud && kind == Kind::Routine && writer.actor == "user",
+            prompt: prompt.clone(),
+            // What an agent writes, even approved, is another request; the
+            // user's yes stays with the one it did not touch.
+            cloud: kind == Kind::Routine
+                && match (&before, writer.actor) {
+                    (_, "user") => draft.cloud,
+                    (Some(b), _) => b.cloud && b.prompt == prompt && b.hub == draft.hub,
+                    (None, _) => false,
+                },
             paused: before.as_ref().is_some_and(|b| b.paused),
             done_ms: before.as_ref().and_then(|b| b.done_ms),
             snoozed_ms: before

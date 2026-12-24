@@ -30,6 +30,8 @@ export interface WindowInfo {
 	web?: WebPageInfo;
 	/** The first error the app did not catch, in its own words. */
 	error?: string | null;
+	/** The version of the app it runs. */
+	version?: string;
 }
 
 /** The pseudo app id of a Web page open in a hub's Web tab. */
