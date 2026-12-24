@@ -6,6 +6,7 @@
 	import { placed } from '#lib/file-links.js';
 	import { fileUrl, kindOf, parentOf } from '#lib/files.js';
 	import Reply from '../Reply.svelte';
+	import { tick } from '#lib/tick.js';
 	import FileIcon from './FileIcon.svelte';
 	import PdfView from './PdfView.svelte';
 	import TablePeek from './TablePeek.svelte';
@@ -57,7 +58,7 @@
 	{:else if text === '' && !preview?.note}
 		<p class="hb-hint nothing">Nothing in it yet.</p>
 	{:else if text && (kind === 'doc' || kind === 'office')}
-		<div class="doc"><Reply preview text={kind === 'office' ? shown.replace(SLIDE, '###### $1') : placed(shown, parentOf(entry.path) ?? '~')} /></div>
+		<div class="doc"><Reply preview ontick={kind === 'office' ? undefined : (nth, done) => tick(entry.path, shown, nth, done)} text={kind === 'office' ? shown.replace(SLIDE, '###### $1') : placed(shown, parentOf(entry.path) ?? '~')} /></div>
 	{:else if text}
 		<pre class={kind === 'text' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
 	{:else}

@@ -841,6 +841,7 @@ export type FileChange =
   | { action: "new_folder"; dir: string; name: string }
   | { action: "write"; path: string; text: string; modified_ms: number }
   | { action: "note"; text: string; day: string }
+  | { action: "tick"; path: string; nth: number; text: string; done: boolean }
   | { action: "trash"; paths: string[] }
   | { action: "restore" | "erase"; names: string[] };
 export interface FileChanged {

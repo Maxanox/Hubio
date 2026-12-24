@@ -62,10 +62,35 @@
 		return { destroy: () => mutationObserver.disconnect() };
 	}
 
+	/** The boxes of its to-do lists can be ticked. */
+	function boxesToTick(node: HTMLElement, tickable: boolean) {
+		if (!tickable) return;
+		const all = () => [...node.querySelectorAll<HTMLInputElement>('li > input[type="checkbox"]')];
+		const put = () => {
+			for (const box of all()) if (box.disabled) box.disabled = false;
+		};
+		const change = async (e: Event) => {
+			const box = e.target as HTMLInputElement;
+			const nth = all().indexOf(box);
+			if (nth < 0 || !ontick) return;
+			const done = box.checked;
+			if (!(await ontick(nth, done))) box.checked = !done;
+		};
+		// The doc behind doesn't open.
+		const click = (e: Event) => all().includes(e.target as HTMLInputElement) && e.stopPropagation();
+		put();
+		const mutationObserver = new MutationObserver(put);
+		mutationObserver.observe(node, { childList: true, subtree: true });
+		node.addEventListener('change', change);
+		node.addEventListener('click', click);
+		return { destroy: () => mutationObserver.disconnect() };
+	}
+
 	let {
 		text,
 		streaming = false,
 		preview = false,
+		ontick,
 		onthread
 	}: {
 		text: string;
@@ -73,6 +98,8 @@
 		streaming?: boolean;
 		/** Only a look at a doc: no buttons on its tables and code. */
 		preview?: boolean;
+		/** Its boxes can be ticked: the `nth` of them. False puts it back. */
+		ontick?: (nth: number, done: boolean) => Promise<boolean>;
 		/** Ouvrir un thread cité dans la réponse (`<Thread id={12}>`). */
 		onthread?: (id: number) => void;
 	} = $props();
@@ -107,7 +134,7 @@
 	const pieces = $derived(splitViews(text));
 </script>
 
-<div class="reply-md" use:numberSvgs use:prepareFormulas>
+<div class={['reply-md', ontick && 'tickable']} use:boxesToTick={!!ontick} use:numberSvgs use:prepareFormulas>
 	{#each pieces as m, i (i)}
 		{#if m.type === 'view'}
 			{@const view = m.complete ? parseView(m.source) : undefined}
@@ -200,7 +227,10 @@
 		display: inline-block;
 		width: 0.9em;
 		height: 0.9em;
-		margin: 0 0.5em 0 0;
+		margin: 0 0.23em 0 0;
+		text-indent: 0;
+		/* Servo writes its own tick. */
+		color: transparent;
 		border: 1.5px solid var(--hb-text-3);
 		border-radius: 0.25em;
 		vertical-align: -0.1em;
@@ -208,7 +238,23 @@
 	}
 	.reply-md :global(li > input[type='checkbox']:checked) {
 		border-color: transparent;
-		background: var(--hb-text-3);
+		background: var(--hb-accent)
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+			center / 0.7em no-repeat;
+	}
+	.reply-md :global(li:has(> input[type='checkbox']:checked)) {
+		color: var(--hb-text-3);
+	}
+	.tickable :global(li > input[type='checkbox']) {
+		cursor: pointer;
+	}
+	.tickable :global(li > input[type='checkbox']:hover) {
+		border-color: var(--hb-accent);
+	}
+	/* A long to-do goes on under its own words, not under its box. */
+	.reply-md :global(li:has(> input[type='checkbox'])) {
+		padding-left: 1.4em;
+		text-indent: -1.4em;
 	}
 	.view-pending {
 		display: flex;

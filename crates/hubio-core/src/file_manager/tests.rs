@@ -430,3 +430,30 @@ fn a_quick_note_goes_under_its_day() {
         "Mine\n\n## Friday 25 December\n\nA paragraph.\n\n- call Sam\n"
     );
 }
+
+#[test]
+fn a_box_is_ticked_where_the_doc_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let doc = "# Move\n\n```\n- [ ] not a box\n```\n- [ ] Boxes\n  1. [x] Truck\n- [y] odd\n";
+    put(dir.path(), "Documents/Docs/Move.md", doc);
+    let path = "~/Documents/Docs/Move.md";
+    let read = || std::fs::read_to_string(dir.path().join("home/Documents/Docs/Move.md")).unwrap();
+    let tick = |nth: usize, text: &str, done: bool| json!({"action": "tick", "path": path, "nth": nth, "text": text, "done": done});
+    change(&mut core, tick(0, "Boxes", true));
+    let r = change(&mut core, tick(1, "Truck", false));
+    assert_eq!(
+        read(),
+        doc.replace("[ ] Boxes", "[x] Boxes")
+            .replace("[x] Truck", "[ ] Truck")
+    );
+    asked(&mut core, "files_undo", json!({"id": r["undo"]}));
+    assert!(read().contains("[x] Truck"));
+    // The list changed since it was shown: nothing is ticked by mistake.
+    let request = json!({"method": "files_change", "params": {"change": tick(0, "Truck", true)}});
+    let refused = core.handle_as(
+        &crate::identity::Peer::User,
+        serde_json::from_value(request).unwrap(),
+    );
+    assert!(!refused.ok);
+}

@@ -28,6 +28,7 @@
 	import Widget from '../widget/Widget.svelte';
 	import { inBricks } from '../widget/widget.js';
 	import Reply from '../Reply.svelte';
+	import { tick } from '#lib/tick.js';
 	import AgendaBlock from '../agenda/AgendaBlock.svelte';
 	import SiteMark from './SiteMark.svelte';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
@@ -169,7 +170,7 @@
 	 *  pill) inside it: that one opens on its own, alone. */
 	function openDoc(e: Event) {
 		const target = e.target as Element | null;
-		if (target?.closest?.('a[href], button')) return;
+		if (target?.closest?.('a[href], button, input')) return;
 		// Selecting text in the doc doesn't open it.
 		if (e.type === 'click' && !(window.getSelection()?.isCollapsed ?? true)) return;
 		if (m) onopen(m);
@@ -275,7 +276,7 @@
 						onclick={(e) => openDoc(e)}
 						onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), openDoc(e))}
 					>
-						<Reply preview text={placed(preview.text, parentOf(m.target) ?? '~')} />
+						<Reply preview ontick={(nth, done) => tick(m.target, preview.text ?? '', nth, done)} text={placed(preview.text, parentOf(m.target) ?? '~')} />
 					</div>
 				{:else if fileKind === 'code' || fileKind === 'sheet'}
 					<pre>{preview.text.split('\n').slice(0, rows + 4).join('\n')}</pre>

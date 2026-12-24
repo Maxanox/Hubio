@@ -251,6 +251,14 @@ pub enum FileChange {
         text: String,
         day: String,
     },
+    /// A box of a to-do list ticked where a doc is only shown: the `nth` of
+    /// the doc (from 0), which says `text` (its line, after the box).
+    Tick {
+        path: String,
+        nth: usize,
+        text: String,
+        done: bool,
+    },
     /// To Hubio's trash: nothing is erased.
     Trash {
         paths: Vec<String>,
@@ -306,6 +314,7 @@ impl FileChange {
             FileChange::Trash { .. } => "trash",
             FileChange::Restore { .. } => "restore",
             FileChange::Erase { .. } => "erase",
+            FileChange::Tick { .. } => "tick",
         }
     }
 }

@@ -300,8 +300,10 @@ l'agenda du hub. Il ne demande qu'un accord, pour le hub, là où il en demandai
 un à chaque étape. Essayé aussi avec un voyage, un mariage et les repas de la
 semaine.
 
-![Le hub du mariage, avec ses docs et son tableau](wedding.webp)
+![Le hub du déménagement : on coche la liste sans ouvrir le doc](one-hub.webp)
 
+- Les cases d'une liste se cochent là où le doc est montré (dans son hub, dans
+  Files), et le doc est à jour partout.
 - Un tableau montre ses premières cellules dans son hub et dans Files, au lieu
   d'une icône et d'une taille.
 - Un tableau fait par un agent a des colonnes assez larges et ses titres en

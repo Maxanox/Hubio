@@ -54,6 +54,55 @@ fn noted(before: &str, text: &str, day: &str) -> String {
         format!("{before}\n\n{heading}\n\n- {text}\n")
     }
 }
+
+/// Where the box of a to-do starts in this line, and what is said after it.
+fn box_of(line: &str) -> Option<(usize, &str)> {
+    let item = line.trim_start();
+    let digits = item.bytes().take_while(u8::is_ascii_digit).count();
+    let mark = match item.as_bytes().get(digits)? {
+        b'-' | b'*' | b'+' if digits == 0 => 1,
+        b'.' | b')' if digits > 0 => digits + 1,
+        _ => return None,
+    };
+    let rest = item[mark..].trim_start();
+    let said = ["[ ]", "[x]", "[X]"]
+        .iter()
+        .find_map(|b| rest.strip_prefix(b))?;
+    let boxed = rest.len() < item.len() - mark && said.starts_with([' ', '\t']);
+    boxed.then(|| (line.len() - rest.len(), said.trim()))
+}
+
+/// The doc with its `nth` box ticked or not; `None` if it is not there, or
+/// says something else now.
+fn ticked(doc: &str, nth: usize, text: &str, done: bool) -> Option<String> {
+    let mut fence: Option<&str> = None;
+    let mut seen = 0;
+    let mut at = 0;
+    for line in doc.split_inclusive('\n') {
+        let start = line.trim_start();
+        let mark = ["```", "~~~"].into_iter().find(|m| start.starts_with(m));
+        match (fence, mark) {
+            (None, Some(m)) => fence = Some(m),
+            (Some(open), Some(m)) if open == m => fence = None,
+            (None, None) => {
+                if let Some((column, said)) = box_of(line) {
+                    if seen == nth {
+                        let sign = at + column + 1;
+                        return (said == text.trim()).then(|| {
+                            let mark = if done { "x" } else { " " };
+                            format!("{}{mark}{}", &doc[..sign], &doc[sign + 1..])
+                        });
+                    }
+                    seen += 1;
+                }
+            }
+            _ => {}
+        }
+        at += line.len();
+    }
+    None
+}
+
 /// A copy is made while the core waits: it stays small.
 const MAX_COPY_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_COPY_ENTRIES: usize = 2_000;
@@ -856,6 +905,37 @@ impl Core {
                         });
                     }
                     now.push(path.tilde());
+                }
+                FileChange::Tick {
+                    path,
+                    nth,
+                    text,
+                    done,
+                } => {
+                    let path = Self::changeable(&home, &path)?;
+                    let tilde = path.tilde();
+                    anyhow::ensure!(
+                        [".md", ".markdown"].iter().any(|e| tilde.ends_with(e)),
+                        "{tilde} is not a doc"
+                    );
+                    let meta = home.metadata(path.relative())?;
+                    anyhow::ensure!(
+                        meta.is_file() && meta.len() as usize <= MAX_TEXT,
+                        "{tilde} can't be written here"
+                    );
+                    let old = home.read(path.relative())?;
+                    let next = std::str::from_utf8(&old)
+                        .ok()
+                        .and_then(|doc| ticked(doc, nth, &text, done))
+                        .ok_or_else(|| anyhow::anyhow!("{tilde} changed meanwhile"))?;
+                    write_text(&home, &path, next.as_bytes())?;
+                    let modified_ms = modified(&home.metadata(path.relative())?);
+                    now.push(tilde.clone());
+                    steps.push(Step::Text {
+                        path: tilde,
+                        before: old,
+                        modified_ms,
+                    });
                 }
                 FileChange::Trash { paths } => {
                     enough(&paths)?;
