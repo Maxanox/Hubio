@@ -338,6 +338,7 @@ pub struct Bridge {
     /// Where the engine keeps cookies and site storage between runs
     /// (`--web-data`); none: in memory only, lost when the shell stops.
     web_data: Option<PathBuf>,
+    kept: crate::home_kept::HomeKept,
     /// The PDF on screen: its path, its date, its bytes.
     open_pdf: Mutex<Option<OpenPdf>>,
     /// Sound, brightness, Wi-Fi, what is busy, sleep (the home page only).
@@ -371,6 +372,7 @@ impl Bridge {
             components_root: components_root.into(),
             user_apps: None,
             web_data: None,
+            kept: crate::home_kept::HomeKept::default(),
             open_pdf: Mutex::default(),
             machine: Machine::default(),
         }
@@ -385,6 +387,7 @@ impl Bridge {
     /// L'accueil parle au compositeur (pour les apps Linux invitées).
     /// Keeps the engine's cookies and site storage in `dir` between runs.
     pub fn with_web_data(mut self, dir: Option<PathBuf>) -> Self {
+        self.kept = crate::home_kept::HomeKept::open(dir.as_deref());
         self.web_data = dir;
         self
     }
@@ -512,6 +515,7 @@ impl Bridge {
             components_root,
             user_apps,
             web_data: None,
+            kept: crate::home_kept::HomeKept::default(),
             open_pdf: Mutex::default(),
             machine: Machine::default(),
         })
@@ -530,6 +534,7 @@ impl Bridge {
             components_root: PathBuf::new(),
             user_apps: None,
             web_data: None,
+            kept: crate::home_kept::HomeKept::default(),
             open_pdf: Mutex::default(),
             machine: Machine::default(),
         })
@@ -734,6 +739,11 @@ impl Bridge {
             "core" => self.core_call(path, query),
             "shell" => self.shell_call(path, query),
             "file" => self.file(path, query),
+            "ui" if path == "kept.js" => BridgeResponse {
+                status: 200,
+                content_type: "text/javascript",
+                body: self.kept.script().into_bytes(),
+            },
             "ui" => serve_spa(&self.ui_root, path),
             "app" => {
                 let (id, file) = path.split_once('/').unwrap_or((path, ""));
@@ -1206,6 +1216,14 @@ impl Bridge {
                         ok()
                     }
                     None => BridgeResponse::error(400, "theme, accent and backdrop: names"),
+                }
+            }
+            // What this page keeps for the next start (ui/src/lib/kept.ts).
+            "keep" => {
+                let get = |name| query_param(query, name).unwrap_or_default();
+                match self.kept.keep(&get("name"), &get("value")) {
+                    Ok(()) => ok(),
+                    Err(e) => BridgeResponse::error(400, e),
                 }
             }
             "paste" => {

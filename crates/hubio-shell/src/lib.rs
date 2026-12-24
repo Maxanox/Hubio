@@ -12,6 +12,7 @@ pub mod bridge;
 pub mod clips;
 pub mod downloads;
 pub mod engine;
+pub mod home_kept;
 pub mod machine;
 pub mod pictures;
 pub mod session;

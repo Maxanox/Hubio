@@ -3,6 +3,7 @@
 // en tapant, ce qui correspond, la page à l'écran d'abord. Pur : le modal
 // fournit les données et sait ouvrir chaque chose.
 
+import type { Emoji } from '#lib/emoji/search.js';
 import type { AppInfo, OsItem, RecentUse, SearchHit, Task } from '#lib';
 import type { HubMember, HubSummary } from '#lib/hubs.js';
 import type { Here } from '#lib/here.js';
@@ -15,7 +16,7 @@ import { findCommands, isNamed, type Command, type CommandState } from './comman
 import { stripTags } from '#lib/objects.js';
 import { threadTitle } from '#lib/thread-list.js';
 
-export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda' | 'planned' | 'note';
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'emoji' | 'agenda' | 'planned' | 'note';
 
 export interface Result {
 	/** Offered, but Enter goes to Hubio unless the user picks it. */
@@ -485,7 +486,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 }
 
 /** Super+V: what was copied lately, to paste again where the cursor was. */
-export function groupClips(clips: Clip[], query: string, now = Date.now()): ResultGroup[] {
+export function groupClips(clips: Clip[], query: string, emoji: Emoji[] = [], now = Date.now()): ResultGroup[] {
 	const q = stripAccents(query.trim());
 	const results = clips
 		.filter((c) => !q || stripAccents(c.text).includes(q))
@@ -501,7 +502,11 @@ export function groupClips(clips: Clip[], query: string, now = Date.now()): Resu
 				swatch: /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(text) ? text : undefined
 			};
 		});
-	return results.length ? [{ title: 'Copied lately', results }] : [];
+	const faces = emoji.map((e): Result => ({ key: 'emoji:' + e.emoji, kind: 'emoji', title: e.name, what: 'Paste', id: e.emoji }));
+	return [
+		{ title: 'Copied lately', results },
+		{ title: q ? 'Emoji' : 'Emoji used last', results: faces }
+	].filter((g) => g.results.length);
 }
 
 function ago(ms: number): string {

@@ -596,6 +596,13 @@ impl Core {
         let Some(task) = self.tasks.get(&id) else {
             return;
         };
+        // Kept off the cloud by the user, just now: they know.
+        if failed && task.cloud_consent == Some(false) {
+            if let Some(root) = self.pulse_thread(id) {
+                self.pulse.steps.remove(&root);
+            }
+            return;
+        }
         if self.is_hubio_request(id) {
             // Un réveil où Hubio se tait, ou qui dit qu'un thread a fini
             // (Pulse l'a déjà dit), ne fait pas de bruit.

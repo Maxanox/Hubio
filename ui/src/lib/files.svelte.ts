@@ -5,9 +5,10 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { core, type FileChange, type FileChanged, type FileEntry, type TrashedFile } from './core.js';
 import { howMany, matches, nameOf, parentOf, sorted, type Sort } from './files.js';
+import { keep, readKept } from './kept.js';
 
 const EVERY = 2500;
-const KEPT = 'hubio-files-view';
+const KEPT = 'files-view';
 
 export const TRASH = 'trash';
 
@@ -54,22 +55,14 @@ class FilesStore {
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor() {
-		try {
-			const kept = JSON.parse(localStorage.getItem(KEPT) ?? '{}');
-			if (typeof kept.grid === 'boolean') this.grid = kept.grid;
-			if (typeof kept.hidden === 'boolean') this.hidden = kept.hidden;
-			if (['name', 'date', 'size', 'kind'].includes(kept.sort?.by)) this.sort = { by: kept.sort.by, back: !!kept.sort.back };
-		} catch {
-			// The usual view.
-		}
+		const kept = readKept<Partial<Pick<typeof this, 'grid' | 'hidden' | 'sort'>>>(KEPT) ?? {};
+		if (typeof kept.grid === 'boolean') this.grid = kept.grid;
+		if (typeof kept.hidden === 'boolean') this.hidden = kept.hidden;
+		if (kept.sort && ['name', 'date', 'size', 'kind'].includes(kept.sort.by)) this.sort = { by: kept.sort.by, back: !!kept.sort.back };
 	}
 	/** Keeps how the folders are shown. */
 	keepView() {
-		try {
-			localStorage.setItem(KEPT, JSON.stringify({ grid: this.grid, hidden: this.hidden, sort: this.sort }));
-		} catch {
-			// Only for this time, then.
-		}
+		keep(KEPT, { grid: this.grid, hidden: this.hidden, sort: this.sort });
 	}
 
 	get inTrash() {

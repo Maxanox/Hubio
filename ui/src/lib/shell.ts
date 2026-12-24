@@ -423,6 +423,8 @@ export const shell = {
 	/** How the interface looks, for the apps (#lib/appearance.svelte.ts). */
 	appearance: (look: { theme: string; accent: string; backdrop: string }) =>
 		call('appearance', undefined, '?' + new URLSearchParams(look)),
+	/** Keeps something for the next start (#lib/kept.ts). */
+	keep: (name: string, value: string) => call('keep', undefined, '?' + new URLSearchParams({ name, value })),
 	/** Puts this text in the clipboard. */
 	copy: (text: string) => call('copy', undefined, '?text=' + encodeURIComponent(text)),
 	/** What was copied lately, latest first (in memory only). */

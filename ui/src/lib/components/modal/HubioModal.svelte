@@ -59,6 +59,8 @@
 	import { files } from '#lib/files.svelte.js';
 	import EqualIcon from '@lucide/svelte/icons/equal';
 	import { copyText } from '#lib/clipboard.js';
+	import { lastEmoji, usedEmoji } from '#lib/emoji/last.js';
+	import { allEmoji, searchEmoji, type Emoji } from '#lib/emoji/search.js';
 	import type { Clip } from '#lib/shell.js';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -119,8 +121,25 @@
 
 	/** Copies it again, goes back to where the cursor was, and pastes. */
 	async function pasteClip(id: number) {
-		const inApp = over.app !== null;
 		await shell.copyClip(id).catch(() => {});
+		await pasteBack();
+	}
+
+	/** The same for an emoji, which doesn't take the place of what was copied. */
+	async function pasteEmoji(e: Emoji) {
+		usedEmoji(e);
+		const before = clips[0];
+		await shell.copy(e.emoji).catch(() => {});
+		await pasteBack();
+		setTimeout(async () => {
+			const mine = (await shell.clips().catch(() => null))?.clips.find((c) => c.text === e.emoji);
+			if (before && before.text !== e.emoji) await shell.copyClip(before.id).catch(() => {});
+			if (mine) shell.forgetClip(mine.id).catch(() => {});
+		}, 600);
+	}
+
+	async function pasteBack() {
+		const inApp = over.app !== null;
 		if (inside) {
 			// It was being written here: back to it, nothing closes.
 			const back = inside;
@@ -401,11 +420,20 @@
 		return byHub;
 	});
 
+	/** The emoji that have what is typed over the clipboard. */
+	let emoji = $state<Emoji[]>([]);
+	$effect(() => {
+		if (mode !== 'clipboard') return;
+		const asked = query;
+		if (!asked.trim()) return void (emoji = lastEmoji());
+		allEmoji().then((all) => asked === query && (emoji = searchEmoji(all, asked)));
+	});
+
 	const groups = $derived(
 		mode === 'web'
 			? groupWebResults({ query, apps, engine })
 			: mode === 'clipboard'
-			? groupClips(clips, query)
+			? groupClips(clips, query, emoji)
 			: groupResults({
 			query,
 			here: session.here,
@@ -469,6 +497,10 @@
 				return void keepNote(r.note!).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
 			case 'clip':
 				return void pasteClip(Number(r.key.slice(5)));
+			case 'emoji': {
+				const e = emoji.find((x) => x.emoji === r.id);
+				return void (e && pasteEmoji(e));
+			}
 			case 'conversation':
 				mode = 'chat';
 				query = '';
@@ -938,6 +970,8 @@
 									<CalendarIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.kind === 'note'}
 									<NotebookPenIcon class="size-4" color={ink.accent} data-n={n()} />
+								{:else if r.kind === 'emoji'}
+									<span class="emoji">{r.id}</span>
 								{:else if r.kind === 'clip'}
 									<ClipboardIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.kind === 'hub'}
@@ -972,8 +1006,8 @@
 						{:else if mode === 'clipboard'}
 							<p class="empty">
 								{#if !clipsOn}Hubio doesn't keep what you copy: turn it on in Settings › Interface.
-								{:else if query.trim()}Nothing you copied says that.
-								{:else}What you copy shows here, to paste again. It stays in memory, and goes when Hubio stops.{/if}
+								{:else if query.trim()}Nothing you copied says that, and no emoji either.
+								{:else}What you copy shows here, to paste again; type to find an emoji. What you copied stays in memory, and goes when Hubio stops.{/if}
 							</p>
 						{:else}
 							<p class="empty">Type to search your hubs, apps and docs, or to ask Hubio.</p>
@@ -991,8 +1025,8 @@
 					<input
 						bind:this={field}
 						bind:value={query}
-						placeholder={mode === 'clipboard' ? 'Search what you copied…' : mode === 'web' ? 'Search the Web or type an address…' : 'Ask Hubio, or search hubs, apps, docs…'}
-						aria-label={mode === 'clipboard' ? 'Search what you copied' : mode === 'web' ? 'Search the Web' : 'Ask Hubio or search'}
+						placeholder={mode === 'clipboard' ? 'Search what you copied, or an emoji…' : mode === 'web' ? 'Search the Web or type an address…' : 'Ask Hubio, or search hubs, apps, docs…'}
+						aria-label={mode === 'clipboard' ? 'Search what you copied, or an emoji' : mode === 'web' ? 'Search the Web' : 'Ask Hubio or search'}
 						autocomplete="off"
 						onkeydown={onSearchKey}
 						onfocus={() => (input = true)}
@@ -1101,6 +1135,10 @@
 		font-size: 1.25rem;
 		font-weight: 600;
 		letter-spacing: -0.01em;
+	}
+	.emoji {
+		font-size: 1.125rem;
+		line-height: 1;
 	}
 	.swatch {
 		width: 1.125rem;

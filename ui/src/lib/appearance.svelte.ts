@@ -8,6 +8,7 @@
 import { untrack } from 'svelte';
 import { core, type InterfacePreferences } from './core.js';
 import { accents, paint, type AccentName } from './palette.svelte.js';
+import { keep, readKept } from './kept.js';
 import { shell } from './shell.js';
 
 export type ThemeChoice = 'dark' | 'light' | 'auto';
@@ -46,7 +47,7 @@ export const appearance = {
 	}
 };
 
-const KEPT = 'hubio:appearance';
+const KEPT = 'appearance';
 let applied = '';
 
 /** Takes the core's settings, after a read or a change. */
@@ -68,21 +69,14 @@ export function applyAppearance(p: InterfacePreferences | null | undefined, now 
 		root.classList.toggle('dark', !light);
 		paint(light, chosen.accent);
 		shell.appearance(look).catch(() => {});
-		try {
-			localStorage.setItem(KEPT, JSON.stringify(chosen));
-		} catch {
-			// Only the first frame after a start would tell.
-		}
+		// For the first frame after a start.
+		keep(KEPT, chosen);
 	});
 }
 
 /** At start: how it was last time, right away, then what the core says. */
 export function loadAppearance() {
-	try {
-		applyAppearance(JSON.parse(localStorage.getItem(KEPT) ?? 'null'));
-	} catch {
-		// Never applied yet.
-	}
+	applyAppearance(readKept<InterfacePreferences>(KEPT));
 	core.getSettings().then(
 		(s) => applyAppearance(s.interface),
 		() => {}

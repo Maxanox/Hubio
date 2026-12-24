@@ -293,7 +293,8 @@ défaut : ton accord, dans l'accueil).
 
 ## 6. Pièges de Servo 0.8
 
-- Pas d'emoji (police DejaVu seule) : des icônes en SVG.
+- Pas d'emoji dans l'interface : des icônes en SVG. (Ceux que l'on écrit
+  soi-même s'affichent en couleur, avec la police Noto de l'image.)
 - Un SVG en ligne n'hérite pas de la couleur CSS : couleur en attribut
   (`stroke="rgb(…)"`), et ne jamais modifier un SVG après coup (tous les SVG
   de la page clignotent). Les boutons qui changent sont en texte.

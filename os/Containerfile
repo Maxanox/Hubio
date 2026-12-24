@@ -46,6 +46,8 @@ FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 # libwayland-egl et libwayland-cursor : chargées à l'exécution par winit (Servo).
 RUN dnf -y install mesa-dri-drivers mesa-libEGL mesa-libgbm libdrm libinput libseat \
       libwayland-egl libwayland-cursor libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
+# Emoji, in colour: the interface has only letters of its own.
+RUN dnf -y install --skip-unavailable google-noto-color-emoji-fonts && dnf clean all
 
 # Le menu de l'ordinateur (docs/machine.md) : le Wi-Fi (NetworkManager, ses
 # droits par polkit, les micrologiciels des cartes courantes).

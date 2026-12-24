@@ -7,6 +7,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { page } from '$app/state';
 import { breadcrumb } from './breadcrumb.svelte.js';
+import { keep, readKept } from './kept.js';
 import { windows } from './floating.svelte.js';
 import { params } from './navigation.js';
 import { session } from './session.svelte.js';
@@ -30,7 +31,7 @@ export async function visitAsTab(v: VisitInfo, hub: string): Promise<WebPageReco
 	return kept;
 }
 
-const KEPT = 'hubio.beside';
+const KEPT = 'beside';
 /** The least width of each side, in pixels. */
 export const LEAST = 320;
 /** The height of its title bar. */
@@ -58,12 +59,8 @@ class Beside {
 	});
 
 	constructor() {
-		try {
-			const kept = Number(localStorage.getItem(KEPT));
-			if (kept > 0.1 && kept < 0.9) this.share = kept;
-		} catch {
-			// Nothing kept: half and half.
-		}
+		const kept = Number(readKept<number>(KEPT));
+		if (kept > 0.1 && kept < 0.9) this.share = kept;
 	}
 
 	watch(): () => void {
@@ -181,11 +178,7 @@ class Beside {
 		this.share = width / this.#width;
 	}
 	keep() {
-		try {
-			localStorage.setItem(KEPT, String(this.share));
-		} catch {
-			// Kept until the shell closes.
-		}
+		keep(KEPT, this.share);
 	}
 
 	#sending = false;

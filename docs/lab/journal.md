@@ -144,7 +144,14 @@ dans un petit champ qui montrait ses signes Markdown.
   la page en visite quand on va ailleurs.
 - Le Store propose « Open » dès qu'une app est installée.
 - Un agent connecté par MCP (Claude Code, Claude Desktop) voit aussi l'agenda.
-- Un historique du presse-papiers, en mémoire seulement.
+- Un historique du presse-papiers, en mémoire seulement. Au même endroit
+  (`Ctrl+Maj+V`), un emoji se trouve par son nom, en français ou en anglais :
+  « fusée », Entrée, et il est écrit là où l'on était.
+- `Ctrl+Z` et `Ctrl+Y` dans tous les champs de texte : Servo n'en a pas.
+- Une longue demande tapée dans la recherche va à Hubio avec Entrée ; après un
+  accord donné dans la barre, le clavier revient à l'app.
+- La façon de montrer les dossiers et la place du partage de l'écran sont
+  gardées d'un démarrage à l'autre : elles étaient perdues à chaque fois.
 - Le menu de l'ordinateur : son, luminosité, Wi-Fi, ce qui occupe la machine,
   veille et arrêt.
 - Un premier démarrage qui demande la clé d'un modèle là où elle manque.

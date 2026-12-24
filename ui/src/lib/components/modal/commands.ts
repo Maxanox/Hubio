@@ -57,7 +57,7 @@ const FIXED: Command[] = [
 	page('about', 'About Hubio', 'version à propos'),
 	act('machine', 'This computer', 'sound volume brightness battery processor memory disk busy monitor son luminosité batterie mémoire disque moniteur sleep restart shut down éteindre redémarrer veille'),
 	act('wifi', 'Wi-Fi', 'wifi network internet connection réseau connexion'),
-	act('clipboard', 'Copied lately', 'clipboard history paste presse-papiers copier coller'),
+	act('clipboard', 'Copied lately, and emoji', 'clipboard history paste emoji smiley symbol presse-papiers copier coller émoji'),
 	act('folder', 'New folder', 'create files nouveau dossier créer', 'In Files'),
 	act('text', 'New text file', 'create files nouveau fichier texte créer', 'In Files')
 ];

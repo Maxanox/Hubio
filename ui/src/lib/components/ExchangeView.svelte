@@ -168,6 +168,13 @@
 			<Activity label={ex.activity ?? `${agent} is working`} since={ex.since} />
 		{:else if ex.task.state === 'cancelled'}
 			<p class="note">Stopped.</p>
+		{:else if ex.task.state === 'failed' && ex.error?.includes('chose to keep this private task off the cloud')}
+			<!-- What the user asked for: nothing went wrong. -->
+			<p class="note">Kept off the cloud, as you asked. There is no local model to answer instead.
+				{#if onretry && retryable}
+					<button class="remove" onclick={() => onretry(ex.task.description)}>Ask again</button>
+				{/if}
+			</p>
 		{:else if ex.task.state === 'failed'}
 			<p class="note failure">{agent} couldn't reply.{#if ex.error && !session.needsModel}&nbsp;{ex.error}{/if}
 				{#if onretry && retryable && !session.needsModel}
