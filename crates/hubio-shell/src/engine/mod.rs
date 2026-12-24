@@ -14,6 +14,8 @@ mod deferred;
 mod floating;
 pub mod headless;
 #[cfg(feature = "servo")]
+mod probe;
+#[cfg(feature = "servo")]
 pub mod servo;
 
 pub trait UiEngine {

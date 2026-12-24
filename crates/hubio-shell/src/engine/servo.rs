@@ -36,12 +36,13 @@ use http::header::{
 use http::{HeaderMap, StatusCode};
 use hubio_protocol::shortcuts::{Combo, ShortcutAction};
 use servo::{
-    ClipboardAction, ClipboardDelegate, Code, DevicePoint, EventLoopWaker, InputEvent, Key,
-    KeyState, KeyboardEvent, Location, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent,
-    MouseLeftViewportEvent, MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext,
-    Opts, RenderingContext, Servo, ServoBuilder, StorageType, StringRequest, UserContentManager,
-    UserScript, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate,
-    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    ClipboardAction, ClipboardDelegate, Code, DevicePoint, EventLoopWaker, InputEvent,
+    JavaScriptEvaluationError, Key, KeyState, KeyboardEvent, Location, Modifiers, MouseButton,
+    MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, NamedKey,
+    NavigationRequest, OffscreenRenderingContext, Opts, RenderingContext, Servo, ServoBuilder,
+    StorageType, StringRequest, Theme, UserContentManager, UserScript, WebResourceLoad,
+    WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent,
+    WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
@@ -58,6 +59,7 @@ use winit::window::{Window, WindowId};
 
 use super::UiEngine;
 use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
+use super::probe::Probe;
 use crate::bridge::Bridge;
 use crate::session::{
     FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_not_kept, sites_to_forget,
@@ -282,7 +284,18 @@ const NO_ENGINE_STORAGE_SCRIPT: &str = r#"(() => {
     } catch (e) {}
   }
 })();"#;
+/// The engine's error pages in Hubio's words and look, in every Web page.
+const WEB_ERROR_SCRIPT: &str = include_str!("../../../../ui/theme/web-error.js");
 const CONTROLS_STYLE: &str = include_str!("../../../../ui/theme/controls.css");
+
+/// The theme of Hubio, as the pages ask for it (`prefers-color-scheme`).
+fn theme() -> Theme {
+    if crate::appearance::current().theme == "light" {
+        Theme::Light
+    } else {
+        Theme::Dark
+    }
+}
 
 struct State {
     home: RefCell<Option<View>>,
@@ -310,8 +323,8 @@ struct State {
     /// La visite montrée au dernier tour : sa vue (rangée avec celles des
     /// apps) et sa feuille.
     visit: Cell<Option<FloatArea>>,
-    /// Le dernier tour de vérification des pages, et celles qui ont répondu.
-    alive: Rc<RefCell<(u64, Vec<u64>)>>,
+    /// The last round of checks of the pages.
+    alive: Rc<RefCell<Probe>>,
     /// Les WebViews d'apps montrées au dernier tour (premier plan,
     /// flottantes et visite).
     visible: RefCell<Vec<u64>>,
@@ -388,6 +401,7 @@ impl State {
             .user_content_manager(content.clone())
             .delegate(Rc::new(delegate))
             .build();
+        webview.notify_theme_change(theme());
         View {
             webview,
             context,
@@ -613,17 +627,19 @@ impl State {
                     // Chaque page répond « 1 » si son processus vit encore ;
                     // celles qui se taisent sont fermées dans cinq secondes.
                     let round = {
-                        let mut alive = self.alive.borrow_mut();
-                        alive.0 += 1;
-                        alive.1.clear();
-                        alive.0
+                        let asked = self.apps.borrow().iter().map(|(id, _)| *id).collect();
+                        self.alive.borrow_mut().start(asked)
                     };
                     for (id, view) in self.apps.borrow().iter() {
                         let (alive, id) = (Rc::clone(&self.alive), *id);
                         view.webview.evaluate_javascript("1", move |answer| {
-                            let mut alive = alive.borrow_mut();
-                            if answer.is_ok() && alive.0 == round {
-                                alive.1.push(id);
+                            // A page between two documents answers « not
+                            // ready »: its process is there.
+                            if matches!(
+                                answer,
+                                Ok(_) | Err(JavaScriptEvaluationError::WebViewNotReady)
+                            ) {
+                                alive.borrow_mut().answered(round, id);
                             }
                         });
                     }
@@ -634,20 +650,12 @@ impl State {
                     });
                 }
                 ViewCommand::ReapViews { round } => {
-                    let dead: Vec<u64> = {
-                        let alive = self.alive.borrow();
-                        if alive.0 != round {
-                            continue;
-                        }
-                        self.apps
-                            .borrow()
-                            .iter()
-                            .map(|(id, _)| *id)
-                            .filter(|id| !alive.1.contains(id))
-                            .collect()
-                    };
+                    let dead = self.alive.borrow_mut().silent(round);
                     let visit = views.current_visit().map(|v| v.id);
                     for id in dead {
+                        if !self.apps.borrow().iter().any(|(i, _)| *i == id) {
+                            continue; // closed since
+                        }
                         if Some(id) == visit {
                             // La feuille reste, avec de quoi recharger.
                             eprintln!("hubio-shell: the visited page stopped responding");
@@ -691,7 +699,9 @@ impl State {
                     let script = crate::appearance::current().script();
                     let list = views.list();
                     for (id, view) in self.apps.borrow().iter() {
-                        // Hubio's apps only, never a page of the Web.
+                        // What `prefers-color-scheme` says, on the Web too.
+                        view.webview.notify_theme_change(theme());
+                        // The rest is for Hubio's apps only.
                         if list
                             .iter()
                             .any(|v| v.id == *id && v.url.starts_with("hubio://app/"))
@@ -1658,6 +1668,21 @@ const WEB_COMPAT_SCRIPT: &str = r#"(() => {
   if (document.all === undefined) {
     Object.defineProperty(Document.prototype, 'all', { configurable: true, get: () => NaN });
   }
+  // A page that accepts the dark theme (`color-scheme`, by CSS or `<meta>`)
+  // and paints no background relies on a dark canvas; Servo's is always
+  // white, under light text.
+  const canvas = () => {
+    const root = document.documentElement;
+    if (!root || !document.body || !matchMedia('(prefers-color-scheme: dark)').matches) return;
+    const body = getComputedStyle(document.body);
+    const text = (body.color.match(/\d+/g) || []).slice(0, 3).map(Number);
+    const bare = (s) => s.backgroundImage === 'none' && /^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor);
+    if (Math.min(...text) > 150 && bare(getComputedStyle(root)) && bare(body)) {
+      root.style.backgroundColor = '#121212';
+    }
+  };
+  addEventListener('DOMContentLoaded', canvas);
+  addEventListener('load', canvas);
 })();"#;
 
 /// Avec `HUBIO_CONSOLE=1` seulement : Servo n'affiche d'une erreur passée à
@@ -2124,6 +2149,7 @@ impl ApplicationHandler<WakerEvent> for App {
         }
         let web_content = Rc::new(UserContentManager::new(&servo));
         web_content.add_script(Rc::new(UserScript::new(WEB_COMPAT_SCRIPT.to_owned(), None)));
+        web_content.add_script(Rc::new(UserScript::new(WEB_ERROR_SCRIPT.to_owned(), None)));
         if std::env::var_os("HUBIO_CONSOLE").is_some() {
             for manager in [&user_content, &web_content] {
                 manager.add_script(Rc::new(UserScript::new(
@@ -2146,7 +2172,7 @@ impl ApplicationHandler<WakerEvent> for App {
             shown: Cell::new(None),
             floating: RefCell::new(Vec::new()),
             visit: Cell::new(None),
-            alive: Rc::new(RefCell::new((0, Vec::new()))),
+            alive: Rc::default(),
             visible: RefCell::new(Vec::new()),
             painter: RefCell::new(None),
             area: Cell::new(None),
