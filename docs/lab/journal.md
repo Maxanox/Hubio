@@ -23,6 +23,8 @@ mais `main` ignore ce qu'il ne connaît pas (l'agenda, les blocs `agenda` et
 
 À essayer d'abord :
 
+- un hub à toi, avec une liste à cocher et un tableau : ouvre-le, attends
+  quelques secondes, coche une case ;
 - <kbd>Ctrl</kbd>+<kbd>Espace</kbd>, puis `18% of 240`, `call mum tomorrow at 5pm`,
   `light theme`, `timer 10 min tea`, ou quelques lettres du nom d'un fichier ;
 - <kbd>Ctrl</kbd>+<kbd>T</kbd> pour ouvrir une page, puis <kbd>Ctrl</kbd>+<kbd>F</kbd>,
@@ -37,15 +39,60 @@ mais `main` ignore ce qu'il ne connaît pas (l'agenda, les blocs `agenda` et
 
 ## Fait
 
-### Un hub montre ce qu'il contient
+### Une vue d'ensemble que Hubio compose
 
-![La vue d'ensemble d'un hub, avec un PDF dessiné, l'agenda et les pages Web du hub](hub.webp)
+![Le hub d'un site à faire pour un café, composé par Hubio](overview.webp)
 
-La vue d'ensemble était presque vide. Elle a maintenant un en-tête (nom et
-description, qu'un clic réécrit), l'agenda du hub avec une ligne pour y
-ajouter quelque chose, et ses pages Web. Un PDF et une image se montrent tels
-quels, dans leur bloc et dans leur onglet. Les cartes de la page Hubs disent
-ce que chaque hub contient et ce qui y est prévu.
+C'est le plus gros travail du 24 décembre, après ton retour. La page d'un hub
+ne liste plus ce qu'il contient : elle dit ce qui compte maintenant.
+
+- Le système lit les docs et les tableaux, sans modèle : ce qui est en retard,
+  ce qui est promis et pour quand, le budget dépassé, qui n'a pas répondu, les
+  devis face au budget, un poids ou des kilomètres suivis au fil des jours.
+- Hubio écrit une phrase (la situation, puis quoi faire d'abord), met devant ce
+  qui sert et laisse le reste de côté. Plus de tableau vide ni de `hubio.toml`.
+- Il dessine ses propres widgets, les regarde avant de les montrer et les
+  corrige s'il le faut. Chaque hub a ses couleurs.
+- Les chiffres sont vivants : coche une case, la phrase suit.
+- Tu gardes la main : annuler, masquer une tuile, tout ranger toi-même.
+
+Quatre hubs que je n'avais pas prévus, pour vérifier que ça ne marche pas que
+sur mes exemples : une recherche d'emploi, un chiot, des factures, une cuisine.
+
+![Quatre hubs différents, composés par Gemini Flash-Lite](four-hubs.webp)
+
+Ce qui a mal marché en route, et qui est corrigé : tous les widgets étaient
+roses (le modèle copiait l'exemple), une facture envoyée passait pour une
+question sans réponse, un widget répétait la tuile d'à côté. Une relecture
+indépendante a trouvé onze autres défauts, dont « payé en retard » compté comme
+en retard. En détail : [overview.md](../overview.md).
+
+### Un Home qui part de tes hubs
+
+![Le Home, avec le brief, les deux semaines qui viennent et les hubs](home-now.webp)
+
+Le brief commence par ce qui est en retard, où que ce soit, puis par ce qui
+approche. Il montre les deux semaines qui viennent, et les cartes de hubs disent
+quoi faire dans chacun. Un widget demandé à Hubio s'y pose aussi :
+
+![Un widget de respiration, dessiné par Hubio à la demande](widget-breathe.webp)
+
+### Des apps sans encadrement
+
+![Tables : une seule barre, et le nom du tableau dans le fil d'Ariane](tables-now.webp)
+
+Le haut des apps prenait trop de place. Le nom et le menu sont passés dans la
+barre du système, la liste se replie, et il reste une rangée d'outils. Pareil
+dans Docs, Files et Agenda.
+
+### Venu de `main`, et repris ici
+
+![Map, tout ce que Hubio connaît](map.webp)
+
+Tout `main` est dans cette branche jusqu'à la PR 222 : Map, listes de tâches,
+style des widgets, icônes Phosphor, agents connectés, profil et formulaires Web.
+Je me suis connecté à l'OS par ses propres agents connectés pour tenir un vrai
+hub de bout en bout.
 
 ### Hubio s'ouvre par-dessus ce qu'on fait
 
@@ -382,6 +429,15 @@ semaine.
 
 ## Pas encore, ou pas prouvé
 
+- La vue d'ensemble n'a été essayée qu'avec Gemini Flash-Lite. Je n'ai pas vu
+  Hubio corriger un widget raté en vrai : ce chemin n'est testé qu'en
+  automatique.
+- La clé gratuite permet 15 demandes par minute et 500 par jour. Au-delà, la
+  page reste celle du système, sans la phrase de Hubio.
+- Une facture envoyée dont la date est passée n'est pas dite en retard : il
+  faut l'écrire dans le tableau.
+- Les graphiques de Tables ne sont pas gardés dans le fichier Excel.
+
 - Les adresses iCal sont essayées contre un faux service Web, pas contre un
   vrai compte Google, Apple ou Outlook ; les fichiers `.ics`, oui.
 - Avec une clé Claude ou OpenAI (arrivées de `main`), la réponse s'affiche
@@ -396,5 +452,5 @@ semaine.
 - Une connexion par fenêtre surgissante (« Se connecter avec… ») peut échouer.
 - Son, luminosité, Wi-Fi et arrêt : écrits et testés sans matériel. Le
   conteneur n'en a pas ; à essayer sur une vraie machine.
-- L'essai se fait avec Gemini 3.5 Flash-Lite ; un autre modèle peut se
+- L'essai se fait avec Gemini Flash-Lite ; un autre modèle peut se
   comporter autrement.

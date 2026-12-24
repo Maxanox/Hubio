@@ -943,6 +943,12 @@ avant le prototype ».
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.
+83. **La vue d'ensemble d'un hub est composée, pas remplie.** Même branche. Le
+    cœur comprend le contenu sans modèle et ne montre que ce qui sert ; Hubio
+    écrit le brief, range et ajoute ses widgets. Les chiffres sont des jetons :
+    un brief écrit le matin reste vrai le soir. Écarté : laisser le modèle lire
+    et tout écrire (plus lent, faux dès qu'une case est cochée, et la page
+    serait vide sans quota). Voir [overview.md](overview.md).
 
 ## Choix faits en posant le squelette
 

@@ -159,6 +159,8 @@ La page d'un hub (`/hub?id=<id>`) :
 
 ![La page d'un hub rendue par Servo : les blocs, un accord en pointillés sur le dossier Docs, le rappel et la barre d'intention](img/hub-accords-sur-place-servo-2026-12-10.webp)
 
+La première page est maintenant composée par Hubio : [overview.md](overview.md).
+
 ### Trois couches
 
 1. **Le cadre**, du code de confiance : la barre, les onglets, la barre
