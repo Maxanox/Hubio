@@ -52,6 +52,30 @@ and a broken document gives an error, never a crash. A PDF is drawn by
 interface has every right on the OS: a document from anywhere must not be
 handled there.
 
+## Pictures, seen by the models
+
+`fs_read` and `os_open` on a picture (PNG, JPEG, WebP, GIF, BMP) answer
+`{"path", "size", "picture"}`: the picture itself goes with the next calls of
+the model, next to that result.
+
+- **Only a picture a tool really opened** for this thread is shown, whatever
+  the messages say, and only while it is the same file: moved, changed or
+  replaced since, it has to be opened again, and its labels are read again.
+- It is read when the model is called, off the core's lock, made small
+  (1568 px at most, JPEG) in the process that reads documents, and never put in
+  the journal. The last four of a conversation are shown; the model is told
+  about the others.
+- Claude and OpenAI get it inside the result, Gemini and OpenRouter in a message
+  after it. A model that can't look at pictures (Mistral, a local model, a
+  service Hubio doesn't know) is told so, and must say so.
+
+Print, or Ctrl+Shift+S, takes a picture of the screen
+(`crates/hubio-shell/src/captures.rs`, `asks/Capture.svelte`). It is held in
+memory for the home page only, until the user copies a part, saves it in
+`~/Pictures/Screenshots`, asks Hubio about it, or leaves. What a screen shows may
+come from anyone: that folder is `untrusted`. Only what the shell draws is in
+it, not a Linux app in front.
+
 ## Keys
 
 | Key | Does |

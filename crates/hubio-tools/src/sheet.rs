@@ -210,13 +210,63 @@ struct Book {
 /// Au plus 100 Mo une fois décompressé (une bombe zip ne passe pas).
 const MAX_UNZIPPED: u64 = 100 * 1024 * 1024;
 
-/// Ce qu'un .xlsx contient et que Tables perdrait en l'enregistrant.
-fn kept_out(bytes: &[u8]) -> Result<Vec<&'static str>, String> {
+/// A sheet without the type of its cells that hold nothing: the engine reads
+/// `<c r="B10" s="4" t="n"/>`, as many programs write a cell that only has a
+/// format, as a 0. `None`: there is none.
+fn without_empty_types(xml: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut done = 0;
+    let mut at = 0;
+    while let Some(found) = xml[at..].find("<c ") {
+        let start = at + found;
+        let end = start + xml[start..].find('>')?;
+        at = end;
+        let (tag, after) = (&xml[start..end], &xml[end + 1..]);
+        let empty = tag.ends_with('/')
+            || ["</c>", "<v/></c>", "<v></v></c>", "<v /></c>"]
+                .iter()
+                .any(|e| after.starts_with(e));
+        if empty && let Some(t) = tag.find(" t=\"n\"") {
+            out.push_str(&xml[done..start + t]);
+            done = start + t + " t=\"n\"".len();
+        }
+    }
+    if done == 0 {
+        return None;
+    }
+    out.push_str(&xml[done..]);
+    Some(out)
+}
+
+/// The same workbook, with these files of it in place of its own.
+fn with_files(bytes: &[u8], files: &[(usize, String)]) -> zip::result::ZipResult<Vec<u8>> {
+    use std::io::{Cursor, Write};
+    let mut from = zip::ZipArchive::new(Cursor::new(bytes))?;
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(bytes.len())));
+    for i in 0..from.len() {
+        let file = from.by_index_raw(i)?;
+        let Some((_, text)) = files.iter().find(|(n, _)| *n == i) else {
+            out.raw_copy_file(file)?;
+            continue;
+        };
+        let name = file.name()?.into_owned();
+        drop(file);
+        out.start_file(name, zip::write::SimpleFileOptions::default())?;
+        out.write_all(text.as_bytes())?;
+    }
+    Ok(out.finish()?.into_inner())
+}
+
+/// What an .xlsx holds and Tables would lose when it saves it, and the bytes
+/// to read it from if they need a change ([`without_empty_types`]).
+#[allow(clippy::type_complexity)]
+fn kept_out(bytes: &[u8]) -> Result<(Vec<&'static str>, Option<Vec<u8>>), String> {
     use std::io::Read;
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let mut total = 0u64;
     let mut lost = std::collections::BTreeSet::new();
     let mut sheets = Vec::new();
+    let mut changed = Vec::new();
     for i in 0..z.len() {
         let f = z.by_index_raw(i).map_err(|e| e.to_string())?;
         total = total.saturating_add(f.size());
@@ -254,8 +304,14 @@ fn kept_out(bytes: &[u8]) -> Result<Vec<&'static str>, String> {
                 lost.insert(what);
             }
         }
+        if let Some(text) = without_empty_types(&xml) {
+            changed.push((i, text));
+        }
     }
-    Ok(lost.into_iter().collect())
+    let read = (!changed.is_empty())
+        .then(|| with_files(bytes, &changed).map_err(|e| e.to_string()))
+        .transpose()?;
+    Ok((lost.into_iter().collect(), read))
 }
 
 fn read_file(ctx: &ToolContext, path: &HomePath) -> Result<Vec<u8>, ToolError> {
@@ -305,11 +361,13 @@ fn open_bytes(path: &HomePath, kind: Kind, bytes: Vec<u8>) -> Result<Book, ToolE
     let mut lost = Vec::new();
     let model = match kind {
         Kind::Xlsx => {
-            lost = kept_out(&bytes).map_err(|e| {
+            let (kept_out, changed) = kept_out(&bytes).map_err(|e| {
                 ToolError::Failed(format!("{} can't be read as a workbook: {e}", path.tilde()))
             })?;
+            lost = kept_out;
+            let from = changed.as_deref().unwrap_or(&bytes);
             let name = sheet_name_of(path);
-            let wb = ironcalc::import::load_from_xlsx_bytes(&bytes, &name, LOCALE, TIMEZONE)
+            let wb = ironcalc::import::load_from_xlsx_bytes(from, &name, LOCALE, TIMEZONE)
                 .map_err(|e| {
                     ToolError::Failed(format!("{} can't be read as a workbook: {e}", path.tilde()))
                 })?;
@@ -2555,5 +2613,41 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.to_string().contains("read-only"));
+    }
+
+    #[test]
+    fn a_cell_with_only_a_format_is_empty() {
+        let sheet = r#"<row><c r="A1" s="4" t="n"/><c r="B1" t="n" s="4"></c><c r="C1" t="n"><v/></c><c r="D1" t="n"><v>0</v></c><c r="E1" t="s"><v>0</v></c></row><cols/>"#;
+        assert_eq!(
+            without_empty_types(sheet).unwrap(),
+            r#"<row><c r="A1" s="4"/><c r="B1" s="4"></c><c r="C1"><v/></c><c r="D1" t="n"><v>0</v></c><c r="E1" t="s"><v>0</v></c></row><cols/>"#
+        );
+        assert!(without_empty_types(r#"<c r="A1" s="4"/><c r="B1" t="n"><v>1</v></c>"#).is_none());
+        // Read as such, through the whole file.
+        let (d, ctx) = setup();
+        let call = |tool: &str, args: Value| -> Value {
+            let agents = Registry::standard();
+            let out = agents.get(tool).unwrap().run_for_task(&ctx, 2, &args);
+            serde_json::from_str(&out.unwrap().output).unwrap()
+        };
+        let p = "~/Documents/Tables/E.xlsx";
+        let sheets = json!([{"name": "S", "rows": [["a", 2, 3]]}]);
+        call("sheet_create", json!({"path": p, "sheets": sheets}));
+        let f = d.path().join("Documents/Tables/E.xlsx");
+        let bytes = std::fs::read(&f).unwrap();
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let at = z.index_for_name("xl/worksheets/sheet1.xml").unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut z.by_index(at).unwrap(), &mut xml).unwrap();
+        let start = xml.find("<c r=\"B1\"").unwrap();
+        let end = start + xml[start..].find("</c>").unwrap() + 4;
+        xml.replace_range(start..end, "<c r=\"B1\" t=\"n\"></c>");
+        std::fs::write(&f, with_files(&bytes, &[(at, xml)]).unwrap()).unwrap();
+        let read = call(
+            "sheet_read",
+            json!({"path": p, "sheet": "S", "range": "A1:C1"}),
+        )
+        .to_string();
+        assert!(read.contains("[\"a\",null,3]"), "{read}");
     }
 }

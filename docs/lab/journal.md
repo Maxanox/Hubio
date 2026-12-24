@@ -13,9 +13,10 @@ git switch claude/hubio-lab
 cargo dev demo --model gemini
 ```
 
-Sans `--model`, la démo garde le modèle déjà choisi. La première fois est
-longue : deux morceaux de Servo (`third_party/servo-net` et
-`third_party/servo-layout`) ont changé et se recompilent. Il faut Rust 1.92 ou plus récent (`rustup update` sinon). Les
+Sans `--model`, la démo garde le modèle déjà choisi. **La première fois est
+longue** (18 minutes sur 4 cœurs ici) : le moteur est maintenant compilé avec
+optimisation, et deux morceaux de Servo (`third_party/servo-net` et
+`third_party/servo-layout`) ont changé. Ensuite, une minute environ. Il faut Rust 1.92 ou plus récent (`rustup update` sinon). Les
 données de la démo restent où elles étaient ; revenir à `main` ne perd rien,
 mais `main` ignore ce qu'il ne connaît pas (l'agenda, les blocs `agenda` et
 `web` d'un hub rangé à la main).
@@ -23,11 +24,14 @@ mais `main` ignore ce qu'il ne connaît pas (l'agenda, les blocs `agenda` et
 À essayer d'abord :
 
 - <kbd>Ctrl</kbd>+<kbd>Espace</kbd>, puis `18% of 240`, `call mum tomorrow at 5pm`,
-  `light theme`, ou quelques lettres du nom d'un fichier ;
+  `light theme`, `timer 10 min tea`, ou quelques lettres du nom d'un fichier ;
 - <kbd>Ctrl</kbd>+<kbd>T</kbd> pour ouvrir une page, puis <kbd>Ctrl</kbd>+<kbd>F</kbd>,
   <kbd>Ctrl</kbd>+<kbd>+</kbd>, un clic du milieu sur un lien, un téléchargement ;
 - <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>D</kbd> dans une app ou une page, puis aller ailleurs ;
 - <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>V</kbd> pour recoller une copie d'avant ;
+- <kbd>Impr. écran</kbd> ou <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>S</kbd>, un cadre à la souris,
+  puis « Ask Hubio » et une question ;
+- un tableur dans Tables : taper vite, tirer la poignée d'une case, figer un volet ;
 - <kbd>F9</kbd> sur un article ;
 - un hub avec un PDF dedans ; Files ; Agenda ; l'icône tout à droite de la barre.
 
@@ -133,7 +137,41 @@ dans un petit champ qui montrait ses signes Markdown.
 - L'historique compte quelques minutes d'écriture comme une seule version.
 - L'italique se voit enfin, dans tout l'OS : sa police manquait.
 
+### Tables : un vrai tableur
+
+![Un budget dans Tables](tables.webp)
+
+On tape au clavier sans rien perdre, on tire la poignée d'une case pour
+recopier ou continuer une suite, et un double-clic la remplit jusqu'en bas.
+`=` propose les fonctions avec leurs arguments. Une feuille de 20 000 lignes
+s'ouvre : seules les lignes à l'écran sont dessinées. Les volets figés, le
+CSV et le thème sombre suivent, et annuler remet chaque valeur telle qu'elle
+était (« 02139 » reste un texte, une date reste une date).
+
+- Une case vide mais mise en forme affichait 0 dans les fichiers écrits par
+  certains programmes : elle est vide.
+
+### Montrer quelque chose à Hubio
+
+![Une partie de l'écran choisie](capture.webp)
+
+<kbd>Impr. écran</kbd> fige l'écran ; on tire un cadre, puis on copie, on range dans
+`Pictures/Screenshots`, ou on demande à Hubio. Hubio et ses agents **voient**
+maintenant les images : une capture, une photo, un ticket.
+
+![Hubio répond sur la capture](ask-capture.webp)
+
+Essayé avec Gemini Flash-Lite : il a lu le tableau et fait la bonne somme, mais
+sur une question plus longue il s'est repris au milieu de sa réponse. Un
+modèle plus fort fera mieux.
+
 ### Et partout
+
+- Un minuteur depuis la recherche : `timer 8 min pasta`. La barre compte, dit
+  « time's up », et propose cinq minutes de plus. Il n'y a pas encore de son.
+- Toute la démo est plus rapide : le moteur était compilé sans optimisation.
+- `Ctrl+W` ferme ce qui est devant, et seulement cela.
+- Le panneau de la barre ne reste plus coincé derrière une app qui s'ouvre.
 
 - Les réponses s'affichent pendant qu'elles s'écrivent, et plusieurs threads
   avancent en même temps, même avec le même agent.
@@ -180,6 +218,14 @@ dans un petit champ qui montrait ses signes Markdown.
 - **Un morceau de politique de sécurité assoupli.** Pour hex.pm, une feuille de
   style du site lui-même est acceptée même si Servo a perdu son `nonce` ; celles
   d'ailleurs restent refusées.
+- **Une capture d'écran n'est pas sûre d'office.** Elle peut montrer une page
+  ou un message écrits par d'autres, avec une consigne cachée dedans. Elle est
+  donc marquée comme venue de dehors, et l'envoyer à un modèle du nuage
+  demande deux accords : le contenu privé, puis le contenu non sûr.
+- **Un agent ne voit que l'image qu'il a ouverte.** Si le fichier change
+  ensuite, elle ne part plus : il doit la rouvrir, et ses droits sont revus.
+- **Une première compilation plus longue, contre une démo rapide tous les
+  jours.** Le profil de développement optimise les dépendances seulement.
 - **Les invitations sont écrites par d'autres.** Hubio n'en voit d'abord que
   le nombre ; quand il les lit, sa demande est marquée comme ayant lu du
   contenu non fiable, et avec un modèle dans le nuage il redemande l'accord.
@@ -192,6 +238,10 @@ dans un petit champ qui montrait ses signes Markdown.
   maintenant en direct, essayé contre de faux services : sans vraie clé, rien
   ne prouve que les vrais répondent pareil.
 
+- Les images ne sont vues que par les modèles qui le peuvent : Gemini, Claude,
+  OpenAI, et ceux-là par OpenRouter. Avec Mistral, un service compatible ou un
+  modèle local, l'agent dit qu'il ne la voit pas. Seul Gemini a été essayé.
+- Une capture prise devant une app Linux montre Hubio, pas cette app.
 - Vidéo et musique dans les pages : Servo ne sait pas les lire en continu.
 - Une connexion par fenêtre surgissante (« Se connecter avec… ») peut échouer.
 - Son, luminosité, Wi-Fi et arrêt : écrits et testés sans matériel. Le

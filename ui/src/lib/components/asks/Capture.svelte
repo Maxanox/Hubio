@@ -10,6 +10,7 @@
 	import { OverApp } from '#lib/over-app.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
+	import { tag } from '#lib/objects.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shotName, type Box, between } from '#lib/capture.js';
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -86,7 +87,7 @@
 	function ask(path: string) {
 		const shown = 'this part of my screen';
 		session.draft = `About ${shown}: ${session.draft.replace(/^About this part of my screen: /, '')}`;
-		session.pendingAskRef = { shown, ref: path };
+		session.pendingAskRef = { shown, ref: tag({ tag: 'File', id: path, label: path.slice(path.lastIndexOf('/') + 1).replace(/\.png$/, '') }) };
 		session.openModal('chat');
 	}
 

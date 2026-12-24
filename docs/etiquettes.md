@@ -22,6 +22,7 @@ Code : `crates/hubio-core/src/labels.rs`. Conception : section 7.3 de
 |---|---|
 | Tout le dossier personnel (`~`) | `private` |
 | `~/Downloads` | `private` et `untrusted` |
+| `~/Pictures/Screenshots` | `private` et `untrusted` : un écran montre aussi ce que d'autres ont écrit |
 | Un fichier écrit par une tâche étiquetée | les étiquettes de la tâche, qu'aucune règle ne retire |
 | Une consigne ou un message que l'orchestrateur écrit à un thread (`task_delegate`, `thread_forward`) | celles de sa tâche : il a pu y recopier ce qu'il a lu |
 | La description d'une tâche écrite par l'utilisateur, l'`AGENTS.md` et les compétences installées | aucune |

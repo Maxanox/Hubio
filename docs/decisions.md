@@ -846,6 +846,16 @@ avant le prototype ».
     le modèle du nuage. Il travaille lui-même, sans lancer de thread. Le
     service n'écoute que cette machine ; l'ouvrir à Internet (claude.ai) sera
     une décision à part. Voir [connected-agents.md](connected-agents.md).
+70. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+    `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
+    chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
+    si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
+    ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
+    Voir [files.md](files.md).
+71. **Le profil de développement optimise les dépendances.** Même branche. La
+    démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
+    première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
+    recompilent que Hubio, sans optimisation.
 
 ## Choix faits en posant le squelette
 
