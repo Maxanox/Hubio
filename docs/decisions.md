@@ -908,6 +908,15 @@ avant le prototype ».
     de confiance) et des images générées (floues, lourdes, un modèle de plus).
     Complète la décision 72. Voir [widgets.md](widgets.md).
 
+78. **Le profil s'ouvre aussi à un agent connecté, et la relecture se règle.**
+    Maxence (2026-12-24) préfère que presque tout soit réglable, pour ne pas
+    enfermer l'utilisateur, quitte à déconseiller un choix. Le profil a donc
+    son réglage par connexion, éteint par défaut. Et ce qu'un agent écrit sur
+    l'utilisateur (souvenirs, profil) attend son accord, sauf s'il coupe
+    cette relecture pour cet agent. Reste fixe : une tâche qui a lu du
+    contenu non fiable n'écrit pas le profil. Complète les décisions 75 et
+    76. Voir [connected-agents.md](connected-agents.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

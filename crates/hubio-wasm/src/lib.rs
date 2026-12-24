@@ -139,7 +139,7 @@ impl Runtime {
         let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
         let mut names = Vec::new();
         for t in exported {
-            let tool = WasmTool::check(Arc::clone(&loaded), t).map_err(&invalid)?;
+            let tool = WasmTool::check(Arc::clone(&loaded), t).map_err(invalid)?;
             if names.contains(&tool.name) {
                 return Err(invalid(format!("tool {} exported twice", tool.name)));
             }

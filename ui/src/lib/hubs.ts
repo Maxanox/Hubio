@@ -375,6 +375,16 @@ export function proposal(p: PendingRequest): string {
 			return 'Turn on a component';
 		case 'component_disable':
 			return 'Turn off a component';
+		case 'memory_save':
+			return s('text') ? `Remember “${s('text')}”` : 'Remember something about you';
+		case 'memory_update':
+			return s('text') ? `Correct a memory: “${s('text')}”` : 'Correct a memory';
+		case 'memory_forget':
+			return 'Set a memory aside';
+		case 'profile_set': {
+			const field = s('field').replace(/_/g, ' ');
+			return s('value') ? `Set the ${field} in your profile to “${s('value')}”` : `Empty the ${field} in your profile`;
+		}
 		default:
 			// Une tâche privée sans modèle local : l'envoyer dans le nuage ?
 			if (!p.tool && p.capability === 'model:cloud:private')

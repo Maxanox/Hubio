@@ -41,18 +41,27 @@ be running for either to work.
 | **Read only** | Search, open and read: files, docs, tables, hubs, what you asked Hubio and its threads, and the Web pages you have open. It can't go on the Web, and changes nothing. |
 | **Full control** | Also write, move, trash, undo, make and arrange hubs, apps, widgets and agents, run commands in the isolated shell, and go on the Web. |
 
-Two things of Hubio's own have their own setting, per agent, **off** unless you
+Three things have their own setting, per agent, **off** unless you
 turn them on:
 
 | Setting | See | Change (needs Full control) |
 |---|---|---|
 | **Home** | Your Home, its brief, your threads and hubs | Write the brief, arrange, resize, add and hide blocks. Pinned blocks don't move. |
 | **Memory** | What Hubio remembers about you | Add, correct and forget memories |
+| **Profile** | Your name, email, address…, except the fields set to "Never" in Settings › Profile | Fill, correct and empty those fields |
 
 The Home says which agent wrote the brief, and which one just moved a block,
-with Undo. What it did to a memory is undone from its thread. Hubio doesn't use a memory that a connected agent wrote or corrected until
-you confirm it in Settings › Memory: nobody here knows what that agent had
-read elsewhere. For the same reason Hubio's own agents don't read a brief
+with Undo. What it did to your memory or profile is undone from its thread.
+
+**Check what it writes about you** is on by default: Hubio doesn't use a memory
+that this agent wrote or corrected until you confirm it in Settings › Memory,
+and a change to your profile asks you first. Nobody here knows what that
+agent had read elsewhere. Turn it off, per agent, and Hubio uses all of it
+like what it notes itself; we don't recommend it. Whatever the setting, a work that has read
+untrusted content here can't change your profile, and Hubio doesn't recall
+what it saves.
+
+Hubio's own agents don't read a brief
 written from outside. The overview of a hub needs no such setting: Full
 control fills it like the rest of the hub.
 
@@ -84,7 +93,7 @@ cloud model, read as they are when there is no local model:
   result is withheld, and the agent is told so.
 
 The names of your hubs, threads and open pages count as private, and so do
-what you asked Hubio, your Home and its memories. What the isolated shell prints counts as all the work
+what you asked Hubio, your Home, its memories and your profile. What the isolated shell prints counts as all the work
 has read.
 
 Hubio cannot see what the agent read elsewhere, nor what it does with what it

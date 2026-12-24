@@ -24,6 +24,7 @@ l'utilisateur, et ses dates. 500 souvenirs au plus.
 | `chat` | retenu par Hubio pendant une demande de l'utilisateur |
 | `wake` | retenu par Hubio réveillé par un thread |
 | `outside` | écrit ou corrigé par un agent connecté (Settings › Connected agents) |
+| `connected` | de même, quand l'utilisateur a choisi de ne pas relire ce que cet agent écrit : rappelé comme `chat` |
 
 La durée de conservation de l'historique (Settings › Privacy) ne s'y
 applique pas : un souvenir reste jusqu'à ce qu'on l'oublie. Elle s'applique
