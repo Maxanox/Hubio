@@ -15,7 +15,7 @@
 	import ApprovalRow from './ApprovalRow.svelte';
 	import FileIcon from '../files/FileIcon.svelte';
 	import Widget from '../widget/Widget.svelte';
-	import { scene } from '../widget/art.js';
+	import { art, artWidth, scene } from '../widget/art.js';
 	import { lookOf } from '../widget/widget.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
@@ -68,6 +68,22 @@
 		if (/move|moving|déménag|demenag|house|maison|home|city|office|studio/i.test(words)) return 'city';
 		return 'hills';
 	});
+	/** What the day is, drawn, when the tile has the room. */
+	const picture = $derived.by(() => {
+		const words = `${hub.name} ${next?.day?.title ?? ''}`;
+		const known: [RegExp, string][] = [
+			[/wedding|mariage|birthday|anniversaire|baptism|bapt/i, 'cake'],
+			[/noël|noel|christmas|gift|cadeau/i, 'gift'],
+			[/mov(e|ing)|déménag|demenag|house|maison|flat|appart/i, 'house'],
+			[/flight|vol\b|trip|travel|voyage|holiday|vacance/i, 'suitcase'],
+			[/launch|lancement|release|demo/i, 'rocket'],
+			[/exam|course|cours|thesis|book|livre|school/i, 'book'],
+			[/race|marathon|run\b|training|course/i, 'shoe'],
+			[/concert|show|festival|match|ticket/i, 'ticket']
+		];
+		return known.find(([re]) => re.test(words))?.[1] ?? 'calendar';
+	});
+	const lines = $derived(!!next && (next.then.length > 0 || next.marks.length > 0));
 	const dress = $derived.by(() => {
 		if (kind !== 'next') return '';
 		const t = look.tokens;
@@ -163,7 +179,9 @@
 <article class={['tile', kind, size]} style="--hub: {rgb}; --tone: {tone}{dress}" title={card ? `${card.name}, by Hubio. ${tile.why}` : tile.why}>
 	{#if kind === 'next'}
 		{#key look}
+			{#if high || !lines}
 			<svg class="land" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(land, look)}</svg>
+			{/if}
 		{/key}
 	{:else if !card}
 		<header>
@@ -289,6 +307,9 @@
 		{:else}
 			<div class="event"><span class="title">Late</span></div>
 		{/if}
+		{#if next.day && (high || (wide && !lines))}
+			<svg class={['picture', !high && 'aside']} viewBox="0 0 {artWidth(picture)} 100" data-n={n()}>{@html art(picture, undefined, look.bright ? look.tokens.text : undefined)}</svg>
+		{/if}
 		{#if next.then.length || next.marks.length}
 			<ul class="then">
 				{#each next.then.slice(0, room) as d (d.id)}
@@ -354,6 +375,22 @@
 		position: absolute;
 		left: 0;
 		top: 0;
+	}
+	.picture {
+		flex: 1;
+		align-self: center;
+		width: 70%;
+		min-height: 0;
+		max-height: 11rem;
+		margin: auto 0;
+	}
+	.tile.next > :global(.picture.aside) {
+		position: absolute;
+		top: 1rem;
+		right: 1.25rem;
+		width: 8rem;
+		height: 8rem;
+		margin: 0;
 	}
 	/* A widget goes to the edge: its ground is the tile's. */
 	.tile.card {

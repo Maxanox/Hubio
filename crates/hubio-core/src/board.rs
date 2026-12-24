@@ -762,6 +762,8 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
     let mut put = |k: String, n: f64| {
         t.insert(k, (format!("{n}"), n));
     };
+    // Words that change too: who has not answered, what is to be done first.
+    let mut words: Vec<(String, String)> = Vec::new();
     if let Some(d) = main_day(s) {
         put("days".into(), days_to(s.now, d.at_ms) as f64);
     }
@@ -781,7 +783,20 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
                 put(format!("{of}.all"), all);
                 put(format!("{of}.left"), all - done);
                 put(format!("{of}.late"), num("late").unwrap_or(0.0));
+                // The pace to keep, once there are weeks to spread them on.
+                if let Some(d) = main_day(s).filter(|d| d.is_the_day()) {
+                    let days = days_to(s.now, d.at_ms);
+                    if days >= 10 && all > done {
+                        put(format!("{of}.a_week"), ((all - done) * 7.0 / days as f64).ceil());
+                    }
+                }
                 put(format!("{of}.share"), (done / all * 100.0).round() / 100.0);
+                let next = tile.data["next"].as_array().and_then(|n| {
+                    n.iter().find(|x| x["late"] == true).or(n.first())
+                });
+                if let Some(text) = next.and_then(|x| x["text"].as_str()) {
+                    words.push((format!("{of}.next"), short(text, 60)));
+                }
             }
             "money" => {
                 let unit = tile.data["unit"].as_str().unwrap_or_default();
@@ -807,6 +822,9 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
             }
             _ => {
                 put(format!("{of}.all"), num("all").unwrap_or(0.0));
+                if let Some(name) = waiting_names(&tile.data).first() {
+                    words.push((format!("{of}.first"), short(name, 40)));
+                }
                 for tone in ["good", "waiting", "bad"] {
                     let n: u64 = tile.data["states"]
                         .as_array()
@@ -822,6 +840,9 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
     }
     for (k, text, n) in texts {
         t.insert(k, (text, n));
+    }
+    for (k, text) in words {
+        t.insert(k, (text, 0.0));
     }
     t
 }
@@ -1049,6 +1070,64 @@ fn subjects(tiles: &[Tile], first: bool) -> Vec<u64> {
         out.extend(texts.iter().take(few).map(|x| hash(&format!("{} {x}", t.id))));
     }
     out
+}
+
+/// Tokens that say words, not figures.
+fn is_words(token: &str) -> bool {
+    token.ends_with(".next") || token.ends_with(".first")
+}
+
+/// The token a widget shows in big, when that is all it shows there.
+fn hero(card: &Value) -> Option<String> {
+    fn biggest<'a>(v: &'a Value, best: &mut (f64, &'a str)) {
+        if let (Some("text"), Some(text)) = (v["type"].as_str(), v["text"].as_str()) {
+            let size = v["size"].as_f64().unwrap_or(15.0);
+            if size > best.0 {
+                *best = (size, text);
+            }
+        }
+        for c in v["children"].as_array().into_iter().flatten() {
+            biggest(c, best);
+        }
+    }
+    let mut best = (0.0, card["value"].as_str().unwrap_or_default());
+    biggest(&card["view"], &mut best);
+    let token = best.1.trim().strip_prefix('{')?.strip_suffix('}')?.trim();
+    (!token.contains('{')).then(|| token.to_owned())
+}
+
+/// Whether a tile already shows this figure in big.
+fn in_a_tile(token: &str) -> bool {
+    let of = token.split_once('.').map_or(token, |(_, k)| k);
+    matches!(of, "days" | "left" | "over" | "late" | "waiting" | "planned" | "limit" | "share")
+}
+
+/// At most `n` characters, cut at a word.
+fn short(text: &str, n: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= n {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(n).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a);
+    format!("{}…", cut.trim_end_matches([',', ' ', '(']))
+}
+
+/// A widget names someone by the token that stands for them: once they have
+/// answered, it names the next one.
+fn name_by_token(card: &mut Value, tokens: &Tokens) {
+    match card {
+        Value::String(t) => {
+            for (k, (said, _)) in tokens.iter().filter(|(k, _)| is_words(k)) {
+                if said.chars().count() > 3 && t.contains(said.as_str()) {
+                    *t = t.replace(said.as_str(), &format!("{{{k}}}"));
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| name_by_token(v, tokens)),
+        Value::Object(o) => o.values_mut().for_each(|v| name_by_token(v, tokens)),
+        _ => {}
+    }
 }
 
 fn waiting_names(states: &Value) -> Vec<&str> {
@@ -1675,10 +1754,21 @@ impl Core {
                 v
             })
             .collect();
+        // Words from a file written outside stay out of the model's sight.
+        let names = names_of(&tiles);
+        let hidden_words = |k: &str| {
+            let id = k.split('.').next().and_then(|of| names.get(of));
+            let tile = id.and_then(|id| tiles.iter().find(|t| t.id == *id));
+            tile.and_then(|t| t.block.member.as_ref())
+                .is_none_or(|m| from_outside(&m.target))
+        };
         let values: Value = if tells {
             tokens
                 .iter()
-                .map(|(k, (said, _))| (format!("{{{k}}}"), json!(said)))
+                .map(|(k, (said, _))| {
+                    let hold = is_words(k) && hidden_words(k);
+                    (format!("{{{k}}}"), if hold { json!("(not told)") } else { json!(said) })
+                })
                 .collect::<serde_json::Map<_, _>>()
                 .into()
         } else {
@@ -1764,9 +1854,16 @@ impl Core {
         let mut cards = BTreeMap::new();
         for (i, c) in a.cards.iter().enumerate() {
             let fault = |e: String| ToolError::Invalid(format!("card “{}”: {e}", c.name));
-            let (raw, _) = crate::user_widgets::lenient(&json!(c.card), now);
+            let (mut raw, _) = crate::user_widgets::lenient(&json!(c.card), now);
+            name_by_token(&mut raw, tokens);
             if !raw.is_object() {
                 return Err(fault("write one complete JSON object".into()));
+            }
+            if let Some(t) = hero(&raw).filter(|t| in_a_tile(t)) {
+                return Err(fault(format!(
+                    "a tile already shows {{{t}}} in big. Show what no tile says \
+                     (like {{steps.a_week}}, {{answers.first}}), or send no card"
+                )));
             }
             let filled = fill_card(&raw, tokens)
                 .map_err(|t| fault(format!("unknown token {{{t}}}: {}", known())))?;

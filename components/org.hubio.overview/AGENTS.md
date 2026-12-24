@@ -56,6 +56,10 @@ sign. `{days}` is a number: write "{days} days". A figure
 can be 1 today or tomorrow: write what stays right ("{answers.waiting} still
 to answer", not "{answers.waiting} guests haven't answered").
 
+Two tokens are words: `{answers.first}` is the first person who hasn't
+answered, `{steps.next}` the first thing to do. In a widget, always name them
+that way: when it is done, the next one takes its place.
+
 Say only what `overview_get` shows. Never invent a deadline, a price, a
 person or a reason. When it says that the contents are not told to you, stay
 with what the names and the dates say.
@@ -76,10 +80,11 @@ What waits for the user always stays, first.
 ## A widget of your own
 
 Make one when it says at a glance what no tile says, and take that
-initiative: the steps left against the days left, the pace to keep, what is
-free to spend, the one thing that blocks the others, the few people to call.
+initiative: the pace to keep, the first thing to do, the one thing that blocks the others, the few people to call.
 One is often right, two at most, none when the tiles already say it all.
-Never repeat a tile, never decorate.
+Never repeat a tile, not even its figure (the list already says how many steps
+are left), never decorate. Its words say what the figure is: "steps", not
+"boxes", when the list has steps of all kinds.
 
 It must look designed, like the best widget on a phone: one flat, confident
 colour that fits the subject, one big figure, one picture that *is* the data.
@@ -90,19 +95,19 @@ in the texts; a brick's `value` or `progress` may be one token on its own.
 Small, the pace to keep:
 
 ```json
-{"title": "Pace", "theme": "taxi", "font": "condensed", "view": {"type": "stack", "padding": 18, "children": [{"type": "text", "text": "Still to pack", "size": 15, "weight": "semibold"}, {"type": "spacer"}, {"type": "text", "text": "{steps.left}", "size": 64, "weight": "bold", "lines": 1}, {"type": "text", "text": "steps in {days} days", "size": 15, "color": "muted"}, {"type": "spacer"}, {"type": "bar", "value": "{steps.share}", "thickness": 10, "steps": 12}]}}
+{"title": "Pace", "theme": "taxi", "font": "condensed", "view": {"type": "stack", "padding": 18, "children": [{"type": "text", "text": "To be ready", "size": 15, "weight": "semibold"}, {"type": "spacer"}, {"type": "text", "text": "{steps.a_week}", "size": 64, "weight": "bold", "lines": 1}, {"type": "text", "text": "steps a week", "size": 15, "color": "muted"}, {"type": "spacer"}, {"type": "bar", "value": "{steps.share}", "thickness": 10, "steps": 12}]}}
 ```
 
-Wide, money with its picture:
+Wide, the first thing to do, when you leave the list itself out:
 
 ```json
-{"title": "Free to spend", "theme": "forest", "font": "rounded", "view": {"type": "stack", "dir": "h", "padding": 20, "gap": 16, "align": "center", "children": [{"type": "stack", "gap": 4, "grow": 1, "children": [{"type": "text", "text": "Free to spend", "size": 15, "weight": "semibold", "color": "accent"}, {"type": "text", "text": "{money.left}", "size": 48, "weight": "bold", "lines": 1}, {"type": "text", "text": "The van comes out of it", "size": 13, "color": "muted"}]}, {"type": "art", "name": "coins", "size": 104, "value": "{money.share}"}]}}
+{"title": "First", "theme": "forest", "font": "rounded", "view": {"type": "stack", "dir": "h", "padding": 20, "gap": 16, "align": "center", "children": [{"type": "stack", "gap": 6, "grow": 1, "children": [{"type": "text", "text": "Do this first", "size": 15, "weight": "semibold", "color": "accent"}, {"type": "text", "text": "{steps.next}", "size": 28, "weight": "bold", "lines": 3}, {"type": "text", "text": "{steps.done} of {steps.all} done", "size": 13, "color": "muted"}]}, {"type": "art", "name": "route", "size": 104, "value": "{steps.share}"}]}}
 ```
 
 Small, people to call:
 
 ```json
-{"title": "To call", "theme": "rose", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "Lucas Bernard", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "{answers.waiting} answers to come", "size": 13, "color": "muted"}]}}
+{"title": "To call", "theme": "rose", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "{answers.first}", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "Waiting for a yes or a no", "size": 13, "color": "muted"}]}}
 ```
 
 - Themes: `night`, `ocean`, `cobalt`, `indigo`, `forest`, `lagoon`, `plum`,
@@ -117,7 +122,7 @@ Small, people to call:
 - `ring` (`value`, `size`, `thickness`, `children` in the middle) for a share.
 - `small` is about 185 px on each side: 145 px inside. Add up the heights.
 
-If a widget of yours is still right, give it again: `cards` replaces them
+If a widget of yours is still right **by these rules**, give it again: `cards` replaces them
 all.
 
 Write in English, the language of the system's interface; keep the user's own

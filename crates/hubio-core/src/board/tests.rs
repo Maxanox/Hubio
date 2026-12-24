@@ -200,12 +200,15 @@ fn the_examples_of_the_guide_pass() {
     let guide = include_str!("../../../../components/org.hubio.overview/AGENTS.md");
     let mut t = Tokens::new();
     for (name, said, n) in [
-        ("steps.left", "12", 12.0),
+        ("steps.a_week", "3", 3.0),
         ("steps.share", "0.4", 0.4),
         ("days", "20", 20.0),
         ("money.left", "2\u{a0}630\u{a0}€", 2630.0),
         ("money.share", "0.35", 0.35),
-        ("answers.waiting", "3", 3.0),
+        ("answers.first", "Ann Lee", 0.0),
+        ("steps.next", "Book the van", 0.0),
+        ("steps.done", "3", 3.0),
+        ("steps.all", "9", 9.0),
     ] {
         t.insert(name.into(), (said.into(), n));
     }
@@ -214,8 +217,24 @@ fn the_examples_of_the_guide_pass() {
         let text = example.split("```").next().unwrap();
         let (card, _) = crate::user_widgets::lenient(&json!(text), 0);
         let filled = fill_card(&card, &t).unwrap();
+        assert!(!hero(&card).is_some_and(|t| in_a_tile(&t)), "{text}");
         crate::user_widgets::parse_card(&filled).unwrap_or_else(|e| panic!("{e:#}: {text}"));
         seen += 1;
     }
     assert_eq!(seen, 3);
+}
+
+#[test]
+fn a_widget_names_people_by_their_token() {
+    let mut t = Tokens::new();
+    t.insert("answers.first".into(), ("Lucas Bernard".into(), 0.0));
+    let mut card = json!({"title": "Call Lucas Bernard", "view": {"children": [{"text": "Lucas Bernard"}]}});
+    name_by_token(&mut card, &t);
+    assert_eq!(card["title"], "Call {answers.first}");
+    assert_eq!(card["view"]["children"][0]["text"], "{answers.first}");
+    assert_eq!(hero(&json!({"value": "{steps.left}"})).as_deref(), Some("steps.left"));
+    assert_eq!(hero(&json!({"value": "{steps.left} of {steps.all}"})), None);
+    // They answered, and nobody is left: the widget goes.
+    assert!(fill_card(&card, &Tokens::new()).is_err());
+    assert_eq!(short("Prévenir les organismes (banque, assurances)", 30), "Prévenir les organismes…");
 }
