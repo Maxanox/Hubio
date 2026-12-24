@@ -1134,7 +1134,7 @@ fn targets(edit: &Edit) -> Option<&str> {
 
 fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun, ToolError> {
     let a: EditArgs = parse(args)?;
-    edit_doc(ctx, &a.path, &a.edits, Mode::Agent(task))
+    edit_doc(ctx, &a.path, &a.edits, Mode::Agent(task), false)
 }
 
 /// Qui écrit : l'agent d'une tâche (garde : ce que la tâche a lu), ou une
@@ -1149,11 +1149,21 @@ enum Mode {
     },
 }
 
+/// Why this `doc_edit` would be refused as things stand: said before the user
+/// is asked to allow it, not after. Writes nothing.
+pub fn edit_refused(ctx: &ToolContext, task: u64, args: &Value) -> Option<String> {
+    let a: EditArgs = parse(args).ok()?;
+    edit_doc(ctx, &a.path, &a.edits, Mode::Agent(Some(task)), true)
+        .err()
+        .map(|e| e.to_string())
+}
+
 fn edit_doc(
     ctx: &ToolContext,
     path: &str,
     edits: &[Edit],
     mode: Mode,
+    dry: bool,
 ) -> Result<ToolRun, ToolError> {
     let task = match &mode {
         Mode::Agent(t) => *t,
@@ -1265,6 +1275,9 @@ fn edit_doc(
         return Err(ToolError::Failed(
             "the document changed while editing: read it again and redo the edit".into(),
         ));
+    }
+    if dry {
+        return Ok(ok(json!({"path": tilde, "changed": true})));
     }
     // La version d'avant, pour défaire : seulement pour un agent (une app
     // défait elle-même ; la base garde ses versions).
@@ -1656,6 +1669,7 @@ impl Tool for DocSave {
                 bases,
                 typing: a.typing,
             },
+            false,
         )?;
         // L'utilisateur défait dans son app, pas par « Undo changes ».
         run.undo = None;

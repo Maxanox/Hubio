@@ -660,6 +660,37 @@ impl Core {
         })
     }
 
+    /// Why an edit about to be asked for would fail, for a task that may read
+    /// the file anyway.
+    fn edit_refused(
+        &self,
+        t: &crate::core::Task,
+        name: &str,
+        arguments: &Value,
+        verdicts: &[(&Capability, crate::policy::Verdict)],
+    ) -> Option<String> {
+        let reads = |(c, v): &(&Capability, crate::policy::Verdict)| {
+            c.action() != "read" || v.decision == Decision::Allow
+        };
+        let ctx = self.broker.ctx.as_deref()?;
+        if !verdicts.iter().all(reads) {
+            return None;
+        }
+        match name {
+            hubio_tools::doc::EDIT_TOOL => {
+                let why = hubio_tools::doc::edit_refused(ctx, t.id, arguments)?;
+                // It may quote the doc: only to who has read it already.
+                Some(if t.labels.private {
+                    why
+                } else {
+                    "this edit does not fit the document as it is now: read it first (doc_read), then name the blocks you read. Nothing was written.".into()
+                })
+            }
+            hubio_tools::sheet::EDIT_TOOL => hubio_tools::sheet::edit_refused(ctx, arguments),
+            _ => None,
+        }
+    }
+
     /// The task already got this very refusal: it means what it says.
     fn already_told(&mut self, task: TaskId, message: &str) -> anyhow::Result<bool> {
         let told = blob_ref(&self.journal.put_blob(message)?);
@@ -1089,6 +1120,14 @@ impl Core {
         } else {
             verdict
         };
+
+        // An edit that can't be made (a block it never read, a table changed
+        // since) is refused now: the user is not asked for nothing.
+        if verdict.decision == Decision::Ask
+            && let Some(message) = self.edit_refused(t, &name, &arguments, &verdicts)
+        {
+            return reply(ToolState::Invalid { message });
+        }
 
         let request = self.next_request;
         let why = if name == PLAN_TOOL {
@@ -3746,6 +3785,10 @@ mod tests {
             .trim_start_matches("<!-- ")
             .trim_end_matches(" -->")
             .to_owned();
+        // What can't be done is not asked for.
+        let wrong = json!({"path": path, "edits": [{"op": "replace", "id": "b000000", "markdown": "Ones."}]});
+        let r = call(&mut core, &general, child, "dw", "doc_edit", wrong);
+        assert_eq!(r["status"], "invalid", "{r}");
         let edit = json!({"path": path, "edits": [{"op": "insert", "after": id, "markdown": "## Statement"}]});
         let r = call(&mut core, &general, child, "de", "doc_edit", edit.clone());
         assert_eq!(r["status"], "pending", "{r}");

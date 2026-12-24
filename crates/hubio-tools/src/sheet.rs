@@ -1749,6 +1749,19 @@ impl Tool for SheetSave {
     }
 }
 
+/// Why this `sheet_edit` would be refused as things stand: said before the
+/// user is asked to allow it. Only the revision, which costs nothing to know.
+pub fn edit_refused(ctx: &ToolContext, args: &Value) -> Option<String> {
+    let a: EditArgs = parse(args).ok()?;
+    let rev = revision(store(ctx).ok()?, &HomePath::parse(&a.path).ok()?.tilde()).ok()?;
+    (rev != 0 && a.base != rev).then(|| {
+        format!(
+            "baseIsNotTheRevision: the workbook is at revision {rev} (you gave {}). Read the cells again (sheet_read), then send the edits with base {rev}. Nothing was written.",
+            a.base
+        )
+    })
+}
+
 fn edit(ctx: &ToolContext, args: &Value, author: Author) -> Result<ToolRun, ToolError> {
     let a: EditArgs = parse(args)?;
     if a.edits.is_empty() {
