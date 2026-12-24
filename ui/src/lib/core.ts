@@ -120,11 +120,16 @@ export interface TaskEvent {
 /** What a connected agent may do; Settings › Safety still decides about each action. */
 export type ConnectionAccess = "read" | "full";
 
+/** How far it goes into Hubio's own Home or memory. Off by default. */
+export type OwnAccess = "off" | "read" | "write";
+
 /** An agent that runs elsewhere (Claude Code…) and drives Hubio over MCP. */
 export interface Connection {
   id: string;
   name: string;
   access: ConnectionAccess;
+  home: OwnAccess;
+  memory: OwnAccess;
   enabled: boolean;
   created_ms: number;
   last_used_ms?: number | null;
@@ -539,7 +544,7 @@ export interface Memory {
   text: string;
   hub?: string | null;
   /** `user` : écrit dans Settings ; `chat` : retenu par Hubio pendant une demande ; `wake` : réveillé par un thread. */
-  origin: "user" | "chat" | "wake";
+  origin: "user" | "chat" | "wake" | "outside";
   task?: number | null;
   labels: { private?: boolean; untrusted?: boolean };
   confirmed: boolean;
@@ -561,7 +566,7 @@ export interface SetAsideMemory {
   kind: "fact" | "preference";
   text: string;
   hub?: string | null;
-  origin: "user" | "chat" | "wake";
+  origin: "user" | "chat" | "wake" | "outside";
   labels: { private?: boolean; untrusted?: boolean };
   updated_ms: number;
 }
@@ -990,6 +995,8 @@ export interface HomeBrief {
   task: number;
   /** Écrit à la demande de l'utilisateur. */
   asked?: boolean;
+  /** The agent outside Hubio that wrote it. */
+  by?: string;
 }
 /** Le dernier arrangement de Hubio, tant que l'utilisateur n'a pas répondu. */
 export interface HomeChange {
@@ -1000,12 +1007,14 @@ export interface HomeChange {
   pinned_untouched: number;
   /** À la demande de l'utilisateur. */
   asked?: boolean;
+  /** The agent outside Hubio that did it. */
+  by?: string;
   task: number;
   at_ms: number;
 }
 export interface HomeLayout {
   blocks?: HomeBlock[];
-  arranged_by: "default" | "user" | "hubio";
+  arranged_by: "default" | "user" | "hubio" | "agent";
   updated_ms: number;
   settings: HomeSettings;
   brief?: HomeBrief;
@@ -1259,11 +1268,22 @@ export const core = {
   updates: (action: UpdateAction) => call<Updates>("updates", action),
   /** Settings › Connected agents: the agents that drive Hubio from outside. */
   connections: () => call<Connections>("list_connections"),
-  createConnection: (name: string, access: ConnectionAccess) =>
-    call<ConnectionSecret>("create_connection", { name, access }),
+  createConnection: (
+    name: string,
+    access: ConnectionAccess,
+    home: OwnAccess,
+    memory: OwnAccess,
+  ) =>
+    call<ConnectionSecret>("create_connection", { name, access, home, memory }),
   updateConnection: (
     id: string,
-    change: { name?: string; access?: ConnectionAccess; new_token?: boolean },
+    change: {
+      name?: string;
+      access?: ConnectionAccess;
+      home?: OwnAccess;
+      memory?: OwnAccess;
+      new_token?: boolean;
+    },
   ) => call<ConnectionSecret>("update_connection", { id, ...change }),
   deleteConnection: (id: string) =>
     call<{ deleted: string }>("delete_connection", { id }),

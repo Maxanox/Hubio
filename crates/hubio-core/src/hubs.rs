@@ -1966,8 +1966,19 @@ impl Core {
                     .hubs
                     .values()
                     .any(|c| !c.archived && c.agent_written);
-                labels.private = self.is_connected(caller);
-                self.list_hubs(false)
+                let mut list = self.list_hubs(false);
+                if self.is_connected(caller) {
+                    labels.private = true;
+                    let kept = self.kept_hubs();
+                    if let Some(list) = list.as_array_mut() {
+                        list.retain(|h| {
+                            !kept
+                                .iter()
+                                .any(|k| h["id"].as_str().is_some_and(|id| k.is(id)))
+                        });
+                    }
+                }
+                list
             }
             tools::GET_TOOL => {
                 let r = tools::HubRef::parse(args)?;
