@@ -33,6 +33,25 @@ const MAX_DATA: u64 = 48 * 1024 * 1024;
 const TEXT_BYTES: usize = 256 * 1024;
 /// The longest text written from the Files page.
 const MAX_TEXT: usize = 1024 * 1024;
+/// Where quick notes go: a doc like the others.
+const QUICK_NOTES: &str = "~/Documents/Docs/Quick notes.md";
+
+/// The quick notes with one more, under the heading of its day.
+fn noted(before: &str, text: &str, day: &str) -> String {
+    let before = before.trim_end();
+    let heading = format!("## {day}");
+    let last = before.lines().rev().find(|l| l.starts_with("## "));
+    if last.is_some_and(|l| l.trim_end() == heading) {
+        // After a paragraph written there by hand, a list starts anew.
+        let list = before.lines().last().is_some_and(|l| l.starts_with("- "));
+        let gap = if list { "\n" } else { "\n\n" };
+        format!("{before}{gap}- {text}\n")
+    } else if before.is_empty() {
+        format!("# Quick notes\n\n{heading}\n\n- {text}\n")
+    } else {
+        format!("{before}\n\n{heading}\n\n- {text}\n")
+    }
+}
 /// A copy is made while the core waits: it stays small.
 const MAX_COPY_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_COPY_ENTRIES: usize = 2_000;
@@ -780,6 +799,36 @@ impl Core {
                             modified_ms,
                         });
                     }
+                }
+                FileChange::Note { text, day } => {
+                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let day = day.split_whitespace().collect::<Vec<_>>().join(" ");
+                    anyhow::ensure!(!text.is_empty() && !day.is_empty(), "nothing to note");
+                    anyhow::ensure!(
+                        text.len() <= 4000 && day.len() <= 100,
+                        "this is too long for a quick note"
+                    );
+                    let path = parse(QUICK_NOTES)?;
+                    let dir = parse(QUICK_NOTES.rsplit_once('/').map_or("~", |(dir, _)| dir))?;
+                    if !exists(&home, &path) {
+                        home.create_dir_all(dir.relative())?;
+                        write_text(&home, &path, noted("", &text, &day).as_bytes())?;
+                        steps.push(Step::Discard { path: path.tilde() });
+                    } else {
+                        let old = home.read(path.relative())?;
+                        let before = std::str::from_utf8(&old)
+                            .ok()
+                            .filter(|t| t.len() + text.len() < MAX_TEXT)
+                            .ok_or_else(|| anyhow::anyhow!("{QUICK_NOTES} can't be written here"))?;
+                        write_text(&home, &path, noted(before, &text, &day).as_bytes())?;
+                        let modified_ms = modified(&home.metadata(path.relative())?);
+                        steps.push(Step::Text {
+                            path: path.tilde(),
+                            before: old,
+                            modified_ms,
+                        });
+                    }
+                    now.push(path.tilde());
                 }
                 FileChange::Trash { paths } => {
                     enough(&paths)?;

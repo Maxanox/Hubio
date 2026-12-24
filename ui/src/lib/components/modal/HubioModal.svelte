@@ -53,6 +53,8 @@
 	import ClipboardIcon from '@lucide/svelte/icons/clipboard';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import { agenda } from '#lib/agenda.svelte.js';
+	import { keepNote } from '#lib/quick-note.js';
+	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import { files } from '#lib/files.svelte.js';
 	import EqualIcon from '@lucide/svelte/icons/equal';
 	import { copyText } from '#lib/clipboard.js';
@@ -454,6 +456,8 @@
 				return void copyText(r.copy ?? r.title).then((ok) => ok && ((copied = r.key), setTimeout(() => (copied = ''), 1600)));
 			case 'agenda':
 				return void agenda.add(r.agenda!).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
+			case 'note':
+				return void keepNote(r.note!).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
 			case 'clip':
 				return void pasteClip(Number(r.key.slice(5)));
 			case 'conversation':
@@ -921,6 +925,8 @@
 									<EqualIcon class="size-4" color={ink.accent} data-n={n()} />
 								{:else if r.kind === 'agenda'}
 									<BellIcon class="size-4" color={ink.accent} data-n={n()} />
+								{:else if r.kind === 'note'}
+									<NotebookPenIcon class="size-4" color={ink.accent} data-n={n()} />
 								{:else if r.kind === 'clip'}
 									<ClipboardIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.kind === 'hub'}

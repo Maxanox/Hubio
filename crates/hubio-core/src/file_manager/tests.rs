@@ -363,3 +363,36 @@ fn a_download_stopped_leaves_nothing() {
         .count();
     assert!(started < 20, "{started}");
 }
+
+#[test]
+fn a_quick_note_goes_under_its_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let read = || {
+        std::fs::read_to_string(dir.path().join("home/Documents/Docs/Quick notes.md")).unwrap()
+    };
+    let note = |text: &str, day: &str| json!({"action": "note", "text": text, "day": day});
+    change(&mut core, note("buy  flowers\n", "Thursday 24 December"));
+    change(&mut core, note("door code 4512", "Thursday 24 December"));
+    assert_eq!(
+        read(),
+        "# Quick notes\n\n## Thursday 24 December\n\n- buy flowers\n- door code 4512\n"
+    );
+    let r = change(&mut core, note("call Sam", "Friday 25 December"));
+    let two = read();
+    assert!(two.ends_with("- door code 4512\n\n## Friday 25 December\n\n- call Sam\n"));
+    // Undone, only that one leaves.
+    asked(&mut core, "files_undo", json!({"id": r["undo"]}));
+    assert!(!read().contains("Friday"));
+    // What was written there by hand stays.
+    put(
+        dir.path(),
+        "Documents/Docs/Quick notes.md",
+        "Mine\n\n## Friday 25 December\n\nA paragraph.\n",
+    );
+    change(&mut core, note("call Sam", "Friday 25 December"));
+    assert_eq!(
+        read(),
+        "Mine\n\n## Friday 25 December\n\nA paragraph.\n\n- call Sam\n"
+    );
+}

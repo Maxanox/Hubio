@@ -15,7 +15,7 @@ import { findCommands, isNamed, type Command, type CommandState } from './comman
 import { stripTags } from '#lib/objects.js';
 import { threadTitle } from '#lib/thread-list.js';
 
-export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda';
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda' | 'note';
 
 export interface Result {
 	key: string;
@@ -37,6 +37,8 @@ export interface Result {
 	copy?: string;
 	/** What Enter puts in the agenda. */
 	agenda?: AgendaDraft;
+	/** What Enter adds to the quick notes. */
+	note?: string;
 	/** A colour to show beside it. */
 	swatch?: string;
 }
@@ -301,6 +303,11 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	const firm = reading.asked && !/^\s*(?:to-?do|reminder|pense à)(?!\s*:)/i.test(d.query);
 	if (plan && firm) add('Agenda', [plan]);
 
+	// "Note the code is 4512": kept in the quick notes, no model needed.
+	const words = /^\s*(?:note(?:\s+that|\s+que)?|jot(?:\s+down)?|noter?)\s*(?::\s*|\s)(\S.*)$/i.exec(d.query)?.[1].trim();
+	const note = (text: string): Result => ({ key: 'note', kind: 'note', title: text, sub: 'Quick notes', what: 'Note it', note: text });
+	if (words) add('Docs', [note(words)]);
+
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
 	const toSite = typedSite(d.query, d.apps, appResult);
 	// A file by that very name comes before a site that could have it.
@@ -452,6 +459,8 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	// A line with an hour in it may be something to keep: offered last.
 	if (plan && !firm && (reading.asked || !reading.allDay) && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))
 		add('Agenda', [plan]);
+	// A few words that ask nothing may be a thought to keep.
+	else if (!words && !plan && d.query.trim().split(/\s+/).length > 3 && !/\?\s*$/.test(d.query)) add('Docs', [note(d.query.trim())]);
 
 	return groups;
 }

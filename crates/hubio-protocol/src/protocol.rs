@@ -205,6 +205,12 @@ pub enum FileChange {
         text: String,
         modified_ms: u64,
     },
+    /// A line at the end of the quick notes (a doc), under the day's own
+    /// heading (`day`, in the user's words).
+    Note {
+        text: String,
+        day: String,
+    },
     /// To Hubio's trash: nothing is erased.
     Trash {
         paths: Vec<String>,
@@ -250,6 +256,7 @@ impl FileChange {
             FileChange::Copy { .. } => "copy",
             FileChange::NewFolder { .. } => "new_folder",
             FileChange::Write { .. } => "write",
+            FileChange::Note { .. } => "note",
             FileChange::Trash { .. } => "trash",
             FileChange::Restore { .. } => "restore",
             FileChange::Erase { .. } => "erase",

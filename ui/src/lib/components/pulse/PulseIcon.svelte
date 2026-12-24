@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	// L'icône d'une entrée de Pulse : un rond teinté et une icône Lucide
 	// (couleur donnée à la création, Servo), ou l'icône de l'app qui parle.
+	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import SendIcon from '@lucide/svelte/icons/send';
 	import CheckIcon from '@lucide/svelte/icons/check';
@@ -33,7 +34,8 @@
 		brightness: SunIcon,
 		working: BotIcon,
 		calendar: CalendarIcon,
-		bell: BellIcon
+		bell: BellIcon,
+		doc: NotebookPenIcon
 	} as Record<string, typeof SparklesIcon>;
 
 	/** La couleur d'une teinte (rgb, pour le SVG) et son fond (jeton du thème).
