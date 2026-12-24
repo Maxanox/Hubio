@@ -172,6 +172,9 @@ fn columns_span(s: &str) -> Result<(i32, i32), ToolError> {
 
 // ---- Le classeur --------------------------------------------------------------
 
+/// The width of a column nobody sized, in pixels.
+const DEFAULT_WIDTH: f64 = 90.0;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Xlsx,
@@ -549,6 +552,51 @@ impl Book {
         Some(((r1, c1), (r2, c2)))
     }
 
+    /// Room for what an agent just wrote: the columns nobody sized grow to
+    /// their texts, up to a limit. The user sees whole words, here and in any
+    /// other spreadsheet app. A title alone on its row does not count: it goes
+    /// on over the empty cells after it.
+    fn fit(&mut self, sheet: u32, columns: std::ops::RangeInclusive<i32>) {
+        let cells = self.filled(sheet);
+        let mut per_row: BTreeMap<i32, usize> = BTreeMap::new();
+        for (r, _) in &cells {
+            *per_row.entry(*r).or_default() += 1;
+        }
+        let mut widest: BTreeMap<i32, usize> = BTreeMap::new();
+        for (r, c) in cells {
+            if !columns.contains(&c) || per_row[&r] < 2 {
+                continue;
+            }
+            let shown = self
+                .model()
+                .get_formatted_cell_value(sheet, r, c)
+                .unwrap_or_default();
+            let long = shown.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+            let known = widest.entry(c).or_default();
+            *known = long.max(*known);
+        }
+        for (c, long) in widest {
+            let width = (long as f64 * 7.4 + 22.0).min(320.0).round();
+            let own = self.model().get_column_width(sheet, c).unwrap_or(width);
+            if (own - DEFAULT_WIDTH).abs() < 0.5 && width > own {
+                // Only a comfort: the cells are written whatever happens.
+                let _ = self.model.set_columns_width(sheet, c, c, width);
+            }
+        }
+    }
+
+    /// The first row of a table an agent makes, when it reads as headings.
+    fn has_headings(&self, sheet: u32) -> Option<i32> {
+        let ((r1, c1), (r2, c2)) = self.filled_range(sheet)?;
+        let texts = (c1..=c2).all(|c| {
+            matches!(
+                self.model().get_cell_value_by_index(sheet, 1, c),
+                Ok(CellValue::String(t)) if !t.trim().is_empty()
+            )
+        });
+        (r1 == 1 && c1 == 1 && c2 > 1 && r2 > 1 && texts).then_some(c2)
+    }
+
     /// La valeur d'une cellule, pour un agent : comme Claude Sheets.
     fn value(&self, sheet: u32, row: i32, column: i32) -> Value {
         let model = self.model();
@@ -867,6 +915,23 @@ fn create(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun,
         book
     };
     book.model.evaluate();
+    if task.is_some() {
+        for i in 0..book.sheets().len() as u32 {
+            if let Some(columns) = book.has_headings(i) {
+                let area = Area {
+                    sheet: i,
+                    row: 1,
+                    column: 1,
+                    width: columns,
+                    height: 1,
+                };
+                book.model
+                    .update_range_style(&area, "font.b", "true")
+                    .map_err(ToolError::Failed)?;
+            }
+            book.fit(i, 1..=LAST_COLUMN);
+        }
+    }
     let bytes = book.to_bytes(&path)?;
     if bytes.len() > MAX_FILE {
         return Err(invalid("the workbook would be over 5 MB"));
@@ -1708,6 +1773,21 @@ fn edit(ctx: &ToolContext, args: &Value, author: Author) -> Result<ToolRun, Tool
     }
     let before_canonical = book.canonical();
     let written = apply_all(&mut book, &a.edits)?;
+    if matches!(author, Author::Task(_)) && book.kind == Kind::Xlsx {
+        for e in &a.edits {
+            if let Edit::WriteCells {
+                sheet,
+                top_left,
+                rows,
+            } = e
+                && let Ok(i) = book.sheet(sheet)
+                && let Ok((_, c)) = cell(top_left)
+            {
+                let wide = rows.iter().map(Vec::len).max().unwrap_or(0) as i32;
+                book.fit(i, c..=c + wide - 1);
+            }
+        }
+    }
     let after = book.to_bytes(&path)?;
     if after.len() > MAX_FILE {
         return Err(invalid("the workbook would be over 5 MB"));
@@ -2019,7 +2099,7 @@ impl Tool for SheetView {
         let widths: Map<String, Value> = (c1..=c2)
             .filter_map(|c| {
                 let w = book.model.get_column_width(i, c).ok()?;
-                ((w - 90.0).abs() > 0.5).then(|| (column_name(c), json!(w.round())))
+                ((w - DEFAULT_WIDTH).abs() > 0.5).then(|| (column_name(c), json!(w.round())))
             })
             .collect();
         let mut out = json!({
@@ -2472,6 +2552,71 @@ mod tests {
             .collect();
         cells.sort();
         assert_eq!(cells, ["A3=null", "B3=null", "B8=\"70\""]);
+    }
+
+    #[test]
+    fn a_table_an_agent_makes_reads_well_at_once() {
+        let (_d, ctx) = setup();
+        let json = |done: ToolRun| serde_json::from_str::<Value>(&done.output).unwrap();
+        let made = json(
+            SheetCreate
+                .run_for_task(
+                    &ctx,
+                    1,
+                    &json!({"path": "~/Move.xlsx", "sheets": [{"name": "Budget", "rows": [
+                        ["Expense", "Planned (€)"],
+                        ["Deposit for the new flat", 1000],
+                        [],
+                        ["A long remark alone on its row, that goes on over the empty cells"]
+                    ]}]}),
+                )
+                .unwrap(),
+        );
+        let view = json(
+            SheetView
+                .run(&ctx, &json!({"path": "~/Move.xlsx"}))
+                .unwrap(),
+        );
+        let wide = view["widths"]["A"].as_f64().unwrap();
+        assert!((180.0..230.0).contains(&wide), "{wide}");
+        let style = |cell: &str| {
+            let c = view["cells"].as_array().unwrap();
+            let c = c.iter().find(|c| c["a"] == cell).unwrap();
+            c["s"]
+                .as_u64()
+                .map(|i| view["styles"][i as usize]["b"] == true)
+        };
+        assert_eq!(style("B1"), Some(true));
+        assert_ne!(style("A2"), Some(true));
+
+        // A column the user sized keeps its width.
+        let edit = |base: &Value, edits: Value| {
+            json(
+                SheetEdit
+                    .run_for_task(
+                        &ctx,
+                        1,
+                        &json!({"path": "~/Move.xlsx", "base": base, "edits": edits}),
+                    )
+                    .unwrap(),
+            )["revision"]
+                .clone()
+        };
+        let rev = edit(
+            &made["revision"],
+            json!([{"kind": "setColumnWidths", "sheet": "Budget", "columns": "C", "widthInPixels": 60}]),
+        );
+        edit(
+            &rev,
+            json!([{"kind": "writeCells", "sheet": "Budget", "topLeft": "C1", "rows": [["Left to pay on the day", "Who takes care of it"]]}]),
+        );
+        let view = json(
+            SheetView
+                .run(&ctx, &json!({"path": "~/Move.xlsx"}))
+                .unwrap(),
+        );
+        assert_eq!(view["widths"]["C"], 60.0);
+        assert!(view["widths"]["D"].as_f64().unwrap() > 140.0);
     }
 
     #[test]
