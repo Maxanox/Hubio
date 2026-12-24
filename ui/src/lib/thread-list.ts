@@ -4,6 +4,7 @@
 // new since the user last opened it. Threads are grouped by state.
 
 import { keptOffCloud } from './threads.js';
+export { threadTitle } from './threads.js';
 import { proposal } from './hubs.js';
 import type { PendingRequest, Task } from './core.js';
 import { enFile, session } from './session.svelte.js';
@@ -17,13 +18,6 @@ export function threadKind(t: Task, tasks: Task[]): ThreadKind {
 	if (t.state === 'running') return enFile(tasks, { ...t, id: t.turn ?? t.id }) ? 'queued' : 'working';
 	if (t.state === 'done') return 'done';
 	return 'stopped';
-}
-
-/** Its title: the short one, or the request cut for an older core. */
-export function threadTitle(t: Task): string {
-	if (t.title) return t.title;
-	const words = t.description.split(/\s+/).filter(Boolean);
-	return words.length <= 6 ? t.description : `${words.slice(0, 6).join(' ')}…`;
 }
 
 /** The request the user (or Hubio) is waiting on, for the thread's last turn. */

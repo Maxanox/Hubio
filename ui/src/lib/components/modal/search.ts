@@ -15,7 +15,7 @@ import { comingUp, draftOf, repeatText, whenText } from '#lib/agenda.js';
 import type { AgendaDraft, AgendaItem } from '#lib/core.js';
 import { findCommands, isNamed, type Command, type CommandState } from './commands.js';
 import { stripTags } from '#lib/objects.js';
-import { threadTitle } from '#lib/thread-list.js';
+import { threadTitle } from '#lib/threads.js';
 
 export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'emoji' | 'agenda' | 'planned' | 'note' | 'timer';
 
@@ -184,9 +184,21 @@ export function readableExcerpt(snippet: string): string {
 		.trim();
 }
 
+/** `text` has the words of `q` (without accents, in lower case): as typed, or
+ *  each at the start of one of its words, in any order ("lyon budget"). */
+export function says(text: string, q: string): boolean {
+	if (!q) return true;
+	const plain = stripAccents(text);
+	if (plain.includes(q)) return true;
+	const asked = q.split(/\s+/);
+	if (asked.length < 2) return false;
+	const words = plain.split(/[^\p{L}\p{N}]+/u);
+	return asked.every((a) => words.some((w) => w.startsWith(a)));
+}
+
 export function groupResults(d: SearchData): ResultGroup[] {
 	const q = stripAccents(d.query.trim());
-	const matches = (s: string) => !q || stripAccents(s).includes(q);
+	const matches = (s: string) => says(s, q);
 	const groups: ResultGroup[] = [];
 	const add = (title: string, results: Result[], here = false) => {
 		if (results.length) groups.push({ title, results: results.slice(0, MAX), here });
@@ -348,14 +360,15 @@ export function groupResults(d: SearchData): ResultGroup[] {
 		const i = byCatalog.indexOf(id);
 		return i < 0 ? byCatalog.length : i;
 	};
-	add(
-		'Hubs',
-		d.hubs
-			.filter((h) => matches(h.name) || matches(h.description) || byCatalog.includes(h.id))
-			// Le hub où l'on est passe devant.
-			.sort((a, b) => Number(b.id === hubHere) - Number(a.id === hubHere) || rank(a.id) - rank(b.id))
-			.map(hubResult)
-	);
+	const foundHubs = d.hubs
+		.filter((h) => matches(h.name) || matches(h.description) || byCatalog.includes(h.id))
+		// Le hub où l'on est passe devant.
+		.sort((a, b) => Number(b.id === hubHere) - Number(a.id === hubHere) || rank(a.id) - rank(b.id));
+	const hubSays = (h: HubSummary) => matches(h.name) || matches(h.description);
+	add('Hubs', foundHubs.filter(hubSays).map(hubResult));
+	/** Close to one of the words only: "budget moving" finds the hub "Moving",
+	 *  but after the table that has both words. */
+	const nearHubs = foundHubs.some(hubSays) ? [] : foundHubs.map(hubResult);
 	// Les docs et fichiers de tout l'OS, trouvés par le catalogue du cœur :
 	// dans leur hub s'ils en ont un, sinon dans Docs.
 	const inner: Result[] = [];
@@ -418,7 +431,11 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				id: i.id
 			}))
 	);
-	add('Docs and files', inner.filter((r) => !within.has(r.key)));
+	const files = inner.filter((r) => !within.has(r.key));
+	const filesSay = files.some((r) => matches(r.title));
+	if (!filesSay) add('Hubs', nearHubs);
+	add('Docs and files', files);
+	if (filesSay) add('Hubs', nearHubs);
 	if (!frontApps) add('Apps', foundApps.filter((r) => !seenOnTheWeb.has(r.key)));
 	// Ce que les apps ont donné à chercher : l'app s'ouvre.
 	add(

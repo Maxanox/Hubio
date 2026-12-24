@@ -6,6 +6,13 @@
 
 import type { Task } from './core.js';
 
+/** Its title: the short one, or the request cut for an older core. */
+export function threadTitle(t: Task): string {
+	if (t.title) return t.title;
+	const words = t.description.split(/\s+/).filter(Boolean);
+	return words.length <= 6 ? t.description : `${words.slice(0, 6).join(' ')}…`;
+}
+
 /** Failed because the user denied sending it to the cloud model (the words
  *  of the core, `models.rs`). */
 export const keptOffCloud = (error?: string | null) => !!error?.includes('chose to keep this private task off the cloud');
