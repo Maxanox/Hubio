@@ -61,6 +61,12 @@ sur mes exemples : une recherche d'emploi, un chiot, des factures, une cuisine.
 
 ![Quatre hubs différents, composés par Gemini Flash-Lite](four-hubs.webp)
 
+Puis quatre autres, en français : un bébé, une voiture, des études, une chorale.
+Une cotisation « En attente » dont l'échéance est passée est dite en retard,
+même si personne ne l'a écrit dans le tableau.
+
+![Un bébé, une voiture, des études de droit et une chorale](four-hubs-fr.webp)
+
 Ce qui a mal marché en route, et qui est corrigé : tous les widgets étaient
 roses (le modèle copiait l'exemple), une facture envoyée passait pour une
 question sans réponse, un widget répétait la tuile d'à côté. Une relecture
@@ -434,8 +440,6 @@ semaine.
   automatique.
 - La clé gratuite permet 15 demandes par minute et 500 par jour. Au-delà, la
   page reste celle du système, sans la phrase de Hubio.
-- Une facture envoyée dont la date est passée n'est pas dite en retard : il
-  faut l'écrire dans le tableau.
 - Les graphiques de Tables ne sont pas gardés dans le fichier Excel.
 
 - Les adresses iCal sont essayées contre un faux service Web, pas contre un

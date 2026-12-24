@@ -806,6 +806,7 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             said = true;
         }
         if let Some(st) = &i.states {
+            let st = &st.on(date(s.now));
             let (late, waiting) = (count_of(st, Tone::Late), count_of(st, Tone::Waiting));
             out.push(Tile {
                 id: format!("states:{target}"),
@@ -968,8 +969,12 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
     };
     // Words that change too: who has not answered, what is to be done first.
     let mut words: Vec<(String, String)> = Vec::new();
-    if let Some(d) = main_day(s) {
-        put("days".into(), days_to(s.now, d.at_ms) as f64);
+    // The day the tile shows: the one of the hub, or what a doc says is due.
+    let shown = (tiles.iter().find(|t| t.id == "next"))
+        .and_then(|t| t.data["day"]["days"].as_f64())
+        .filter(|d| *d >= 0.0);
+    if let Some(d) = shown.or(main_day(s).map(|d| days_to(s.now, d.at_ms) as f64)) {
+        put("days".into(), d);
     }
     let mut texts: Vec<(String, String, f64)> = Vec::new();
     for (of, id) in names {
@@ -1467,8 +1472,59 @@ fn hero(card: &Value) -> Option<String> {
     }
     let mut best = (0.0, card["value"].as_str().unwrap_or_default());
     biggest(&card["view"], &mut best);
-    let token = best.1.trim().strip_prefix('{')?.strip_suffix('}')?.trim();
-    (!token.contains('{')).then(|| token.to_owned())
+    // "{days}", or "{days} days".
+    let (token, unit) = best.1.trim().strip_prefix('{')?.split_once('}')?;
+    let bare = unit.chars().count() <= 8 && unit.chars().all(|c| c.is_alphabetic() || c == ' ');
+    (bare && !token.contains('{')).then(|| token.trim().to_owned())
+}
+
+/// "22 days" written as such is wrong tomorrow: the token takes its place.
+fn live_days(text: &str, tokens: &Tokens) -> String {
+    let Some((n, _)) = tokens.get("days") else {
+        return text.to_owned();
+    };
+    let mut out = text.to_owned();
+    for unit in [" days", " jours", " day", " jour"] {
+        let said = format!("{n}{unit}");
+        let mut from = 0;
+        while let Some(at) = out[from..].find(&said).map(|at| from + at) {
+            let alone = !out[..at].ends_with(|c: char| c.is_alphanumeric() || ".,-".contains(c))
+                && !out[at + said.len()..].starts_with(char::is_alphanumeric);
+            // "15 days ago" is another day.
+            let past = out[at + said.len()..].trim_start().starts_with("ago");
+            let live = format!("{{days}}{unit}");
+            from = at
+                + if alone && !past {
+                    out.replace_range(at..at + said.len(), &live);
+                    live.len()
+                } else {
+                    said.len()
+                };
+        }
+    }
+    out
+}
+
+fn live_card(card: &mut Value, tokens: &Tokens) {
+    match card {
+        Value::String(t) => *t = live_days(t, tokens),
+        Value::Array(a) => a.iter_mut().for_each(|v| live_card(v, tokens)),
+        Value::Object(o) => o.values_mut().for_each(|v| live_card(v, tokens)),
+        _ => {}
+    }
+}
+
+/// A gauge whose level is written by hand measures nothing.
+fn made_up_level(card: &Value) -> bool {
+    match card {
+        Value::Array(a) => a.iter().any(made_up_level),
+        Value::Object(o) => {
+            let gauge = matches!(o.get("type").and_then(Value::as_str), Some("bar" | "ring"));
+            let level = |v: &Value| v.as_f64().is_some_and(|n| n > 0.0 && n < 1.0);
+            (gauge && o.get("value").is_some_and(level)) || o.values().any(made_up_level)
+        }
+        _ => false,
+    }
 }
 
 /// The words of a widget's view, and whether it has a picture.
@@ -2577,7 +2633,7 @@ impl Core {
         task: TaskId,
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
-        let a = SetArgs::parse(args)?;
+        let mut a = SetArgs::parse(args)?;
         let hub = self.board_pass(caller, task)?;
         let now = now_ms();
         let own = self
@@ -2591,6 +2647,10 @@ impl Core {
         let Some((_, tiles, tokens)) = board.given.as_ref().filter(|g| g.0 == task) else {
             return Err(ToolError::Invalid("call overview_get first".into()));
         };
+        a.headline = live_days(&a.headline, tokens);
+        for p in &mut a.points {
+            *p = live_days(p, tokens);
+        }
         let known = || {
             let names: Vec<String> = tokens.keys().map(|k| format!("{{{k}}}")).collect();
             if names.is_empty() {
@@ -2627,9 +2687,17 @@ impl Core {
             let fault = |e: String| ToolError::Invalid(format!("card “{}”: {e}", c.name));
             let (mut raw, _) = crate::user_widgets::lenient(&json!(c.card), now);
             name_by_token(&mut raw, tokens);
+            live_card(&mut raw, tokens);
             dress(&mut raw, &hub, i);
             if !raw.is_object() {
                 return Err(fault("write one complete JSON object".into()));
+            }
+            if made_up_level(&raw) {
+                return Err(fault(
+                    "a bar or a ring shows a level nobody measured. Its `value` is a token of a \
+                     share (like {steps.share}), or there is no gauge"
+                        .into(),
+                ));
             }
             if let Some(t) = hero(&raw).filter(|t| in_a_tile(t)) {
                 return Err(fault(format!(

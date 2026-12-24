@@ -584,6 +584,25 @@ fn a_widget_that_says_nothing_new_or_leaves_its_place_empty() {
 }
 
 #[test]
+fn days_written_by_hand_stay_true() {
+    let mut t = Tokens::new();
+    t.insert("days".into(), ("22".into(), 22.0));
+    assert_eq!(
+        live_days("22 days before it: 122 days, 22 days ago", &t),
+        "{days} days before it: 122 days, 22 days ago"
+    );
+    assert_eq!(live_days("Dans 22 jours", &t), "Dans {days} jours");
+    let mut card = json!({"view": {"type": "stack", "children": [
+        {"type": "text", "text": "22 days", "size": 48}, {"type": "bar", "value": 0.3}]}});
+    live_card(&mut card, &t);
+    assert_eq!(hero(&card).as_deref(), Some("days"));
+    assert!(made_up_level(&card));
+    assert!(!made_up_level(
+        &json!({"type": "bar", "value": "{steps.share}"})
+    ));
+}
+
+#[test]
 fn an_offer_is_named_in_whole_words() {
     assert!(names_it("call atelier rivet today", "Atelier Rivet"));
     assert!(!names_it("a widget about boxes", "A"));

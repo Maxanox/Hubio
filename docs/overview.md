@@ -33,6 +33,7 @@ viennent du cœur.
 Il se tait quand il n'est pas sûr. Deux monnaies dans une colonne ne
 s'additionnent pas ; un montant manquant supprime la somme ; des jours qu'on ne
 sait pas ranger ne donnent pas d'évolution ; « Paid late » est payé.
+Une ligne encore ouverte dont l'échéance est passée devient « Past due ».
 
 ## Ce que Hubio écrit
 
@@ -75,6 +76,5 @@ Home part de là, et montre les deux semaines qui viennent.
 
 - Les tableaux sont compris par les titres de leurs colonnes, en français et en
   anglais. Un tableau sans titres clairs est donné à lire à Hubio, tel quel.
-- Une facture « Sent » dont la date est passée n'est pas dite en retard.
 - Le brief est en anglais, la langue de l'OS, même pour un hub en français.
 - Essayé avec Gemini Flash-Lite seulement.

@@ -3,6 +3,7 @@
 // l'accueil et la page d'un hub en tirent (gabarit de la vue d'ensemble,
 // accords placés sur la ressource qu'ils touchent).
 
+import { remember } from './hub-about.js';
 import { readable } from './rights.js';
 import type { WidgetNode, WidgetSize } from './components/widget/widget.js';
 import { core, CoreError, isConnected, type PendingRequest, type TableCells, type Task } from './core.js';
@@ -179,8 +180,8 @@ export async function call<T>(method: string, params?: unknown): Promise<T> {
 }
 
 export const hubs = {
-	list: (archived = false) => call<HubSummary[]>('list_hubs', { archived }),
-	get: (id: string) => call<Hub>('get_hub', { id }),
+	list: (archived = false) => call<HubSummary[]>('list_hubs', { archived }).then((all) => all.map(remember)),
+	get: (id: string) => call<Hub>('get_hub', { id }).then(remember),
 	create: (name: string, description = '') => call<Hub>('create_hub', { name, description }),
 	update: (
 		id: string,

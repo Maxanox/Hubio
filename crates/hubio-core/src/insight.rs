@@ -5,6 +5,7 @@
 //! Nothing is guessed: a table is a budget only if its headers say so (in
 //! English or in French), and what is not understood stays a plain preview.
 
+use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
 
 use crate::catalog::fold;
@@ -136,6 +137,96 @@ pub struct States {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub unit: String,
     pub states: Vec<State>,
+    /// The lines still open that have a day to be done by: see
+    /// [`States::on`].
+    #[serde(skip)]
+    pub dues: Vec<Due>,
+}
+
+/// A line still open, and its day.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Due {
+    /// The name of its state.
+    state: String,
+    who: String,
+    people: Option<f64>,
+    amount: Option<f64>,
+    /// Year, month and day: twice when it can be read two ways (3/5).
+    by: Vec<Written>,
+}
+
+/// A day as it is written: its year may be left out.
+type Written = (Option<i32>, u32, u32);
+
+impl States {
+    /// The table as it stands on this day: an invoice "Sent" and due last
+    /// week is late, whether or not someone wrote it.
+    #[must_use]
+    pub fn on(&self, today: NaiveDate) -> States {
+        let mut now = self.clone();
+        let mut past = State {
+            name: "Past due".to_owned(),
+            tone: Tone::Late,
+            count: 0,
+            people: Some(0.0),
+            amount: Some(0.0),
+            who: Vec::new(),
+        };
+        let over = |by: &Written| nearest(*by, today).is_some_and(|d| d < today);
+        for d in &self.dues {
+            let Some(s) = now.states.iter_mut().find(|s| s.name == d.state) else {
+                continue;
+            };
+            if d.by.is_empty() || !d.by.iter().all(over) {
+                continue;
+            }
+            s.count -= 1;
+            s.people = s.people.zip(d.people).map(|(a, b)| a - b);
+            s.amount = s.amount.zip(d.amount).map(|(a, b)| a - b);
+            s.who.retain(|w| *w != d.who);
+            past.count += 1;
+            past.people = past.people.zip(d.people).map(|(a, b)| a + b);
+            past.amount = past.amount.zip(d.amount).map(|(a, b)| a + b);
+            if past.who.len() < MAX_NAMES {
+                past.who.push(d.who.clone());
+            }
+        }
+        if past.count > 0 {
+            now.states.retain(|s| s.count > 0);
+            let at = now.states.iter().take_while(|s| s.tone == Tone::Late);
+            now.states.insert(at.count(), past);
+        }
+        now
+    }
+}
+
+/// This day, in the year that puts it the closest when none is given:
+/// "30 Nov" read on Christmas Eve is a month ago, "15 Jan" in three weeks.
+fn nearest((year, month, day): Written, today: NaiveDate) -> Option<NaiveDate> {
+    let year = year.map(|y| if y < 100 { y + 2000 } else { y });
+    let years = year.map_or(today.year() - 1..=today.year() + 1, |y| y..=y);
+    years
+        .filter_map(|y| NaiveDate::from_ymd_opt(y, month, day))
+        .min_by_key(|d| (*d - today).num_days().abs())
+}
+
+/// The day a cell gives, in the ways it can be read.
+fn written(text: &str) -> Vec<Written> {
+    let said = fold(text.trim());
+    let w = words(&said);
+    let numbers: Option<Vec<u32>> = w.iter().map(|x| x.parse().ok()).collect();
+    let either = |y: Option<i32>, a: u32, b: u32| match (a, b) {
+        (13.., _) => vec![(y, b, a)],
+        (_, 13..) => vec![(y, a, b)],
+        _ if a == b => vec![(y, a, b)],
+        _ => vec![(y, b, a), (y, a, b)],
+    };
+    match numbers.as_deref() {
+        Some([y, m, d]) if *y >= 1000 => vec![(Some(*y as i32), *m, *d)],
+        Some([a, b, y]) => either(Some(*y as i32), *a, *b),
+        Some([a, b]) => either(None, *a, *b),
+        _ => day_in(&w).map(|(d, m, y)| (y, m, d)).into_iter().collect(),
+    }
 }
 
 /// A figure written down day after day.
@@ -727,6 +818,18 @@ fn states_of(cells: &Cells) -> Option<States> {
         &["rsvp", "repon", "respon", "answer", "confirm"],
     );
     let silence = if asked { "No answer" } else { "Not said" };
+    let due = heads.iter().position(|h| {
+        let w = words(h);
+        let is = |x: &str| w.contains(&x);
+        is("due")
+            || is("deadline")
+            || is("echeance")
+            || is("limite")
+            || h.contains("pay by")
+            || h.contains("payer avant")
+            || h.contains("rendre avant")
+    });
+    let mut dues: Vec<Due> = Vec::new();
     let mut said_once = false;
     let mut states: Vec<State> = Vec::new();
     let mut all = 0;
@@ -783,6 +886,15 @@ fn states_of(cells: &Cells) -> Option<States> {
         // One amount missing, and the sum would say less than there is.
         let paid = price.and_then(|c| r.get(c)).and_then(|x| x.1);
         s.amount = s.amount.zip(paid).map(|(sum, n)| sum + n);
+        if tone == Tone::Waiting && due.is_some() {
+            dues.push(Due {
+                state: s.name.clone(),
+                who: who.clone(),
+                people: count,
+                amount: paid,
+                by: written(text(due)),
+            });
+        }
         if s.who.len() < MAX_NAMES {
             s.who.push(who);
         }
@@ -806,6 +918,7 @@ fn states_of(cells: &Cells) -> Option<States> {
                 })
                 .unwrap_or_default(),
             states,
+            dues,
         })
 }
 
@@ -858,7 +971,10 @@ fn sentences(line: &str) -> Vec<&str> {
             .next()
             .unwrap_or_default();
         let before = fold(before);
-        let month = before.len() <= 4 && MONTHS.iter().any(|m| m.contains(&before.as_str()));
+        // "Jan. 5", but not "le 21 mars. Réserver".
+        let month = before.len() <= 4
+            && line[at + 2..].starts_with(|c: char| c.is_ascii_digit())
+            && MONTHS.iter().any(|m| m.contains(&before.as_str()));
         if SHORT.contains(&before.as_str()) || month {
             continue;
         }
@@ -1468,6 +1584,61 @@ mod tests {
                 .iter()
                 .all(|s| s.tone == Tone::Plain)
         );
+    }
+
+    #[test]
+    fn a_month_ends_a_sentence() {
+        assert_eq!(
+            sentences("À Saint-Paul, le 21 mars. Réserver avant le 10 janvier. On Jan. 5 too"),
+            [
+                "À Saint-Paul, le 21 mars",
+                "Réserver avant le 10 janvier",
+                "On Jan. 5 too"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_open_line_past_its_day_is_late() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+        let s = of_table(&cells(&[
+            &["Client", "Amount", "Due", "Status"],
+            &["Alma", "1800", "30 Nov", "Sent"],
+            &["Nour", "950", "15 Jan", "Sent"],
+            &["Tom", "1200", "10 Dec", "Paid"],
+            &["Ferry", "640", "2026-12-20", "Late"],
+            &["Odile", "100", "24 Dec", "Sent"],
+        ]))
+        .states
+        .unwrap();
+        let now = s.on(today);
+        let line = |s: &States, i: usize| {
+            let x = &s.states[i];
+            (x.name.clone(), x.count, x.amount, x.who.join(", "))
+        };
+        assert_eq!(
+            line(&now, 0),
+            ("Late".into(), 1, Some(640.0), "Ferry".into())
+        );
+        assert_eq!(
+            line(&now, 1),
+            ("Past due".into(), 1, Some(1800.0), "Alma".into())
+        );
+        assert_eq!(
+            line(&now, 3),
+            ("Sent".into(), 2, Some(1050.0), "Nour, Odile".into())
+        );
+        // A month earlier, nothing was.
+        let before = s.on(NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
+        assert_eq!(before, s);
+        // 3/12 may be March or December: late only if both are.
+        assert_eq!(written("3/12/2026").len(), 2);
+        assert_eq!(written("30/11/26"), [(Some(26), 11, 30)]);
+        assert_eq!(
+            nearest((Some(26), 11, 30), today),
+            NaiveDate::from_ymd_opt(2026, 11, 30)
+        );
+        assert!(written("soon").is_empty());
     }
 
     #[test]
