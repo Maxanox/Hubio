@@ -83,13 +83,20 @@ widgets. La page dit qui l'a écrite et tout s'annule. Hubio réécrit la phrase
 quand le hub change, et garde les widgets que tu as demandés. Essayé en vrai : je
 me suis connecté à la démo par MCP et j'ai composé cette page.
 
+![Les réglages d'un agent connecté, tout ouvert](agents-tout-ouvert.webp)
+
+« Open everything » lui donne tout ce que Hubio sait faire : Home, mémoire,
+profil, threads, timeline, apparence. Essayé aussi : une routine écrite (elle
+attend ton accord), puis un thread lancé et sa réponse lue, dans le même travail.
+
 ### Un Home qui part de tes hubs
 
-![Le Home, avec le brief, les deux semaines qui viennent et les hubs](home-now.webp)
+![Le Home, avec le brief, les deux semaines qui viennent et les hubs](home-francais.webp)
 
 Le brief commence par ce qui est en retard, où que ce soit, puis par ce qui
 approche. Il montre les deux semaines qui viennent, et les cartes de hubs disent
-quoi faire dans chacun. Un widget demandé à Hubio s'y pose aussi :
+quoi faire dans chacun. Il est écrit dans ta langue : Settings › Profile ›
+Language (« fr »), et les hubs suivent. Un widget demandé à Hubio s'y pose aussi :
 
 ![Un widget de respiration, dessiné par Hubio à la demande](widget-breathe.webp)
 
@@ -105,7 +112,7 @@ dans Docs, Files et Agenda.
 
 ![Map, tout ce que Hubio connaît](map.webp)
 
-Tout `main` est dans cette branche jusqu'à la PR 222 : Map, listes de tâches,
+Tout `main` est dans cette branche jusqu'à la PR 224 : Map, listes de tâches,
 style des widgets, icônes Phosphor, agents connectés, profil et formulaires Web.
 Je me suis connecté à l'OS par ses propres agents connectés pour tenir un vrai
 hub de bout en bout.
@@ -448,16 +455,17 @@ semaine.
 - La vue d'ensemble n'a été essayée qu'avec Gemini Flash-Lite. La correction
   d'un widget raté marche, vérifiée avec un modèle dont j'écrivais les réponses ;
   Gemini n'en a pas encore raté un devant moi.
+- Quand un agent connecté relit l'agenda où il a lui-même écrit, Hubio prend ces
+  mots pour du contenu de dehors : pendant une heure, il ne peut plus lancer de
+  thread, sauf si Settings › Safety le permet.
 - La clé gratuite permet 15 demandes par minute et 500 par jour. Au-delà, la
   page reste celle du système, sans la phrase de Hubio.
 - Les graphiques de Tables ne sont pas gardés dans le fichier Excel.
-
 - Les adresses iCal sont essayées contre un faux service Web, pas contre un
   vrai compte Google, Apple ou Outlook ; les fichiers `.ics`, oui.
 - Avec une clé Claude ou OpenAI (arrivées de `main`), la réponse s'affiche
   maintenant en direct, essayé contre de faux services : sans vraie clé, rien
   ne prouve que les vrais répondent pareil.
-
 - Les images ne sont vues que par les modèles qui le peuvent : Gemini, Claude,
   OpenAI, et ceux-là par OpenRouter. Avec Mistral, un service compatible ou un
   modèle local, l'agent dit qu'il ne la voit pas. Seul Gemini a été essayé.

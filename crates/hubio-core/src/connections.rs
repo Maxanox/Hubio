@@ -3404,6 +3404,9 @@ mod tests {
         let call = json!({"token": token, "call": r["call"]});
         assert_eq!(mcp(&mut core, "connector_resume", call)["is_error"], false);
         assert_eq!(core.agenda.items[3].by, "agent");
+        // Its own words are no news to it: writing them closes nothing.
+        assert!(core.agenda.items[3].labels.untrusted);
+        assert!(!core.tasks[&work].labels.untrusted);
     }
 
     #[test]

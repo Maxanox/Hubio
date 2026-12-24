@@ -1057,6 +1057,12 @@ impl Core {
         }
         let connected = self.is_connected(caller);
         let mut labels = self.agenda_labels(task)?;
+        // What comes back to the caller: its own words teach it nothing, those
+        // that were there before bring their labels.
+        let mut back = labels;
+        if let Some(i) = args["id"].as_str().and_then(|id| self.agenda.item(id)) {
+            back = back.union(i.labels);
+        }
         // Nobody here knows what an agent of elsewhere has read.
         labels.untrusted |= connected;
         let writer = Writer {
@@ -1184,9 +1190,7 @@ impl Core {
             };
             (a.id, undo)
         };
-        // The item comes back whole, with words the caller may not have
-        // written: they bring their labels.
-        let mut labels = self.agenda.item(&id).map_or(labels, |i| i.labels);
+        let mut labels = back;
         labels.private |= connected;
         let item = self.agenda.item(&id).map(|i| self.agenda_fact(i));
         let mut output = json!({"ok": true, "id": id, "item": item,
