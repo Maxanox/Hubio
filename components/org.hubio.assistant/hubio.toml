@@ -52,6 +52,7 @@ capabilities = [
   "os:*:open",
   # Sa mémoire (Settings › Memory) : retenir, corriger, oublier, relire ce
   # qu'il sait de l'utilisateur. Gardée par le cœur (`memory.rs`).
+  # The typed fields of the profile (Settings › Profile) are part of it.
   "memory:*:read",
   "memory:*:write",
   "memory:*:delete",
@@ -94,6 +95,7 @@ tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agen
          "agenda_list", "agenda_add", "agenda_change",
          "appearance_get", "appearance_set",
          "memory_save", "memory_update", "memory_forget", "memory_read",
+         "profile_set", "profile_read",
          "web_search", "web_read"]
 plan = "never"
 

@@ -275,6 +275,11 @@ les donne avec `hubio.index.put(key, { title, text })` (puis `remove(key)`,
 `clear()`). Elle écrit seulement : une app ne cherche pas dans l'OS. À
 refaire au lancement de l'app (`put` remplace). Voir `docs/catalogue.md`.
 
+Pour se servir de ce que l'utilisateur a dit de lui (son prénom dans un
+accueil, son adresse dans un en-tête), une app déclare un droit par champ,
+`profile:first_name:read`, et lit `await profile.get()` du SDK : les champs
+permis, `null` quand ils sont vides. Voir [profil.md](profil.md).
+
 ## 4. Ce que fait le cœur
 
 Le pont de la fenêtre (`crates/hubio-shell/src/bridge.rs`) traduit

@@ -1300,6 +1300,22 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recall: Option<String>,
     },
+    /// The user's profile (Settings › Profile): typed fields, empty until
+    /// filled, and what Hubio and the apps get of each.
+    GetProfile,
+    /// The user fills a field, or empties it (`value` left out or empty).
+    SetProfileField {
+        field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    /// What Hubio gets of a field: `always`, `when_needed` or `never`.
+    SetProfileAccess {
+        field: String,
+        access: String,
+    },
+    /// The user empties every field, for good.
+    ClearProfile,
     /// Pulse, le centre de la barre du haut : les activités rangées par
     /// l'arbitre, les derniers événements, le Calm et les réglages.
     /// `open_apps` : les apps ouvertes (l'activité d'une app fermée
@@ -1678,6 +1694,10 @@ impl Request {
             Request::DeleteMemory { .. } => "delete_memory",
             Request::ClearMemories => "clear_memories",
             Request::SetMemorySettings { .. } => "set_memory_settings",
+            Request::GetProfile => "get_profile",
+            Request::SetProfileField { .. } => "set_profile_field",
+            Request::SetProfileAccess { .. } => "set_profile_access",
+            Request::ClearProfile => "clear_profile",
             Request::RecentUses { .. } => "recent_uses",
             Request::PulseView { .. } => "pulse_view",
             Request::PulseControl { .. } => "pulse_control",
@@ -1812,6 +1832,10 @@ impl Request {
             | Request::DeleteMemory { .. }
             | Request::ClearMemories
             | Request::SetMemorySettings { .. }
+            | Request::GetProfile
+            | Request::SetProfileField { .. }
+            | Request::SetProfileAccess { .. }
+            | Request::ClearProfile
             | Request::RecentUses { .. }
             | Request::PulseView { .. }
             | Request::PulseControl { .. }

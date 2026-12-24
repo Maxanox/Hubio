@@ -1494,9 +1494,14 @@ impl Core {
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
         let (memory, recalled) = self.recall_memories(agent);
         labels = labels.union(recalled);
+        // The typed fields it may start with (Settings › Profile).
+        let (profile, from_profile) = self.recall_profile(agent);
+        labels = labels.union(from_profile);
         let until_ms = last_agreed + crate::models::AGREED_FOR_MS;
         let agreed = agreed
-            .filter(|_| !recalled.private && crate::core::now_ms() < until_ms)
+            .filter(|_| {
+                !recalled.private && !from_profile.private && crate::core::now_ms() < until_ms
+            })
             .map(|files| crate::models::CloudAgreed { files, until_ms });
         // The task lists left unfinished here, so it can pick one up again.
         let (lists, from_lists) = self.recalled_lists(task)?;
@@ -1515,7 +1520,7 @@ impl Core {
             )?;
         }
         Ok(
-            json!({"hub": hub, "exchanges": exchanges, "memory": memory, "lists": lists, "now": crate::home::LocalTime::at(crate::core::now_ms()).describe()}),
+            json!({"hub": hub, "exchanges": exchanges, "memory": memory, "profile": profile, "lists": lists, "now": crate::home::LocalTime::at(crate::core::now_ms()).describe()}),
         )
     }
 

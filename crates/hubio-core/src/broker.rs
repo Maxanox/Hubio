@@ -289,6 +289,10 @@ impl Core {
         if crate::pulse::is_pulse_tool(name) {
             return self.app_pulse(app, name, arguments).map(Step::Reply);
         }
+        // The fields of the user's profile it may read (`profile.rs`).
+        if name == hubio_tools::profile::APP_TOOL {
+            return self.app_profile(app).map(Step::Reply);
+        }
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);
@@ -627,7 +631,15 @@ impl Core {
             "tool_rejected",
             json!({"op": op, "tool": tool, "arguments": blob_ref(&args_blob), "message": blob_ref(&message_blob)}),
         )?;
-        let short: String = message.chars().take(300).collect();
+        // The error quotes the arguments: a memory or a profile value stays
+        // out of the audit log here too (see `audited_reason`).
+        let short = if hubio_tools::memory::TOOLS.contains(&name)
+            || hubio_tools::profile::TOOLS.contains(&name)
+        {
+            Value::Null
+        } else {
+            json!(message.chars().take(300).collect::<String>())
+        };
         self.audit(
             component.as_str(),
             json!({"type": "tool_rejected", "task": task, "tool": tool, "message": short}),
@@ -993,6 +1005,9 @@ impl Core {
             // asked. A message that can't leave is refused before the user
             // is asked about it.
             self.hub_message_required(component, task, &arguments)
+        } else if name == hubio_tools::profile::SET_TOOL {
+            // What can't be written is refused before the user is asked.
+            self.profile_set_required(component, task, &arguments)
         } else if name == CHANGES_TOOL || name == UNDO_TOOL {
             // Les tâches visées : le cœur seul sait lesquelles sont à
             // l'agent.
@@ -1184,7 +1199,9 @@ impl Core {
         // La raison d'un appel à la mémoire peut citer le souvenir : pas à
         // l'audit, que « Forget » n'efface pas (elle reste dans le journal,
         // qui suit la conservation de l'historique).
-        let audited_reason = if hubio_tools::memory::TOOLS.contains(&name.as_str()) {
+        let audited_reason = if hubio_tools::memory::TOOLS.contains(&name.as_str())
+            || hubio_tools::profile::TOOLS.contains(&name.as_str())
+        {
             Value::Null
         } else {
             json!(reason)
@@ -2008,6 +2025,7 @@ impl Core {
             || hubio_tools::agenda::TOOLS.contains(&name)
             || hubio_tools::widget::TOOLS.contains(&name)
             || hubio_tools::memory::TOOLS.contains(&name)
+            || hubio_tools::profile::TOOLS.contains(&name)
             || hubio_tools::os::TOOLS.contains(&name)
     }
 
@@ -2197,6 +2215,9 @@ impl Core {
             }
             name if hubio_tools::agenda::TOOLS.contains(&name) => {
                 self.run_agenda_tool(&caller, ticket.task, name, &ticket.arguments)
+            }
+            name if hubio_tools::profile::TOOLS.contains(&name) => {
+                self.run_profile_tool(&caller, ticket.task, name, &ticket.arguments)
             }
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
             hubio_tools::board::GET_TOOL => self.overview_get_tool(&caller, ticket.task),

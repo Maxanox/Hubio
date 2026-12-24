@@ -315,6 +315,7 @@ impl<P: Port> Pilot<'_, P> {
                         .collect()
                 })
                 .unwrap_or_default(),
+            profile: profile_lines(&history["profile"]),
             lists: history["lists"]
                 .as_array()
                 .into_iter()
@@ -572,6 +573,45 @@ pub fn serve_many<P: Port>(
             });
         }
     })
+}
+
+/// The user's profile as the core gives it (`hub_history`, `profile`), for
+/// the instructions: the values known, then the names of the fields to read
+/// when needed and of the empty ones.
+fn profile_lines(profile: &Value) -> Vec<String> {
+    let names = |key: &str| {
+        profile[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut out: Vec<String> = profile["known"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| {
+            Some(format!(
+                "{}: {}",
+                f["field"].as_str()?,
+                f["value"].as_str()?.replace('\n', " ")
+            ))
+        })
+        .collect();
+    let (on_request, empty) = (names("on_request"), names("empty"));
+    if !on_request.is_empty() {
+        out.push(format!(
+            "Filled, to read with profile_read when a request needs it: {on_request}"
+        ));
+    }
+    if !empty.is_empty() {
+        out.push(format!(
+            "Empty, to fill with profile_set when the user tells you: {empty}"
+        ));
+    }
+    out
 }
 
 /// An unfinished task list on one line: `[id] title: [x] done; [~] in progress; [ ] to do`.

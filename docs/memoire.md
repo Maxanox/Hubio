@@ -6,6 +6,9 @@ preparing a calculus exam in January »). C'est le lot M1 de la proposition
 « Mémoire et RAG natifs » (décision 44). Code :
 `crates/hubio-core/src/memory.rs`, outils `crates/hubio-tools/src/memory.rs`.
 
+Ce qui a un nom et un format (prénom, téléphone, ville…) va dans les champs
+du profil, dans la même base : voir [profil.md](profil.md).
+
 ## Où
 
 `<state>/memory.db` (SQLite, dossier d'état 0700). Au contraire de

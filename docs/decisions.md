@@ -890,13 +890,22 @@ avant le prototype ».
     confirmé par l'utilisateur, et ses agents ne lisent pas un brief écrit du
     dehors : le cœur ignore ce que cet agent a lu ailleurs. Complète les
     décisions 43, 44 et 69. Voir [connected-agents.md](connected-agents.md).
-76. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+76. **Ce qu'on sait de l'utilisateur a aussi des champs typés.** Maxence
+    (2026-12-24) : prénom, téléphone, adresse… dans une structure faite
+    d'avance, vide au départ, que Hubio ou lui remplit, et dont l'OS et les
+    apps permises se servent. C'est de la mémoire (même base, mêmes
+    réglages), mais du code peut compter dessus : formats vérifiés, jamais de
+    valeur venue d'un contenu non fiable. Une liste fermée plutôt que des
+    clés libres, que chaque app nommerait autrement ; un droit par champ
+    plutôt qu'un pour tout. Pour chaque champ, l'utilisateur choisit si Hubio
+    le connaît toujours, au besoin ou jamais. Voir [profil.md](profil.md).
+77. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
     `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
     chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
     si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
     ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
     Voir [files.md](files.md).
-77. **Le profil de développement optimise les dépendances.** Même branche. La
+78. **Le profil de développement optimise les dépendances.** Même branche. La
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.

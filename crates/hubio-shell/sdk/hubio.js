@@ -303,6 +303,21 @@ export const pulse = {
   },
 };
 
+/** The user's profile, read-only: the fields the app was allowed to read, one
+ *  right per field ("profile:first_name:read", "profile:email:read"…). The
+ *  user fills it in Settings › Profile, or tells Hubio. See docs/profil.md.
+ *
+ *    const { first_name, email } = await profile.get();   // null when empty
+ *
+ *  phone is "+33612345678", birth_date "1998-04-23", country "FR", language
+ *  "fr" or "en-GB". Throws while no right is approved: the app must work
+ *  without it. */
+export const profile = {
+  get() {
+    return call("profile_get", {});
+  },
+};
+
 /** Ce que l'utilisateur regarde dans l'app : quand il ouvre Hubio par-dessus
  *  (Super+K), une pastille le montre et ce contexte part avec sa demande
  *  (s'il ne la retire pas). Rien à déclarer dans le hubio.toml.

@@ -27,6 +27,8 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import ShortcutSettings from './ShortcutSettings.svelte';
+	import ProfileSettings from './ProfileSettings.svelte';
+	import UserIcon from '@lucide/svelte/icons/user-round';
 	import PulseSettings from './PulseSettings.svelte';
 	import WebPageSettings from './WebPageSettings.svelte';
 	import UpdateSettings from './UpdateSettings.svelte';
@@ -54,6 +56,7 @@
 	} = $props();
 
 	const SECTIONS = [
+		['profile', 'Profile', UserIcon],
 		['models', 'Models', CpuIcon],
 		['interface', 'Appearance', PaletteIcon],
 		['safety', 'Safety', ShieldCheckIcon],
@@ -791,12 +794,16 @@
 					{:else}
 						<Audit entries={audit} title="Latest entries" hint="The 100 most recent, newest first. Each thread also shows what its agent did." />
 					{/if}
+				{:else if section === 'profile'}
+					<ProfileSettings />
 				{:else if section === 'memory'}
 					<header>
 						<h1 class="hb-title">Memory</h1>
 						<p class="hb-text">
 							What Hubio remembers about you from one conversation to the next. Kept on this computer,
-							for as long as you don't forget it.
+							for as long as you don't forget it. Your name, contact details and the like have their own page,
+							<button type="button" class="inline-link" onclick={() => (section = 'profile')}>Profile</button>:
+							forgetting everything here leaves them.
 						</p>
 					</header>
 					{#if memories?.unavailable}
@@ -1342,6 +1349,11 @@
 		gap: 0.375rem;
 		padding: 0.625rem 0;
 		border-top: 1px solid var(--hb-line);
+	}
+	.inline-link {
+		color: var(--hb-text);
+		text-decoration: underline;
+		cursor: pointer;
 	}
 	.memory-text {
 		margin: 0;
