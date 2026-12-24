@@ -1404,11 +1404,11 @@ mod tests {
                 op: r.op.clone(),
                 reply: reply(vec![call("a", "fs_list", r#"{"path":"~/Downloads"}"#)]),
             });
-            let Effect::CallTool(c) = &e[0] else {
+            let Effect::CallTools(calls) = &e[0] else {
                 panic!("{e:?}")
             };
             e = l.step(Event::ToolSettled {
-                op: c.op.clone(),
+                op: calls[0].op.clone(),
                 state: done("[]"),
             });
         }
