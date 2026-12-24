@@ -361,6 +361,13 @@ semaine.
   `Documents/Tables` : rien n'est écrasé et tout s'annule. Le thread peut aussi
   continuer ce qu'il vient d'écrire, tant que personne d'autre n'y a touché.
   Settings › Safety remet la question (« Write new docs and tables »).
+- **Un oui au modèle du cloud vaut pour la suite de la conversation**, pour les
+  mêmes fichiers seulement et pendant une heure. Avant, chaque nouveau message
+  redemandait pour la même liste. Un autre fichier, une recherche, un contenu
+  écrit par d'autres ou un non : la question revient. Jamais en Strict.
+- **Demander depuis un hub n'oblige plus à approuver un thread dans ce hub** :
+  tu as déjà dit où en écrivant là. Après un contenu écrit par d'autres, au
+  réveil, pour une routine ou en Strict, la question reste.
 - **Changer un doc à toi demande toujours**, même si tu viens de le demander :
   c'est le prochain réglage à discuter, car ce changement s'annule aussi.
 

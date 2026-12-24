@@ -1406,6 +1406,10 @@ impl Core {
         let skip = before.len().saturating_sub(HISTORY_EXCHANGES);
         let mut labels = Labels::default();
         let mut exchanges = Vec::new();
+        // What the user let the cloud read earlier in this conversation, as
+        // long as everything private recalled here was part of it.
+        let mut agreed = Some(std::collections::BTreeSet::new());
+        let mut last_agreed = 0;
         for p in before.into_iter().skip(skip) {
             let events = self.events.get(&p.id).map(Vec::as_slice).unwrap_or(&[]);
             let relabeled = events.iter().any(|e| e.kind == "label_removed");
@@ -1425,15 +1429,30 @@ impl Core {
             if reply.is_some() {
                 labels = labels.union(p.labels);
             }
+            if p.cloud_consent == Some(false) {
+                agreed = None;
+            } else if reply.is_some() && p.labels.private {
+                agreed = agreed.zip(self.cloud_agreed(p.id)).map(|(mut all, more)| {
+                    all.extend(more);
+                    all
+                });
+                last_agreed = events.last().map_or(0, |e| e.ts_ms);
+            }
             // What other hubs answered to the messages sent from it.
             let reply = reply.map(|r| {
                 let (answers, from) = self.recalled_answers(p.id);
                 labels = labels.union(from);
+                if from.private {
+                    agreed = None;
+                }
                 r + &answers
             });
             // The passages the request quotes come from earlier replies: the
             // untrusted ones stay out here too, the private ones label.
             let quoted = self.birth_labels(p.id);
+            if quoted.private {
+                agreed = None;
+            }
             let request = if let Some(m) = &p.message {
                 // Hubio's own words from another hub, not the user's.
                 let text = if quoted.untrusted {
@@ -1455,12 +1474,17 @@ impl Core {
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
         let (memory, recalled) = self.recall_memories(agent);
         labels = labels.union(recalled);
+        let agreed = agreed.filter(|files| {
+            !files.is_empty()
+                && !recalled.private
+                && crate::core::now_ms() < last_agreed + crate::models::AGREED_FOR_MS
+        });
         let current = self.task(task)?.labels;
         if current.union(labels) != current {
             self.emit(
                 task,
                 "labels_added",
-                json!({"add": labels, "from": "hub_history"}),
+                json!({"add": labels, "from": "hub_history", "cloud_agreed": agreed}),
             )?;
         }
         Ok(

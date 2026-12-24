@@ -256,6 +256,11 @@
 		padding-left: 1.4em;
 		text-indent: -1.4em;
 	}
+	.reply-md :global(li:has(> input[type='checkbox']) > ul),
+	.reply-md :global(li:has(> input[type='checkbox']) > ol),
+	.reply-md :global(li:has(> input[type='checkbox']) > p) {
+		text-indent: 0;
+	}
 	.view-pending {
 		display: flex;
 		align-items: center;

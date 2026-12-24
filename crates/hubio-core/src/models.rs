@@ -20,7 +20,7 @@
 //!
 //! Ce que reçoit `hubio-modeld` ne contient ni l'agent ni la tâche.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -384,6 +384,10 @@ fn day_of(ts_ms: u64) -> u64 {
     ts_ms / 86_400_000
 }
 
+/// How long a yes to the cloud model holds for the files it named, from the
+/// last exchange of the same conversation that used it.
+pub(crate) const AGREED_FOR_MS: u64 = 60 * 60 * 1000;
+
 impl Core {
     /// Ajoute une dépense dans le nuage au compte du jour.
     pub(crate) fn add_cloud_spend(&mut self, ts_ms: u64, micro: u64) {
@@ -419,6 +423,53 @@ impl Core {
         self.models.timeout_ms = timeout.as_millis().clamp(1, u32::MAX.into()) as u32;
     }
 
+    /// The files the user let the cloud model read for this request of a
+    /// hub's conversation: on its own card, or on an earlier one of the same
+    /// conversation. `None`: nothing was agreed for all it knows.
+    pub(crate) fn cloud_agreed(&self, task: TaskId) -> Option<BTreeSet<String>> {
+        if self.tasks.get(&task)?.cloud_consent != Some(true) {
+            return self.cloud_still_agreed(task);
+        }
+        let mut files: BTreeSet<String> = self.private_reads(task).0.into_iter().collect();
+        files.extend(self.agreed_before(task).unwrap_or_default());
+        Some(files)
+    }
+
+    /// What `hub_history` noted as agreed, if it did.
+    fn agreed_before(&self, task: TaskId) -> Option<BTreeSet<String>> {
+        self.events
+            .get(&task)?
+            .iter()
+            .filter(|e| e.kind == "labels_added")
+            .find_map(|e| serde_json::from_value(e.body["cloud_agreed"].clone()).ok()?)
+    }
+
+    /// Going on with a conversation: what is private in this request comes
+    /// only from replies and files the user already let the cloud read there,
+    /// so there is nothing new to ask. Another file, a search, a list,
+    /// something untrusted or a Hubio that wakes by itself: the card is back.
+    fn cloud_still_agreed(&self, task: TaskId) -> Option<BTreeSet<String>> {
+        let t = self.tasks.get(&task)?;
+        if t.cloud_consent.is_some()
+            || t.labels.untrusted
+            || t.parent.is_some()
+            || t.wake.is_some()
+            || t.message.is_some()
+            || t.purpose.is_some()
+            || self.policy.safety.profile == crate::safety::Profile::Strict
+            || self.birth_labels(task).private
+        {
+            return None;
+        }
+        let agreed = self.agreed_before(task)?;
+        let other_label = self.events.get(&task)?.iter().any(|e| {
+            e.kind == "labels_added"
+                && e.body["add"]["private"] == true
+                && e.body["cloud_agreed"].is_null()
+        });
+        (!other_label && self.read_only_these(task, &agreed)).then_some(agreed)
+    }
+
     /// La carte « Send to the cloud? » d'une tâche privée sans modèle local :
     /// une demande en attente (une seule par tâche), que la boucle attend
     /// avant de refaire la même op.
@@ -431,7 +482,8 @@ impl Core {
         };
         let reason = format!(
             "This task read {read} and there is no local model: send it to the cloud model \
-             chosen in Settings to continue? Only for this task."
+             chosen in Settings to continue? Only for this task, and these files when you \
+             go on with the same conversation."
         );
         let (request, new) = self.cloud_consent_card(
             component,
@@ -529,9 +581,10 @@ impl Core {
         // tâche privée, comme sans accord) et pour ce qu'il couvrait : du
         // contenu non fiable lu après redemande.
         let both_denied = self.policy.safety.get(Cell::ModelBoth) == Choice::Deny;
-        let consent = t.cloud_consent == Some(true)
-            && !self.policy.models.local
-            && (!t.labels.untrusted || (t.cloud_consent_untrusted && !both_denied));
+        let consent = !self.policy.models.local
+            && ((t.cloud_consent == Some(true)
+                && (!t.labels.untrusted || (t.cloud_consent_untrusted && !both_denied)))
+                || self.cloud_still_agreed(task).is_some());
         let reask = t.cloud_consent == Some(true) && !consent && !self.policy.models.local;
         let task_labels = if consent {
             Labels {

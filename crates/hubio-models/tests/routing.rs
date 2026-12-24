@@ -86,7 +86,7 @@ fn world_with(cloud_script: &str) -> World {
         d.join("hubio.toml"),
         format!(
             "id = \"{AGENT}\"\nname = \"x\"\nversion = \"0.1.0\"\nkind = \"agent\"\nentry = \"bin/x\"\n\
-             capabilities = [\"model:local:invoke\", \"model:cloud:invoke\", \"fs:~/Downloads:list\", \"fs:~/Public:list\", \"fs:~/Notes:list\"]\n"
+             capabilities = [\"model:local:invoke\", \"model:cloud:invoke\", \"fs:~/Downloads:list\", \"fs:~/Public:list\", \"fs:~/Notes:list\", \"fs:~/Notes:read\"]\n"
         ),
     )
     .unwrap();
@@ -331,6 +331,77 @@ fn the_cloud_consent_is_asked_again_for_untrusted_content() {
     );
     assert_eq!(invoke(&mut core, t, "2")["status"], "done");
     assert_eq!(w.cloud.lock().unwrap().len(), 2);
+}
+
+/// Going on with a conversation asks nothing again for the file the user
+/// already let the cloud read there; another file, or a list, does.
+#[test]
+fn a_yes_to_the_cloud_holds_for_the_same_file_in_the_conversation() {
+    let w = world();
+    let mut core = core(&w, false);
+    for name in ["a.md", "b.md"] {
+        std::fs::write(w.dir.path().join("home/Notes").join(name), "x").unwrap();
+    }
+    // A request of the conversation, with what was said before.
+    let ask = |core: &mut Core| {
+        let t = task(core);
+        call(
+            core,
+            json!({"method": "hub_history", "params": {"component": AGENT, "task": t}}),
+        );
+        t
+    };
+    let read = |core: &mut Core, t: u64, name: &str| {
+        let r = call(
+            core,
+            json!({"method": "call_tool", "params": {"component": AGENT, "task": t, "op": name,
+                   "name": "fs_read", "arguments": {"path": format!("~/Notes/{name}")}, "reason": "see"}}),
+        );
+        assert_eq!(r["status"], "done", "{r}");
+    };
+    let finish = |core: &mut Core, t: u64| {
+        call(
+            core,
+            json!({"method": "complete_task", "params": {"component": AGENT, "task": t, "summary": "It says x."}}),
+        );
+    };
+    let answer = |core: &mut Core, r: &Value, decision: &str| {
+        assert_eq!(r["status"], "pending", "{r}");
+        call(
+            core,
+            json!({"method": "resolve", "params": {"request": r["request"], "decision": decision}}),
+        );
+    };
+
+    let t = ask(&mut core);
+    read(&mut core, t, "a.md");
+    let r = invoke(&mut core, t, "1");
+    answer(&mut core, &r, "once");
+    assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+    finish(&mut core, t);
+
+    // Twice in a row, so that the second goes through one without a card.
+    for _ in 0..2 {
+        let t = ask(&mut core);
+        assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+        read(&mut core, t, "a.md");
+        assert_eq!(invoke(&mut core, t, "2")["status"], "done");
+        finish(&mut core, t);
+    }
+
+    let t = ask(&mut core);
+    list(&mut core, t, "~/Notes");
+    assert_eq!(invoke(&mut core, t, "1")["status"], "pending");
+    let t = ask(&mut core);
+    read(&mut core, t, "b.md");
+    let r = invoke(&mut core, t, "1");
+    answer(&mut core, &r, "deny");
+    assert_eq!(invoke(&mut core, t, "1")["status"], "denied");
+    finish(&mut core, t);
+
+    // After a no, everything is asked again.
+    let t = ask(&mut core);
+    assert_eq!(invoke(&mut core, t, "1")["status"], "pending");
 }
 
 /// La page Réglages : passer au nuage suffit (pas de règle à écrire), une

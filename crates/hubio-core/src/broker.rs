@@ -1564,6 +1564,49 @@ impl Core {
         out
     }
 
+    /// Whether all the private things this task's tools gave it come from one
+    /// of these files, opened by name (a search in a file shows others).
+    pub(crate) fn read_only_these(
+        &self,
+        task: TaskId,
+        files: &std::collections::BTreeSet<String>,
+    ) -> bool {
+        const BY_NAME: [&str; 6] = [
+            "doc_read",
+            "doc_edit",
+            "sheet_read",
+            "sheet_edit",
+            "fs_read",
+            "os_open",
+        ];
+        let events = self.events.get(&task).map(Vec::as_slice).unwrap_or(&[]);
+        let known: std::collections::BTreeSet<String> = events
+            .iter()
+            .filter(|e| e.kind == "tool_called")
+            .filter_map(|e| serde_json::from_value::<Called>(e.body.clone()).ok())
+            .filter(|c| {
+                let mut fs = c
+                    .capabilities
+                    .iter()
+                    .filter(|c| c.kind() == "fs")
+                    .peekable();
+                BY_NAME.contains(&c.tool.as_str())
+                    && fs.peek().is_some()
+                    && fs.all(|c| files.contains(c.scope()))
+            })
+            .map(|c| c.op)
+            .collect();
+        events
+            .iter()
+            .filter(|e| e.kind == "tool_returned")
+            .all(
+                |e| match serde_json::from_value::<Returned>(e.body.clone()) {
+                    Ok(r) => !r.labels.private || known.contains(&r.op),
+                    Err(_) => false,
+                },
+            )
+    }
+
     /// What a task read of the user's: the files it names, and whether there
     /// is more than them (a search, a list, what the one who asked knew).
     pub(crate) fn private_reads(&self, task: TaskId) -> (Vec<String>, bool) {
@@ -3625,6 +3668,25 @@ mod tests {
         let r = call(&mut core, &hubio, other, "4", DELEGATE_TOOL, args.clone());
         assert_eq!(r["status"], "pending", "{r}");
         assert!(r.to_string().contains("hub:maths-courses:attach"), "{r}");
+        // Nor when the request is written in that hub's own conversation,
+        // unless it read what others wrote or in Strict.
+        let here = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "From the hub", "budget": 10, "agent": "org.hubio.assistant", "hub": "maths-courses"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        core.policy.safety.profile = crate::safety::Profile::Strict;
+        let r = call(&mut core, &hubio, here, "4", DELEGATE_TOOL, args.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        core.policy.safety.profile = crate::safety::Profile::Balanced;
+        core.tasks.get_mut(&here).unwrap().labels.untrusted = true;
+        let r = call(&mut core, &hubio, here, "5", DELEGATE_TOOL, args.clone());
+        assert_ne!(r["status"], "done", "{r}");
+        core.tasks.get_mut(&here).unwrap().labels.untrusted = false;
+        let r = call(&mut core, &hubio, here, "6", DELEGATE_TOOL, args.clone());
+        assert_eq!(r["status"], "done", "{r}");
         let r = call(&mut core, &hubio, parent, "4", DELEGATE_TOOL, args);
         assert_eq!(r["status"], "done", "{r}");
         let out: Value = serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
