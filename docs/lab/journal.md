@@ -206,6 +206,9 @@ de la page une fois qu'on l'a quittée.
   bon ; Settings › Safety revient en arrière.
 - Une demande d'accord sur l'agenda dit ce qui change (« Add Prepare the slides
   on Thu 24 Dec, 15:30? »), et Pulse ne coupe plus le nom de la chose.
+- Dans la conversation d'un hub, « rappelle-moi de vérifier les vols » se range
+  dans l'agenda du hub ; « rappelle-moi d'acheter du lait », non. Et un hub
+  montre ses fichiers avec leur vraie icône, les derniers ajoutés d'abord.
 - Dans Files, « Recent » montre les derniers fichiers changés, par toi
   ou par un agent, où qu'ils soient, et « Show in its folder » mène au vrai.
 - Un fichier que Hubio nomme dans sa réponse s'ouvre d'un clic.

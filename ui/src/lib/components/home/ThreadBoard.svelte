@@ -45,7 +45,7 @@
 	);
 
 	const sections = $derived([
-		{ key: 'pending', title: 'Waiting for you', items: waitingThreads, empty: 'Nothing is waiting for you.' },
+		{ key: 'pending', title: 'Waiting for you', items: waitingThreads, empty: 'No thread is waiting for you.' },
 		{ key: 'running', title: 'Running', items: running, empty: '' },
 		{ key: 'idle', title: 'Idle', items: idle, empty: '' },
 		{ key: 'resolved', title: 'Resolved', items: resolved, empty: '' }

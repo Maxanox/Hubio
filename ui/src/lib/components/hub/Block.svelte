@@ -32,9 +32,8 @@
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import FileIcon from '@lucide/svelte/icons/file';
-	import FolderIcon from '@lucide/svelte/icons/folder';
-		import BotIcon from '@lucide/svelte/icons/bot';
+	import FileIcon from '../files/FileIcon.svelte';
+	import BotIcon from '@lucide/svelte/icons/bot';
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
 	import MoveLeftIcon from '@lucide/svelte/icons/move-left';
@@ -119,7 +118,12 @@
 	/** La taille du widget selon celle du bloc : un bloc haut mais étroit
 	 *  garde la vue S (la place en plus reste au widget). */
 	const widgetSize = $derived(block.size === 'large' ? 'L' : block.size === 'wide' ? 'M' : 'S');
-	const resources = $derived(hub.members.filter((x) => x.kind === 'file' || x.kind === 'doc'));
+	/** The last added first. */
+	const resources = $derived(
+		hub.members.filter((x) => x.kind === 'file' || x.kind === 'doc').sort((a, b) => b.added_ms - a.added_ms)
+	);
+	const iconFor = (r: HubMember) =>
+		r.kind === 'doc' ? { name: 'doc.md', dir: false } : { name: r.target, dir: !!hub.folders?.includes(r.target) };
 	const apps = $derived(hub.members.filter((x) => x.kind === 'app' || x.kind === 'view'));
 	/** Les agents du hub, et ceux qui y travaillent sans en être membres. */
 	const agents = $derived.by(() => {
@@ -169,11 +173,9 @@
 	<header class="header">
 		<span class="pictogram">
 			{#if m?.kind === 'doc'}
-				<FileTextIcon class="size-3.5" color={ink.ok} data-n={n()} />
-			{:else if m?.kind === 'file' && !preview?.dir}
-				<FileIcon class="size-3.5" color={ink.accent} data-n={n()} />
+				<FileIcon entry={{ name: 'doc.md', dir: false }} />
 			{:else if m?.kind === 'file'}
-				<FolderIcon class="size-3.5" color={ink.accent} data-n={n()} />
+				<FileIcon entry={{ name: m.target, dir: !!preview?.dir }} />
 			{:else if m?.kind === 'agent' || block.kind === 'agents'}
 				<BotIcon class="size-3.5" color={ink.muted} data-n={n()} />
 			{:else if block.kind === 'threads'}
@@ -230,11 +232,7 @@
 				<ul class="list">
 					{#each (preview.entries ?? []).slice(0, rows) as e (e.name)}
 						<li class="row">
-							{#if e.dir}
-								<FolderIcon class="size-3.5" color={ink.faint} data-n={n()} />
-							{:else}
-								<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
-							{/if}
+							<FileIcon entry={{ name: e.name, dir: !!e.dir }} />
 							<span class="name">{e.name}</span>
 							<span class="when">{when(e.modified_ms, now)}</span>
 						</li>
@@ -300,11 +298,7 @@
 					{#each linked.slice(0, rows) as r (r.kind + r.target)}
 						<li>
 							<button class="row link-row" onclick={() => onopen(r)}>
-								{#if r.kind === 'doc'}
-									<FileTextIcon class="size-3.5" color={ink.faint} data-n={n()} />
-								{:else}
-									<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
-								{/if}
+								<FileIcon entry={iconFor(r)} />
 								<span class="name">{memberName(r, nameOf)}</span>
 							</button>
 						</li>
@@ -341,13 +335,7 @@
 				{#each resources as r (r.kind + r.target)}
 					<li>
 						<button class="row clickable" onclick={() => onopen(r)}>
-							{#if r.kind === 'doc'}
-								<FileTextIcon class="size-3.5" color={ink.ok} data-n={n()} />
-							{:else if hub.folders?.includes(r.target)}
-								<FolderIcon class="size-3.5" color={ink.accent} data-n={n()} />
-							{:else}
-								<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
-							{/if}
+							<FileIcon entry={iconFor(r)} />
 							<span class="name">{memberName(r, nameOf)}</span>
 							<span class="when">{when(r.added_ms, now)}</span>
 						</button>

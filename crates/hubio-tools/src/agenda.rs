@@ -84,7 +84,7 @@ pub struct AddArgs {
     /// Details worth keeping (a place, a link, a number).
     #[serde(default)]
     pub note: Option<String>,
-    /// The hub it belongs to (its id).
+    /// The hub it belongs to (its id): the one of this conversation when it is about it.
     #[serde(default)]
     pub hub: Option<String>,
     /// For a routine only: the request you will receive each time, complete by itself, as the user would ask it (e.g. "Look at what changed in my hubs since yesterday and tell me in five lines").
