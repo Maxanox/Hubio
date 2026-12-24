@@ -152,11 +152,11 @@
 	<!-- Sans identifiant (balise mal formée) : seulement son nom, dans la phrase. -->
 	{object.label}
 {:else if object.tag === 'Hub'}
-	<a class="hb-object" href={resolve('/hub') + '?id=' + encodeURIComponent(object.id)} title="Open the hub">
+	<a class="hb-object" href={resolve('/hub') + '?id=' + encodeURIComponent(object.id)} title="Open the hub" onclick={() => session.modal && session.closeWithoutReturn()}>
 		<LayersIcon class="size-3.5" color={ink.accent} /><span>{name}</span>
 	</a>
 {:else if object.tag === 'App'}
-	<a class="hb-object" href={resolve('/app') + '?id=' + encodeURIComponent(object.id)} title="Open the app">
+	<a class="hb-object" href={resolve('/app') + '?id=' + encodeURIComponent(object.id)} title="Open the app" onclick={() => session.modal && session.closeWithoutReturn()}>
 		{#if icon}<img class="icon" src={icon} alt="" />{:else}<AppIcon id={object.id} kind="app" size="xs" />{/if}<span>{name}</span>
 	</a>
 {:else if object.tag === 'Thread' && onthread && /^[0-9]+$/.test(object.id)}

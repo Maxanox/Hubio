@@ -16,10 +16,13 @@
 //   1. des stores, au contrat des stores Svelte (subscribe(fn) → désabonner) ;
 //   2. des composants sans style (« headless ») : ils posent le comportement
 //      et le contenu, le style vient de hubio://sdk/hubio.css ou de l'app ;
+//      and ready-made pieces (icons, ring, charts, days, toast) ;
 //   3. des formats (heure, date, durée relative, taille).
 //
 // Les stores de données (battery, network, threads, tool) valent
 // { loading, data, error } : l'app affiche ce qu'elle veut dans chaque cas.
+
+import { ICONS } from "./icons.js";
 
 // ---------------------------------------------------------------- Stores
 
@@ -288,15 +291,20 @@ export const context = {
  *  lecture, puis la valeur gardée ; `set` enregistre. */
 export function persisted(key, initial) {
   const store = writable(initial);
-  storage.get(key, initial).then((v) => store.set(v), () => {});
+  let written = false;
+  const ready = storage.get(key, initial).then((v) => written || store.set(v), () => {});
   return {
     subscribe: store.subscribe,
+    /** Resolved once the kept value is there. */
+    ready,
     set(value) {
+      written = true;
       store.set(value);
       return storage.set(key, value);
     },
+    /** After the reading: a change made at once must not lose what is kept. */
     update(fn) {
-      return this.set(fn(get(store)));
+      return ready.then(() => this.set(fn(get(store))));
     },
   };
 }
@@ -435,7 +443,7 @@ export function list(target, store, renderItem, { empty = "Nothing yet.", loadin
     } else if (state.loading && items.length === 0) {
       el.append(h("p", { class: "h-muted", "data-state": "loading" }, loading));
     } else if (items.length === 0) {
-      el.append(h("p", { class: "h-muted", "data-state": "empty" }, empty));
+      el.append(empty instanceof Node ? empty : h("p", { class: "h-muted", "data-state": "empty" }, empty));
     } else {
       items.forEach((item, i) => el.append(renderItem(item, i)));
     }
@@ -490,9 +498,231 @@ export function filter(store, query, fields, pick = (d) => d) {
   });
 }
 
-// ---------------------------------------------------------------- Formats
+// ------------------------------------------------------- Ready-made pieces
+//
+// Drawn in Hubio's theme (hubio.css). Each one returns an element to append,
+// like h().
+
+const SVG = "http://www.w3.org/2000/svg";
+let drawn = 0;
+
+/** A colour of the theme as it is now. The engine draws an SVG without the
+ *  page's CSS: its colours are written on it, and again when the theme changes. */
+function ink(tone) {
+  const names = { text: "text", muted: "text-2", accent: "accent", ok: "ok", warn: "warn", danger: "danger", on: "on-light", track: "surface-strong" };
+  return getComputedStyle(document.documentElement).getPropertyValue(`--hb-${names[tone] || "text"}`).trim() || "rgb(142, 150, 255)";
+}
+function svg(tag, attributes) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+  return el;
+}
+const paint = (el) => el.setAttribute(el.dataset.paint, ink(el.dataset.tone));
+function painted(el, attribute, tone) {
+  el.dataset.paint = attribute;
+  el.dataset.tone = tone;
+  paint(el);
+  return el;
+}
+new MutationObserver(() => document.querySelectorAll("[data-paint]").forEach(paint)).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ["data-theme", "data-accent"],
+});
+
+/** A Lucide icon: icon("flame", { size: 20, tone: "accent" }). Tones: text,
+ *  muted, accent, ok, warn, danger. In a page: <i data-icon="flame"></i>. */
+export function icon(name, { size = 18, tone } = {}) {
+  let nodes = ICONS[name];
+  if (!nodes) {
+    const near = Object.keys(ICONS).find((k) => k.split("-").some((part) => String(name).split("-").includes(part)));
+    console.warn(`no icon named ${name}${near ? `: ${near} is drawn instead` : ""}`);
+    nodes = ICONS[near] || ICONS.circle;
+  }
+  const el = svg("svg", {
+    viewBox: "0 0 24 24", width: size, height: size, fill: "none", "stroke-width": 1.75,
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", "data-n": (drawn += 1), class: "h-icon",
+  });
+  for (const [tag, attributes] of nodes) el.append(svg(tag, attributes));
+  painted(el, "stroke", tone || "text");
+  if (!tone) {
+    // Its place says the rest, once it has one.
+    requestAnimationFrame(() => {
+      const near = el.closest(".h-primary, .h-danger, .h-muted, .h-empty, .h-ok, .h-warn, .h-error");
+      const is = (c) => near && near.classList.contains(c);
+      painted(el, "stroke", is("h-primary") ? "on" : is("h-danger") || is("h-error") ? "danger" : is("h-ok") ? "ok" : is("h-warn") ? "warn" : near ? "muted" : "text");
+    });
+  }
+  return el;
+}
+
+/** A round box to tick: check(done, (on) => …, { label }). */
+export function check(on, onchange, { label = "Done" } = {}) {
+  const el = h("button", { type: "button", class: "h-check", role: "checkbox", "aria-label": label, title: label });
+  const show = () => {
+    el.setAttribute("aria-checked", String(on));
+    el.replaceChildren(...(on ? [icon("check", { size: 14, tone: "on" })] : []));
+  };
+  el.addEventListener("click", () => {
+    on = !on;
+    show();
+    onchange?.(on);
+  });
+  show();
+  return el;
+}
+
+/** What shows when there is nothing yet: empty("leaf", "No habits yet", "Add the first one above."). */
+export function empty(name, title, hint, ...children) {
+  return h("div", { class: "h-empty", "data-state": "empty" }, icon(name, { size: 28, tone: "muted" }), h("strong", {}, title), hint ? h("span", {}, hint) : null, ...children);
+}
+
+/** A ring that fills: ring(0.6, "3/5", { size: 96, caption: "today" }). */
+export function ring(progress, label = "", { size = 96, caption = "", tone = "accent" } = {}) {
+  const width = Math.max(6, size / 12);
+  const r = (size - width) / 2;
+  const around = 2 * Math.PI * r;
+  const part = Math.min(1, Math.max(0, Number(progress) || 0));
+  const circle = { cx: size / 2, cy: size / 2, r, fill: "none", "stroke-width": width };
+  const el = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, "aria-hidden": "true", "data-n": (drawn += 1) });
+  el.append(painted(svg("circle", circle), "stroke", "track"));
+  if (part > 0)
+    el.append(painted(svg("circle", { ...circle, "stroke-linecap": "round", "stroke-dasharray": `${around * part} ${around}`, transform: `rotate(-90 ${size / 2} ${size / 2})` }), "stroke", tone));
+  return h("div", { class: "h-ring", style: { width: `${size}px`, height: `${size}px` } }, el, h("div", { class: "h-ring-label" }, h("strong", {}, label), caption ? h("span", {}, caption) : null));
+}
+
+const points = (data) => data.map((p) => (typeof p === "number" ? { value: p } : p)).map((p) => ({ label: "", ...p, value: Number(p.value) || 0 }));
+
+/** Bars: bars([{ label: "Mon", value: 4 }], { format: (v) => `${v} km`, height: 140 }). `on: true` marks one. */
+export function bars(data, { format: say = String, height = 140 } = {}) {
+  const all = points(data);
+  const top = Math.max(...all.map((p) => p.value), 0) || 1;
+  const marked = all.some((p) => p.on);
+  return h("div", { class: "h-bars", role: "img", "aria-label": all.map((p) => `${p.label} ${say(p.value)}`).join(", ") },
+    all.map((p) => h("div", { class: "h-bars-one", title: `${p.label} ${say(p.value)}`.trim() },
+      h("div", { class: "h-bars-room", style: { height: `${height}px` } },
+        h("span", { class: "h-bars-value" }, p.value ? say(p.value) : ""),
+        h("i", { class: marked && !p.on ? "dim" : "", style: { height: `${Math.max(2, (p.value / top) * (height - 22))}px` } })),
+      h("span", { class: "h-label" }, p.label))));
+}
+
+/** A line over time: line([{ label: "Jan", value: 3 }], { format, height: 160 }). */
+export function line(data, { format: say = String, height = 160, tone = "accent" } = {}) {
+  const all = points(data);
+  const values = all.map((p) => p.value);
+  const [least, most] = [Math.min(...values), Math.max(...values)];
+  // From zero, unless that would flatten the line (a weight, a temperature).
+  const low = least >= 0 && least < most / 2 ? 0 : least;
+  const span = most - low || 1;
+  const at = (p, i) => [all.length > 1 ? (i / (all.length - 1)) * 592 + 4 : 300, 8 + (1 - (p.value - low) / span) * (height - 16)];
+  const path = all.map((p, i) => `${i ? "L" : "M"}${at(p, i).map((n) => n.toFixed(1)).join(" ")}`).join("");
+  const el = svg("svg", { viewBox: `0 0 600 ${height}`, preserveAspectRatio: "none", width: "100%", height, "aria-hidden": "true", "data-n": (drawn += 1) });
+  if (all.length) {
+    el.append(painted(svg("path", { d: `${path}L${at(all[all.length - 1], all.length - 1)[0]} ${height}L${at(all[0], 0)[0]} ${height}Z`, "fill-opacity": 0.14 }), "fill", tone));
+    el.append(painted(svg("path", { d: path, fill: "none", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }), "stroke", tone));
+  }
+  // Few labels: the first, the last, some between.
+  const step = Math.max(1, Math.ceil(all.length / 7));
+  return h("div", { class: "h-line", role: "img", "aria-label": all.map((p) => `${p.label} ${say(p.value)}`).join(", ") },
+    h("div", { class: "h-line-room", style: { height: `${height}px` } }, el),
+    h("div", { class: "h-line-labels" }, all.filter((_, i) => i % step === 0 || i === all.length - 1).map((p) => h("span", { class: "h-label" }, p.label))));
+}
+
+/** The last days as dots, today last: week(["2026-12-24"], { count: 7, onpick: (day, on) => … }). */
+export function week(days, { count = 7, onpick } = {}) {
+  const done = new Set(days);
+  return h("div", { class: "h-week" }, lastDays(count).map((d) => {
+    const on = done.has(d);
+    const date = new Date(`${d}T12:00`);
+    return h(onpick ? "button" : "span", {
+      class: "h-day", type: onpick ? "button" : null, "data-on": on, "data-today": d === day(), title: format.date(date),
+      "aria-pressed": onpick ? String(on) : null, onclick: onpick ? () => onpick(d, !on) : null,
+    }, h("span", {}, DAYS[date.getDay()].slice(0, 1)), h("i", {}));
+  }));
+}
+
+/** A form: Enter or its button gives the values of its named fields, then it
+ *  is emptied and ready again. form("#add", ({ name }) => …). Give false to
+ *  keep what was typed. */
+export function form(target, onsubmit) {
+  const el = element(target);
+  const fields = () => [...el.querySelectorAll("input, select, textarea")];
+  const send = async () => {
+    const missing = fields().find((f) => f.required && !String(f.value).trim());
+    if (missing) return missing.focus();
+    const values = {};
+    for (const f of fields()) {
+      const key = f.name || f.id;
+      if (!key || (f.type === "radio" && !f.checked)) continue;
+      values[key] = f.type === "checkbox" ? f.checked : f.type === "number" ? (f.value === "" ? null : Number(f.value)) : f.value.trim();
+    }
+    try {
+      if ((await onsubmit(values)) === false) return;
+    } catch (e) {
+      return void toast(e.message, { tone: "error" });
+    }
+    for (const f of fields()) if (/^(text|search|number|url|email|textarea)$/.test(f.type)) f.value = f.defaultValue;
+    fields()[0]?.focus();
+  };
+  // `autofocus` does nothing by itself in the engine.
+  fields().find((f) => f.autofocus)?.focus();
+  if (el.tagName === "FORM") {
+    el.addEventListener("submit", (e) => (e.preventDefault(), send()));
+  } else {
+    el.addEventListener("keydown", (e) => e.key === "Enter" && e.target.tagName === "INPUT" && (e.preventDefault(), send()));
+    el.querySelector("button")?.addEventListener("click", send);
+  }
+}
+
+let toasting = null;
+/** A short message at the bottom, with what takes it back:
+ *  toast("Habit deleted", { undo: () => habits.set(before) }). */
+export function toast(message, { undo, tone = "", ms = undo ? 7000 : 3500 } = {}) {
+  toasting?.remove();
+  const el = h("div", { class: "h-toast", "data-tone": tone, role: "status" }, h("span", {}, message),
+    undo ? h("button", { type: "button", class: "h-button", onclick: () => (el.remove(), undo()) }, "Undo") : null);
+  toasting = el;
+  document.body.append(el);
+  setTimeout(() => el.remove(), ms);
+}
+
+// ------------------------------------------------------------------ Days
+//
+// A day is "2026-12-24", where the user is (toISOString gives the day of
+// Greenwich: wrong for a part of the night).
 
 const pad = (n) => String(n).padStart(2, "0");
+
+/** The day of a date, today by default. */
+export function day(d = new Date()) {
+  d = new Date(d);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+export function addDays(from, n) {
+  const d = new Date(`${from}T12:00`);
+  d.setDate(d.getDate() + n);
+  return day(d);
+}
+/** The last `n` days, today last. */
+export function lastDays(n, until = day()) {
+  return Array.from({ length: n }, (_, i) => addDays(until, i + 1 - n));
+}
+/** Days in a row: { current, best }. Today not done yet keeps the current one. */
+export function streak(days, today = day()) {
+  const all = new Set(days);
+  let current = 0;
+  for (let d = all.has(today) ? today : addDays(today, -1); all.has(d); d = addDays(d, -1)) current += 1;
+  let best = 0;
+  for (const start of all) {
+    if (all.has(addDays(start, -1))) continue;
+    let n = 1;
+    while (all.has(addDays(start, n))) n += 1;
+    best = Math.max(best, n);
+  }
+  return { current, best };
+}
+
+// ---------------------------------------------------------------- Formats
+
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -536,3 +766,7 @@ export const format = {
     return { running: "running", done: "resolved", cancelled: "stopped", failed: "failed" }[t.state] || t.state;
   },
 };
+
+// The icons written in the page: <i data-icon="flame" data-tone="accent"></i>.
+for (const el of document.querySelectorAll("i[data-icon]"))
+  el.replaceWith(icon(el.dataset.icon, { size: Number(el.dataset.size) || 18, tone: el.dataset.tone }));

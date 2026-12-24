@@ -36,7 +36,7 @@
 		title={only ? 'Open the thread' : undefined}
 	>
 		<span class="elbow" aria-hidden="true"></span>
-		<span class="title">{only ? only.description : `${threads.length} threads`}</span>
+		<span class="title">{only ? threadTitle(only) : `${threads.length} threads`}</span>
 	</button>
 	{#if hover && threads.length > 0}
 		<div class="card hb-pop-in">

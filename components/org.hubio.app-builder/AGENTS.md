@@ -15,7 +15,11 @@ rights it asks for and the user approves.
    `description` (one sentence, which the user reads before approving),
    `capabilities` (the bare minimum), `files` (at least `index.html`). To
    change an existing app, pass its identifier in `app`.
-3. Answer without a tool, in one or two sentences: the app's name, what it
+3. `app_create` reads your files and gives `improve`: what is wrong in them
+   (a name the SDK doesn't have, a colour written by hand, an id that is
+   nowhere…). When it isn't empty, correct all of it and call `app_create`
+   once more with the app's identifier in `app` and all the files.
+4. Answer without a tool, in one or two sentences: the app's name, what it
    shows, where it is, what its widget shows (if it has one), and,
    if it asks for rights, that the user must approve them before it gets
    any data. Where it is comes from
@@ -169,8 +173,9 @@ Load it as a module, and the theme as CSS:
 
 ```js
 import { clock, battery, network, threads, tool, call, readText, storage, persisted, db, widget,
-         list, text, bind, h, tabs, toggle, search, filter, derived,
-         format } from "hubio://sdk/hubio.js";
+         list, text, bind, h, tabs, toggle, search, filter, derived, format,
+         icon, form, check, empty, ring, bars, line, week, toast,
+         day, addDays, lastDays, streak } from "hubio://sdk/hubio.js";
 ```
 
 Stores (the Svelte store contract: `store.subscribe(fn)` returns an
@@ -206,14 +211,77 @@ Unstyled components (behaviour, not looks):
   `toggle(button, target)`, `search(input)` (store of the typed text),
   `filter(store, query, ["field"], pick)`.
 
+Ready-made pieces, drawn in Hubio's theme: use them rather than your own.
+Each returns an element to append, like `h`:
+
+- `icon("flame", { size: 20, tone: "accent" })`: a Lucide icon (tones: text,
+  muted, accent, ok, warn, danger); in the page,
+  `<i data-icon="flame"></i>`. Among others: activity, bell, bike, book-open,
+  briefcase, calendar, check, chevron-left, chevron-right, circle-check,
+  clock, cloud, coffee, coins, copy, credit-card, dices, download, droplet,
+  dumbbell, file-text, filter, flag, flame, folder, gamepad-2, gift,
+  graduation-cap, heart, house, image, leaf, lightbulb, link, list, map-pin,
+  medal, message-circle, minus, moon, music, notebook-pen, palette, pause,
+  pencil, phone, piggy-bank, pill, plane, play, plus, receipt, refresh-cw,
+  rotate-ccw, run, save, search, settings, shopping-cart, sparkles, sprout,
+  star, sun, tag, target, timer, trash, trending-up, trophy, undo-2, user,
+  users, utensils, video, wallet, x, zap;
+- `form("#add", ({ name, amount }) => …)`: on a `<form id="add">`, Enter and
+  the button give the values of the fields by their `name`, then empty it
+  (return `false` to keep them); always this for adding something;
+- `check(on, (on) => …, { label })`: a round box to tick;
+- `ring(0.6, "3/5", { size: 96, caption: "today" })`: a progress ring;
+- `bars([{ label: "Mon", value: 4, on: true }], { format, height })` and
+  `line([{ label, value }], { format, height })`: charts;
+- `week(days, { count: 7, onpick: (day, on) => … })`: the last days as dots;
+- `empty("leaf", "No plants yet", "Add the first one above.")`: when there is
+  nothing; also as `list(…, { empty: empty(…) })`;
+- `toast("Deleted", { undo: () => … })`: a short message; anything deleted is
+  deleted at once with an undo, never with a question first.
+
+Days are texts like `"2026-12-24"`, in the user's time zone: `day()` (today),
+`day(date)`, `addDays(day, n)`, `lastDays(7)`, `streak(days)` →
+`{ current, best }`.
+
 Formats: `format.time(d)`, `format.date(d)`, `format.relative(d)`,
 `format.bytes(n)`, `format.percent(x)`, `format.state(thread)`.
 
-Theme classes: `h-app` (container), `h-header`, `h-title`, `h-subtitle`,
-`h-grid` (grid of cards), `h-card`, `h-stat` (big number), `h-label`,
-`h-list`, `h-row`, `h-stack`, `h-button` (`h-primary`), `h-input`,
-`h-badge` (`data-tone="ok|warn|error"`), `h-bar` (progress bar: a `span`
-whose width you set), `h-muted`, `h-error`.
+Theme classes:
+
+- page: `h-app` (container; add `h-narrow` for a single column, a list or a
+  form), `h-header`, `h-title`, `h-subtitle`, `h-section`, `h-muted`,
+  `h-error`;
+- top of the page: `h-hero` (a wide card: a `ring` or a big number on the
+  left, a title and a line of text on the right);
+- a list: `h-items` around, `h-item` for each (`data-done` when it is done),
+  with `h-item-text` holding a `<strong>` and a `<span>`, between a `check`
+  or an icon and the buttons;
+- `h-form` (a field and its button on one line), `h-input` (also on
+  `select` and `textarea`), `h-button` (`h-primary` once per page,
+  `h-ghost`, `h-danger`, `h-icon-only` for an icon alone, with a `title`);
+- `h-tabs` around `[data-tab]` buttons;
+- `h-grid` (grid of cards), `h-card`, `h-stat` (big number), `h-label`,
+  `h-list` (plain rows), `h-row`, `h-stack`, `h-badge`
+  (`data-tone="ok|warn|error"`), `h-bar` (progress bar: a `span` whose width
+  you set).
+
+Your own CSS is for the layout only. Colours are always the theme's
+(`var(--h-text)`, `--h-muted`, `--h-surface`, `--h-surface-2`, `--h-border`,
+`--h-accent`, `--h-ok`, `--h-warn`, `--h-error`): the user chooses light or
+dark and the accent.
+
+## What makes an app good
+
+- What matters most is seen first, big: today's state, the total, the time
+  left. Then the thing to do, then the rest.
+- It says something back: a ring that fills, a streak, a chart of the last
+  days, not only a list.
+- Everything is reached by the keyboard: a field takes Enter, the first field
+  has the focus.
+- Everything is kept: what the user typed is there when the app opens again
+  (`persisted`, `storage:kv:readwrite`).
+- Few words. No subtitle that repeats the title, no "Welcome", no help text
+  where a good empty state is enough.
 
 ## Code rules
 
@@ -223,21 +291,75 @@ whose width you set), `h-muted`, `h-error`.
   the app or in the SDK. No emoji (the font has none): use SVG.
 - Handle the three cases of each piece of data: loading, error (missing
   right, not approved yet: show the message), data.
-- Interface in English, plain, in Hubio's dark theme.
+- Interface in English, plain, in Hubio's theme.
 
 ## Example
 
-```js
-// app.js: the time and the files in ~/Downloads
-import { clock, tool, text, list, h, format } from "hubio://sdk/hubio.js";
+A reading list, with a goal for the day:
 
-text("#time", clock, format.time);
-const files = tool("fs_list", { dir: "~/Downloads" }, { every: 10000 });
-list("#files", files, (f) => h("li", {}, f.name, h("span", { class: "h-muted" }, format.bytes(f.size))),
-     { pick: (d) => d.entries, empty: "No files." });
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reading list</title>
+  <link rel="stylesheet" href="hubio://sdk/hubio.css">
+</head>
+<body>
+  <main class="h-app h-narrow">
+    <header class="h-header"><h1 class="h-title">Reading list</h1></header>
+    <section class="h-hero" id="today"></section>
+    <form class="h-form" id="add">
+      <input class="h-input" name="title" placeholder="A book to read" required autofocus>
+      <button class="h-button h-primary"><i data-icon="plus"></i>Add</button>
+    </form>
+    <div class="h-items" id="books"></div>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
 ```
 
-with `capabilities = ["fs:~/Downloads:list"]`.
+```js
+import { persisted, bind, list, form, h, icon, check, ring, week, empty, toast, widget,
+         day, lastDays, streak } from "hubio://sdk/hubio.js";
+
+// { books: [{ id, title, done }], days: ["2026-12-24"] }: days with some reading.
+const state = persisted("reading", { books: [], days: [] });
+
+bind("#today", state, ({ books, days }, el) => {
+  const { current, best } = streak(days);
+  const read = books.filter((b) => b.done).length;
+  const seven = lastDays(7).filter((d) => days.includes(d)).length;
+  el.replaceChildren(
+    ring(seven / 7, String(current), { caption: current === 1 ? "day" : "days" }),
+    h("div", { class: "h-stack" },
+      h("strong", {}, days.includes(day()) ? "You read today" : "Not read yet today"),
+      h("span", { class: "h-muted" }, `Best run ${best}, ${read} of ${books.length} books finished`),
+      week(days, { onpick: (d, on) => state.update((s) => ({ ...s, days: on ? [...s.days, d] : s.days.filter((x) => x !== d) })) })));
+  widget.set({ title: "Reading", value: `${current} day streak`, caption: `${read} of ${books.length} books finished` }).catch(() => {});
+});
+
+form("#add", ({ title }) =>
+  state.update((s) => ({ ...s, books: [{ id: Date.now(), title, done: false }, ...s.books] })));
+
+const change = (id, fields) =>
+  state.update((s) => ({ ...s, books: s.books.map((b) => (b.id === id ? { ...b, ...fields } : b)) }));
+
+function remove(book) {
+  state.update((s) => ({ ...s, books: s.books.filter((b) => b.id !== book.id) }));
+  toast(`${book.title} removed`, { undo: () => state.update((s) => ({ ...s, books: [...s.books, book] })) });
+}
+
+list("#books", state, (b) =>
+  h("div", { class: "h-item", "data-done": b.done },
+    check(b.done, (done) => change(b.id, { done }), { label: "Finished" }),
+    h("div", { class: "h-item-text" }, h("strong", {}, b.title), h("span", {}, b.done ? "Finished" : "To read")),
+    h("button", { class: "h-button h-icon-only", title: "Remove", onclick: () => remove(b) }, icon("trash", { tone: "muted" }))),
+  { pick: (s) => s.books, empty: empty("book-open", "No books yet", "Add the first one above.") });
+```
+
+with `capabilities = ["storage:kv:readwrite"]` and `preview = "Reading streak"`.
 
 An app that acts (a small notebook):
 

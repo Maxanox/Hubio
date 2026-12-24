@@ -3109,6 +3109,7 @@ dependencies = [
  "hubio-wasm",
  "libc",
  "notify",
+ "regex",
  "rusqlite",
  "rustix 1.1.6",
  "semver",

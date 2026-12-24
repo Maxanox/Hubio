@@ -11,6 +11,7 @@
 	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { memo } from '#lib/memo.js';
+	import AppRights from '#lib/components/home/AppRights.svelte';
 
 	const id = $derived(params().get('id') ?? '');
 
@@ -71,6 +72,15 @@
 		}
 	});
 
+	/** Not approved yet: what it asks for is shown here, and it opens at once. */
+	const toApprove = $derived(!!app && !app.approved && !session.modal);
+	async function reread() {
+		const all = await core.listApps().catch(() => null);
+		if (!all) return;
+		memo.apps = all;
+		app = all.find((x) => x.id === id) ?? null;
+	}
+
 	async function refresh() {
 		try {
 			const w = await shell.windows();
@@ -89,7 +99,6 @@
 			.then((a) => {
 				app = a.find((x) => x.id === id) ?? null;
 				if (!app) error = `Unknown app: ${id}`;
-				else if (!app.approved) goto(resolve('/apps'));
 				return !!app?.approved;
 			})
 			.catch((e) => {
@@ -122,11 +131,24 @@
 			{:else if hidden}
 				<button class="hb-btn" onclick={open}>Back to {app?.name ?? id}</button>
 			{:else}
-				<p class="hb-hint">Opening {app?.name ?? id}…</p>
+				<p class="hb-hint">{app && !app.approved ? `${app.name} needs your approval to open.` : `Opening ${app?.name ?? id}…`}</p>
 			{/if}
 		</main>
 	</div>
 </div>
+
+{#if toApprove && app}
+	<AppRights
+		{app}
+		agentName={(a) => memo.components.find((c) => c.id === a)?.name}
+		onclose={() => goto(resolve('/apps'))}
+		onopen={(a) => {
+			app = a;
+			void open();
+		}}
+		onchange={reread}
+	/>
+{/if}
 
 <style>
 	.page {

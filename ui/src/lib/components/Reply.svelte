@@ -177,6 +177,12 @@
 	.reply-md :global(ol > li) {
 		list-style-type: none !important;
 	}
+	/* Bullets outside the text: a long item stays in line under itself. */
+	.reply-md :global(ul) {
+		margin-left: 0 !important;
+		padding-left: 1.125rem;
+		list-style-position: outside !important;
+	}
 	.reply-md :global(ol > li[data-n])::before {
 		content: attr(data-n) '. ';
 		color: var(--hb-text-2);

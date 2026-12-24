@@ -107,7 +107,7 @@
 			<p class="note">
 				{acting
 					? 'This app can change your files within these limits. Nothing is overwritten or erased: a replaced file keeps its previous version, a deleted file goes to the trash.'
-					: 'Read only: this app changes nothing.'}
+					: "This app can't change any of your files."}
 				The core checks and logs every access, your “deny” rules apply, and you can take these
 				rights back at any time.
 			</p>

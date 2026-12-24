@@ -515,9 +515,8 @@
 					session.closeWithoutReturn();
 					return void session.here?.open?.(r.key.slice(5));
 				}
-				const a = apps.find((x) => x.id === r.id);
-				// Une app aux droits pas encore accordés passe par la galerie.
-				return leave(a && !a.approved ? resolve('/apps') : resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
+				// Des droits pas encore accordés : la page de l'app les demande.
+				return leave(resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
 			}
 			case 'command':
 				if (r.id === 'do:clipboard') return toggle('clipboard');

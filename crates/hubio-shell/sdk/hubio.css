@@ -13,7 +13,6 @@
 @import url("hubio://theme/hubio.css");
 
 :root {
-  color-scheme: dark;
   --h-bg: var(--hb-bg);
   --h-surface: var(--hb-surface);
   --h-surface-2: var(--hb-surface-hover);
@@ -92,5 +91,71 @@ body {
 .h-badge[data-tone="error"] { color: var(--h-error); background: var(--hb-danger-soft); }
 .h-bar { height: 0.375rem; border-radius: 999px; background: var(--hb-surface-hover); overflow: hidden; }
 .h-bar > span { display: block; height: 100%; background: var(--h-accent); }
+
+/* Ready-made pieces (hubio.js), and the usual parts of an app. */
+.h-narrow { max-width: 44rem; }
+.h-section { margin-top: 2rem; }
+.h-hero { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 1.5rem; padding: 1.375rem 1.5rem; background: var(--h-surface); border: 1px solid var(--h-border); border-radius: var(--hb-radius-lg); }
+.h-hero > :last-child { flex: 1; min-width: 0; }
+.h-form { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; }
+.h-form > .h-input { flex: 1; min-width: 0; }
+.h-form > .h-button { flex: none; height: 2.25rem; }
+.h-button { flex: none; white-space: nowrap; }
+.h-button.h-danger { color: var(--h-error); border-color: transparent; background: var(--hb-danger-soft); }
+.h-button.h-ghost { border-color: transparent; color: var(--h-muted); }
+.h-button.h-icon-only { width: 1.875rem; padding: 0; border-color: transparent; }
+.h-button:focus-visible, .h-check:focus-visible, .h-day:focus-visible, .h-tabs > button:focus-visible { outline: none; box-shadow: var(--hb-focus-ring); }
+.h-button:disabled { opacity: 0.5; cursor: default; }
+textarea.h-input { height: auto; min-height: 5rem; padding: 0.5rem 0.75rem; line-height: 1.5; resize: none; }
+.h-icon { flex: none; }
+
+.h-items { display: flex; flex-direction: column; gap: 0.5rem; }
+.h-item { display: flex; align-items: center; gap: 0.875rem; padding: 0.75rem 1rem; background: var(--h-surface); border: 1px solid var(--h-border); border-radius: var(--h-radius); }
+.h-item:hover { border-color: var(--hb-line-strong); }
+.h-item-text { flex: 1; min-width: 0; }
+.h-item-text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-item-text > strong { font-weight: 600; }
+.h-item-text > span { font-size: var(--hb-text-sm); color: var(--h-muted); }
+.h-item[data-done] .h-item-text > strong { font-weight: 500; color: var(--h-muted); }
+
+.h-check { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; background: transparent; border: 1.5px solid var(--hb-line-strong); border-radius: 50%; cursor: pointer; }
+.h-check:hover { border-color: var(--h-accent); }
+.h-check[aria-checked="true"] { background: var(--h-accent); border-color: var(--h-accent); }
+
+.h-tabs { display: inline-flex; gap: 0.125rem; padding: 0.1875rem; background: var(--h-surface); border: 1px solid var(--h-border); border-radius: var(--hb-radius-sm); }
+.h-tabs > button { height: 1.625rem; padding: 0 0.75rem; font: inherit; font-size: var(--hb-text-sm); font-weight: 500; color: var(--h-muted); background: transparent; border: 0; border-radius: 0.375rem; cursor: pointer; }
+.h-tabs > button:hover { color: var(--h-text); }
+.h-tabs > button[aria-selected="true"] { color: var(--h-text); background: var(--hb-surface-strong); }
+
+.h-empty { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 3rem 1rem; color: var(--h-muted); font-size: var(--hb-text-sm); text-align: center; border: 1px dashed var(--hb-line-strong); border-radius: var(--h-radius); }
+.h-empty > strong { margin-top: 0.5rem; font-size: var(--hb-text-md); font-weight: 600; color: var(--h-text); }
+.h-empty > .h-button { margin-top: 0.75rem; }
+
+.h-ring { position: relative; flex: none; }
+.h-ring > svg { display: block; }
+.h-ring-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: var(--hb-text-xs); line-height: 1.2; text-align: center; color: var(--h-muted); }
+.h-ring-label > span { max-width: 66%; }
+.h-ring-label > strong { font-size: 1.125rem; font-weight: 600; color: var(--h-text); }
+
+.h-bars { display: flex; align-items: flex-end; gap: 0.5rem; }
+.h-bars-one { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 0.375rem; min-width: 0; }
+.h-bars-room { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 100%; }
+.h-bars-room > i { width: 100%; max-width: 2.75rem; background: var(--h-accent); border-radius: 0.3125rem 0.3125rem 0.125rem 0.125rem; }
+.h-bars-room > i.dim { background: var(--hb-surface-strong); }
+.h-bars-value { margin-bottom: 0.25rem; font-size: 0.6875rem; line-height: 1rem; color: var(--h-muted); white-space: nowrap; }
+.h-line-room { position: relative; }
+.h-line-room > svg { position: absolute; inset: 0; display: block; }
+.h-line-labels { display: flex; justify-content: space-between; margin-top: 0.375rem; }
+
+.h-week { display: inline-flex; gap: 0.25rem; }
+.h-day { display: flex; flex-direction: column; align-items: center; gap: 0.1875rem; width: 1.375rem; padding: 0.125rem 0; font: inherit; font-size: 0.625rem; line-height: 1; color: var(--hb-text-3); background: none; border: 0; border-radius: 0.375rem; }
+button.h-day { cursor: pointer; }
+.h-day > i { width: 0.875rem; height: 0.875rem; background: var(--hb-surface-strong); border-radius: 50%; }
+button.h-day:hover > i { background: var(--hb-accent-soft); }
+.h-day[data-on] > i, button.h-day[data-on]:hover > i { background: var(--h-accent); }
+.h-day[data-today] > span { font-weight: 600; color: var(--h-text); }
+
+.h-toast { position: fixed; bottom: 1.25rem; left: 50%; z-index: 50; display: flex; align-items: center; gap: 1rem; transform: translateX(-50%); padding: 0.625rem 0.875rem; font-size: var(--hb-text-sm); background: var(--hb-menu); border: 1px solid var(--hb-line-strong); border-radius: var(--h-radius); box-shadow: 0 0.75rem 2rem var(--hb-shadow); }
+.h-toast[data-tone="error"] { color: var(--h-error); }
 [role="tab"][aria-selected="true"], [data-tab][aria-selected="true"] { border-color: var(--h-accent); color: var(--h-text); }
 [hidden] { display: none !important; }

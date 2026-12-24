@@ -25,6 +25,7 @@
 
 pub mod agenda;
 pub mod agents;
+pub mod app_check;
 pub mod app_context;
 pub mod app_index;
 pub mod app_preview;

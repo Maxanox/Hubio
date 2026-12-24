@@ -33,6 +33,7 @@
 	import Reply from './Reply.svelte';
 	import RequestText from './RequestText.svelte';
 	import ThreadNote from './ThreadNote.svelte';
+	import MadeApps from './MadeApps.svelte';
 
 	let {
 		ex,
@@ -180,6 +181,7 @@
 			<div class="flex flex-col items-start">
 				{#each ex.threads as t (t.id)}
 					<ThreadNote task={t} waiting={waiting?.has(t.id)} agent={agentName(t.agent)} onopen={onthread} />
+					{#if t.agent === 'org.hubio.app-builder'}<MadeApps task={t} />{/if}
 					<!-- What it waits for, answered right here. -->
 					{#each (approvals ?? session.pending).filter((a) => a.task === t.id) as a (a.request)}
 						<div class="for-thread"><ApprovalRow request={a} {agentName} inHub={!!t.hub} onresolve={reply} onopen={onthread} /></div>

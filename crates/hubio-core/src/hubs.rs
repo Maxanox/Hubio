@@ -333,10 +333,16 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
         .collect();
     let has = |k: &[MemberKind]| hub.members.iter().any(|m| k.contains(&m.kind));
     let mut blocks = Vec::new();
+    let alone = files.len() == 1;
     if (1..=3).contains(&files.len()) {
         for m in files {
             let size = if m.kind == MemberKind::Doc {
-                BlockSize::Tall
+                // Its only doc is what a hub is about: read at ease.
+                if alone {
+                    BlockSize::Large
+                } else {
+                    BlockSize::Tall
+                }
             } else {
                 BlockSize::Small
             };
@@ -1871,12 +1877,13 @@ impl Core {
         let out = match name {
             tools::LIST_TOOL => {
                 tools::NoArgs::parse(args)?;
-                // Ce qu'un agent a écrit est rendu comme non fiable.
+                // Ce qu'un agent a écrit est rendu comme non fiable : ici, le
+                // nom et la description seulement (le reste est compté).
                 labels.untrusted = self
                     .hubs
                     .hubs
                     .values()
-                    .any(|c| !c.archived && c.agent_written);
+                    .any(|c| !c.archived && c.agent_named.unwrap_or(c.agent_written));
                 self.list_hubs(false)
             }
             tools::GET_TOOL => {
@@ -2124,6 +2131,20 @@ impl Core {
     }
 
     /// `member` (déjà vérifié) est-il dans le hub `id` ?
+    /// What `hub_add` (its arguments) would put in the hub `id` is there.
+    pub(crate) fn already_in_hub(&self, id: &str, args: &Value) -> bool {
+        tools::MemberArgs::parse(args).is_ok_and(|a| {
+            a.hub == id
+                && serde_json::from_value(json!(a.kind)).is_ok_and(|kind| {
+                    self.check_member(&HubMember {
+                        kind,
+                        target: a.target,
+                    })
+                    .is_ok_and(|m| self.in_hub(id, &m))
+                })
+        })
+    }
+
     fn in_hub(&self, id: &str, member: &HubMember) -> bool {
         self.hub(id).is_ok_and(|c| {
             if member.kind == MemberKind::Doc {

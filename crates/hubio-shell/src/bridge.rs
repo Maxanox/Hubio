@@ -1591,6 +1591,11 @@ const SDK: &[(&str, &str, &str)] = &[
         include_str!("../sdk/hubio.js"),
     ),
     (
+        "icons.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../sdk/icons.js"),
+    ),
+    (
         "hubio.css",
         "text/css; charset=utf-8",
         include_str!("../sdk/hubio.css"),

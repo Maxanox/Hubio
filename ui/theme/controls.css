@@ -20,6 +20,13 @@ textarea:focus:placeholder-shown {
 	background-position: left top !important;
 }
 
+/* A field focused by a script while empty: the engine paints its hint as if it
+   were selected text. */
+input:placeholder-shown::selection,
+textarea:placeholder-shown::selection {
+	background-color: transparent !important;
+}
+
 /* La liste d'options d'un <select> (controls.js). Tout est !important : une
    feuille injectée passe sinon après celles de la page (un reset qui met les
    marges et bordures à zéro, par exemple). */

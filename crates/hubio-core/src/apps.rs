@@ -647,6 +647,13 @@ impl Core {
             },
             None => false,
         };
+        let improve = crate::app_check::app_remarks(
+            &draft
+                .files
+                .iter()
+                .map(|f| (f.path.as_str(), f.content.as_str()))
+                .collect::<Vec<_>>(),
+        );
         let place = match (&hub, in_hub) {
             (Some(h), true) => format!("The app is in the hub {h} and in the Apps gallery"),
             (Some(h), false) => {
@@ -667,7 +674,11 @@ impl Core {
                 "preview": manifest.preview.as_ref().map(|p| &p.label),
                 // L'activité dans Pulse (`[pulse]`), à donner par `pulse.set`.
                 "pulse": manifest.pulse.as_ref().map(|p| &p.label),
-                "next": if approved || rights.is_empty() {
+                // Found by reading the files: the agent corrects them.
+                "improve": improve,
+                "next": if !improve.is_empty() {
+                    format!("{place}, but `improve` says what is wrong in its files. Correct that and call app_create once more with app: \"{id}\" and all the files, then answer.")
+                } else if approved || rights.is_empty() {
                     format!("{place}, ready to open.")
                 } else {
                     format!("{place}. The user must approve its rights before it gets any data.")

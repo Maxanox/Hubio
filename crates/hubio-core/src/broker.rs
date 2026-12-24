@@ -878,6 +878,21 @@ impl Core {
             .expect("at least one capability");
         let (deciding, verdict) =
             self.harden_web_link(t, &name, &arguments, planned, deciding, verdict);
+        // Un thread range souvent le doc que le cœur vient de ranger : rien
+        // ne changerait, il n'y a rien à demander.
+        let verdict = if verdict.decision == Decision::Ask
+            && name == hubio_tools::hub::ADD_TOOL
+            && t.hub
+                .as_deref()
+                .is_some_and(|h| self.already_in_hub(h, &arguments))
+        {
+            crate::policy::Verdict {
+                decision: Decision::Allow,
+                reason: "already in this task's hub".into(),
+            }
+        } else {
+            verdict
+        };
 
         let request = self.next_request;
         let why = if name == PLAN_TOOL {
@@ -3244,6 +3259,13 @@ mod tests {
                 |m| m.kind == crate::protocol::MemberKind::App && m.target == "org.hubio.docs"
             )
         );
+        // La ranger encore ne change rien : pas de question. Une autre, si.
+        let mut again = json!({"hub": "maths-courses", "kind": "doc", "target": "~/Documents/Docs/Riemann hypothesis.md"});
+        let r = call(&mut core, &general, child, "a1", "hub_add", again.clone());
+        assert_eq!(r["status"], "done", "{r}");
+        again["target"] = json!("~/Documents/Docs/Another.md");
+        let r = call(&mut core, &general, child, "a2", "hub_add", again);
+        assert_eq!(r["status"], "pending", "{r}");
         // Écrire seulement ne rend pas la tâche privée : le nuage reste
         // possible si l'utilisateur le préfère.
         assert!(!core.task(child).unwrap().labels.private);

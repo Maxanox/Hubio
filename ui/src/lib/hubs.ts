@@ -249,7 +249,7 @@ export function template(hub: Hub): HubBlock[] {
 			blocks.push({
 				kind: 'member',
 				member: { kind: m.kind, target: m.target },
-				size: m.kind === 'doc' ? 'tall' : 'small'
+				size: m.kind !== 'doc' ? 'small' : files.length === 1 ? 'large' : 'tall'
 			});
 		}
 	} else if (files.length > 3) {
