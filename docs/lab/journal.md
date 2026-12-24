@@ -88,6 +88,9 @@ me suis connecté à la démo par MCP et j'ai composé cette page.
 « Open everything » lui donne tout ce que Hubio sait faire : Home, mémoire,
 profil, threads, timeline, apparence. Essayé aussi : une routine écrite (elle
 attend ton accord), puis un thread lancé et sa réponse lue, dans le même travail.
+Une routine écrite par un agent connecté tourne pour lui, donc sans ta mémoire ni
+ton profil : une relecture indépendante a montré que ce n'était pas encore le cas,
+et c'est corrigé.
 
 ### Un Home qui part de tes hubs
 
@@ -237,7 +240,8 @@ dans un petit champ qui montrait ses signes Markdown.
 ![Un budget dans Tables](tables.webp)
 
 On tape au clavier sans rien perdre, on tire la poignée d'une case pour
-recopier ou continuer une suite, et un double-clic la remplit jusqu'en bas.
+recopier ou continuer une suite, et un double-clic la remplit jusqu'en bas. Une
+colonne que personne n'a réglée prend la largeur de ses mots.
 `=` propose les fonctions avec leurs arguments. Une feuille de 3 000 lignes et 31 colonnes
 s'ouvre : seules les lignes à l'écran sont dessinées. Les volets figés, le
 CSV et le thème sombre suivent, et annuler remet chaque valeur telle qu'elle
@@ -398,7 +402,8 @@ semaine.
 
 - Dans la recherche, les mots se tapent dans l'ordre qu'on veut (« lyon
   budget »), et ce qui les a tous passe devant.
-- Le brief du Home nomme les threads finis que tu n'as pas encore lus.
+- Un thread fini se voit dans la liste des threads, à droite du Home : il ne prend
+  plus la place de la phrase qui dit ce qui est en retard.
 
 ## Choisi en route
 
