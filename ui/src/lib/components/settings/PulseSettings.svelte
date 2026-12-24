@@ -168,7 +168,7 @@
 	</section>
 
 	<section class="flex flex-col gap-3">
-		<h2 class="hb-label">How long things stay</h2>
+		<h2 class="hb-label">What you see and hear</h2>
 		<label class="duration">
 			<span class="min-w-0 flex-1">
 				<span class="tile-title">A message</span>
@@ -193,6 +193,21 @@
 				onchange={(e) => change({ status_secs: Number(e.currentTarget.value) })}
 			>
 				{#each STATUSES as s (s)}<option value={s}>{s} seconds</option>{/each}
+			</select>
+		</label>
+		<label class="duration">
+			<span class="min-w-0 flex-1">
+				<span class="tile-title">Sound</span>
+				<span class="hb-hint block">When a timer or a reminder is due. In Calm, only your timers are heard.</span>
+			</span>
+			<select
+				class="hb-input"
+				value={prefs.sound}
+				onchange={(e) => change({ sound: e.currentTarget.value as PulsePrefs['sound'] })}
+			>
+				<option value="all">Always</option>
+				<option value="timers">Timers only</option>
+				<option value="off">Never</option>
 			</select>
 		</label>
 		<button

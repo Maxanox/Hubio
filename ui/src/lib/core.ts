@@ -764,6 +764,8 @@ export interface PulseEntry {
   duration_ms?: number;
   // Activité
   since_ms?: number;
+  /** Its time has come, and the user wants to hear it. */
+  sound?: boolean;
   ends_at?: number | null;
   playing?: boolean | null;
   caption?: PulsePart | null;
@@ -785,6 +787,8 @@ export interface PulsePrefs {
   calm_until_ms: number;
   muted: string[];
   messages: boolean;
+  /** What makes a sound when its time comes. */
+  sound: "all" | "timers" | "off";
 }
 /** A file or a folder of the user (the Files page, docs/files.md). */
 export interface FileEntry {

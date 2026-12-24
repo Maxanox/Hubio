@@ -215,7 +215,13 @@
 	}
 
 	onMount(() => {
-		load().catch((e) => (error = (e as Error).message));
+		load()
+			.then(() => {
+				// The first of the user's own, else the one that does the work.
+				const first = groups[0].agents[0]?.id ?? agents.find((a) => a.id === 'org.hubio.general-agent')?.id;
+				if (first && !chosen && !form) void view(first);
+			})
+			.catch((e) => (error = (e as Error).message));
 		core
 			.toolCatalog()
 			.then((t) => (tools = t))

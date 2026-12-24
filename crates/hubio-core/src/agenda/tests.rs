@@ -175,6 +175,33 @@ fn a_timer_counts_down_then_rings_and_leaves_nothing() {
 }
 
 #[test]
+fn what_is_heard_when_its_time_comes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let past = now_ms() - 1_000;
+    for (title, timer) in [("Pasta", true), ("Call", false)] {
+        let item = json!({"kind": "todo", "title": title, "at_ms": past, "timer": timer});
+        user(&mut core, "agenda_save", json!({"item": item}));
+    }
+    let mut heard = |prefs: Value| {
+        user(&mut core, "set_pulse_settings", prefs);
+        let live = user(&mut core, "pulse_view", json!({}))["live"].clone();
+        let mut heard: Vec<&str> = (live.as_array().unwrap().iter())
+            .filter(|e| e["sound"] == true)
+            .map(|e| e["icon"].as_str().unwrap())
+            .collect();
+        heard.sort_unstable();
+        heard.join(" ")
+    };
+    let sound = |s: &str| json!({"prefs": {"sound": s}});
+    assert_eq!(heard(sound("all")), "bell timer");
+    assert_eq!(heard(json!({"calm": true})), "timer");
+    assert_eq!(heard(json!({"calm": false})), "bell timer");
+    assert_eq!(heard(sound("timers")), "timer");
+    assert_eq!(heard(sound("off")), "");
+}
+
+#[test]
 fn hubio_starts_a_timer() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());

@@ -16,7 +16,11 @@ The agenda (`#/agenda`) holds three kinds of things:
   the date, in English and in French.
 - "timer 10 min tea" (`ui/src/lib/timer.ts`) is something to do with `timer`:
   Pulse counts down to it, rings, and offers five minutes more. It is not listed
-  in the agenda, and leaves nothing once stopped.
+  in the agenda, and leaves nothing once stopped. Typed in the logo's menu, it
+  starts from there too.
+- What is due makes a sound (`machine_chime` of the shell, by `pw-play`,
+  `paplay` or `aplay`): once for a reminder, up to four times for a timer nobody
+  stops. Settings › Pulse chooses what is heard; in Calm, only the timers are.
 - On the page, or in the Agenda block of Home, in the same field.
 - Ask Hubio, which has `agenda_list`, `agenda_add` and `agenda_change`.
 

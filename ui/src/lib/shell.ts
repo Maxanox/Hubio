@@ -303,6 +303,8 @@ export const shell = {
 	system: async (): Promise<SystemInfo> => (await call('system')).result,
 	machine: async (): Promise<MachineInfo> => (await call('machine')).result,
 	machineLoad: async (): Promise<MachineLoad> => (await call('machine_load')).result,
+	/** The sound of a timer or a reminder. */
+	chime: () => call('machine_chime'),
 	/** The networks around; `scan` looks again (a few seconds). */
 	wifiNetworks: async (scan = false): Promise<WifiNetwork[]> =>
 		(await call('machine_wifi', undefined, scan ? '?scan=1' : '')).result,

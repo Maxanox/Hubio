@@ -136,7 +136,8 @@ mod tests {
         let cut = c.part(id, part(0.9, 0.9, 5.0, 5.0)).unwrap();
         assert_eq!(cut.dimensions(), (20, 10));
         assert!(c.part(id, part(0.5, 0.5, 0.001, 0.5)).is_none());
-        assert!(c.part(id, part(f64::NAN, 0.0, 0.5, 0.5)).is_some());
+        // Not a place: nothing is cut.
+        assert!(c.part(id, part(f64::NAN, 0.0, 0.5, 0.5)).is_none());
     }
 
     #[test]

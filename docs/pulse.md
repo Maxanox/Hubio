@@ -131,7 +131,7 @@ pulse.clear().catch(() => {});
   working, events, calm: {on, until_ms}, prefs}` (interface seulement).
 - `pulse_control {app, control}` : un bouton d'app pressé.
 - `set_pulse_settings {prefs?, calm?}` : Settings › Pulse (`order`,
-  `message_secs`, `status_secs`, `calm_minutes`, `muted`, `messages`), et
+  `message_secs`, `status_secs`, `calm_minutes`, `muted`, `messages`, `sound`), et
   le bouton Calm (`calm: true` pour `calm_minutes`, 0 = jusqu'à l'arrêt).
 - Outils des apps : `pulse_set`, `pulse_clear`, `pulse_done`,
   `pulse_controls`.

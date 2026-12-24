@@ -180,6 +180,8 @@ pub(crate) struct Ringing {
     pub id: String,
     pub title: String,
     pub at_ms: u64,
+    /// When it began to be shown.
+    pub since_ms: u64,
 }
 
 /// A calendar to read again, out of the core's lock.
@@ -543,9 +545,17 @@ impl Core {
                         id: format!("{}:{}", c.id, t.key),
                         title: t.title.clone(),
                         at_ms: t.at_ms,
+                        since_ms: t.at_ms.saturating_sub(LEAD_MS),
                     })
             })
-            .filter(|r| self.calendars.answered.get(&r.id).is_none_or(|u| now >= *u))
+            .filter_map(|r| match self.calendars.answered.get(&r.id) {
+                Some(later) if now < *later => None,
+                Some(later) => Some(Ringing {
+                    since_ms: r.since_ms.max(*later),
+                    ..r
+                }),
+                None => Some(r),
+            })
             .collect()
     }
 

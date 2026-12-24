@@ -201,6 +201,31 @@ impl Machine {
         self.set_muted(percent == 0)
     }
 
+    /// The sound of a timer or a reminder, by whichever player is there.
+    pub fn chime(&self) -> Result<(), String> {
+        let mut file = tempfile::Builder::new()
+            .suffix(".wav")
+            .tempfile()
+            .map_err(|e| e.to_string())?;
+        file.write_all(&chime_wav()).map_err(|e| e.to_string())?;
+        let path = file.path().to_string_lossy();
+        let players: [(&str, &[&str]); 3] = [
+            ("pw-play", &[&path]),
+            ("paplay", &[&path]),
+            ("aplay", &["-q", &path]),
+        ];
+        let mut last = Err("no sound".to_owned());
+        for (program, args) in players {
+            last = self
+                .run(program, args, "", Duration::from_secs(5))
+                .map(drop);
+            if last.is_ok() {
+                break;
+            }
+        }
+        last
+    }
+
     pub fn set_muted(&self, muted: bool) -> Result<(), String> {
         let v = if muted { "1" } else { "0" };
         self.run("wpctl", &["set-mute", SINK, v], "", QUICK)
@@ -492,6 +517,46 @@ impl Backlight {
 }
 
 /// `Volume: 0.45 [MUTED]`
+/// Three soft bells going up, as a WAV file (16 bits, one channel).
+fn chime_wav() -> Vec<u8> {
+    const RATE: u32 = 44_100;
+    // When each bell starts (seconds), and its note (hertz).
+    const BELLS: [(f64, f64); 3] = [(0.0, 659.26), (0.16, 830.61), (0.32, 987.77)];
+    let samples = (0..RATE * 17 / 10).map(|n| {
+        let now = f64::from(n) / f64::from(RATE);
+        let sum: f64 = BELLS
+            .iter()
+            .filter(|(start, _)| now >= *start)
+            .map(|(start, note)| {
+                let t = now - start;
+                let wave = |times: f64, fade: f64| {
+                    (std::f64::consts::TAU * note * times * t).sin() * (-t * fade).exp()
+                };
+                // A few milliseconds to come in: no click.
+                (t / 0.004).min(1.0) * (wave(1.0, 3.5) + 0.3 * wave(2.0, 6.0) + 0.1 * wave(3.0, 9.0))
+            })
+            .sum();
+        ((sum * 0.22).clamp(-1.0, 1.0) * f64::from(i16::MAX)) as i16
+    });
+    let data: Vec<u8> = samples.flat_map(i16::to_le_bytes).collect();
+    let size = data.len() as u32;
+    let mut wav = Vec::with_capacity(data.len() + 44);
+    wav.extend(b"RIFF");
+    wav.extend((36 + size).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(RATE.to_le_bytes());
+    wav.extend((RATE * 2).to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend(size.to_le_bytes());
+    wav.extend(data);
+    wav
+}
+
 fn read_volume(said: &str) -> Option<Sound> {
     let rest = said.trim().strip_prefix("Volume:")?.trim();
     let level: f64 = rest.split_whitespace().next()?.parse().ok()?;
@@ -626,6 +691,26 @@ mod tests {
         );
         assert!(m.set_brightness(50).is_err());
         assert!(m.sleep_or_stop("shutdown").is_err());
+    }
+
+    #[test]
+    fn the_chime_goes_to_the_first_player_that_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join("heard.wav");
+        let play = format!("cp \"$1\" {}", kept.display());
+        let m = machine(dir.path(), &[("pw-play", "exit 1"), ("paplay", &play)]);
+        m.chime().unwrap();
+        assert!(!asked(dir.path()).contains("aplay -q"));
+        let wav = std::fs::read(&kept).unwrap();
+        assert_eq!(&wav[..4], b"RIFF");
+        assert_eq!(wav.len(), chime_wav().len());
+        // Heard, never saturated.
+        let loudest = wav[44..]
+            .chunks_exact(2)
+            .map(|b| i32::from(i16::from_le_bytes([b[0], b[1]])).abs())
+            .max();
+        assert!((6_000..32_000).contains(&loudest.unwrap()));
+        assert!(machine(&dir.path().join("none"), &[]).chime().is_err());
     }
 
     #[test]

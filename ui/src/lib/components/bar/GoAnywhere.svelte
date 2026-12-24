@@ -13,6 +13,8 @@
 	import { hubs } from '#lib/hubs.js';
 	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import { shell } from '#lib/shell.js';
+	import { agenda } from '#lib/agenda.svelte.js';
+	import { lasting, readTimer } from '#lib/timer.js';
 	import { windows } from '#lib/floating.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -27,6 +29,7 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import TimerIcon from '@lucide/svelte/icons/timer';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -157,6 +160,9 @@
 	/** Menus of the bar, and lists of Super+K: they don't open from here. */
 	const ELSEWHERE = ['do:machine', 'do:wifi', 'do:clipboard'];
 
+	/** « timer 8 min pasta »: started from here too. */
+	const timer = $derived(readTimer(q));
+
 	const matches = $derived.by((): MenuRow[] => {
 		const t = q.trim().toLowerCase();
 		if (!t) return [];
@@ -172,6 +178,7 @@
 			.slice(0, 7 - r.length)
 			.map((c) => ({ id: `do:${c.id}`, label: c.title, icon: c.id.startsWith('place:') ? AppWindowIcon : SettingsIcon, right: c.sub ?? '' }));
 		r.push(...orders);
+		if (timer) r.unshift({ id: 'timer', label: timer.title || 'Timer', icon: TimerIcon, right: `Start · ${lasting(timer.ms)}` });
 		// Nothing here: Hubio searches everywhere (or answers), with what was typed.
 		r.push({ id: 'ask', label: `Search everywhere or ask Hubio: “${q.trim()}”`, icon: SearchIcon, key: 'Tab', group: r.length ? undefined : 'Nothing here' });
 		return r;
@@ -191,6 +198,18 @@
 			breadcrumb.pass();
 			session.pendingAskText = text;
 			session.openModal('search');
+			return;
+		}
+		if (k === 'timer' && timer) {
+			const { title, ms } = timer;
+			const typed = q;
+			breadcrumb.close();
+			void agenda
+				.add({ kind: 'todo', title: title || 'Timer', at_ms: Date.now() + ms, timer: true })
+				.catch(() => {
+					session.pendingAskText = typed;
+					session.openModal('search');
+				});
 			return;
 		}
 		if (k === 'do') {

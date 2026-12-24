@@ -15,6 +15,7 @@
 import { core, type PulseEntry, type PulseView } from "./core.js";
 import { windows } from "./floating.svelte.js";
 import { session } from "./session.svelte.js";
+import { shell } from "./shell.js";
 
 /** Un changement reste au moins… (ms). */
 export const DWELL = 1500;
@@ -99,6 +100,8 @@ class Pulse {
   #local = new Map<string, () => Promise<void>>();
   #localNext = 0;
 
+  /** What has rung, how often and when last: a timer calls a few times. */
+  #rung = new Map<string, { times: number; last: number }>();
   #seen = -1;
   #file: PulseEntry[] = [];
   #end: ReturnType<typeof setTimeout> | undefined;
@@ -187,12 +190,35 @@ class Pulse {
     // Une épingle tombe avec la fin de son activité.
     if (this.pinned && !v.live.some((e) => e.key === this.pinned))
       this.pinned = null;
+    this.#ring(v.live);
     for (const e of fresh) {
       if (!e.takes_bar) continue;
       // Hubio a répondu pendant qu'on lit sa conversation : rien à dire.
       if (e.kind === "hubio_answered" && session.modal) continue;
       this.arrive(e);
     }
+  }
+
+  /** The sound of what has just come due: once for a reminder, up to four
+   *  times for a timer nobody answers. */
+  #ring(live: PulseEntry[]) {
+    const now = Date.now();
+    const due = live.filter((e) => e.sound && now - (e.since_ms ?? 0) < 120_000);
+    const before = this.#rung;
+    this.#rung = new Map();
+    let ring = false;
+    for (const e of due) {
+      const key = `${e.key} ${e.since_ms}`;
+      let r = before.get(key) ?? { times: 0, last: 0 };
+      const most = e.icon === "timer" ? 4 : 1;
+      if (r.times < most && now - r.last > 12_000) {
+        r = { times: r.times + 1, last: now };
+        ring = true;
+      }
+      this.#rung.set(key, r);
+    }
+    // No player on this machine: Pulse still shows it.
+    if (ring) shell.chime().catch(() => {});
   }
 
   /** Un événement arrive : montré, mis à jour sur place, ou en attente. */

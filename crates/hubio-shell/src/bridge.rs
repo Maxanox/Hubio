@@ -791,6 +791,10 @@ impl Bridge {
             "machine" => {
                 BridgeResponse::json(200, &json!({ "ok": true, "result": self.machine.read() }))
             }
+            "machine_chime" => match self.machine.chime() {
+                Ok(()) => ok(),
+                Err(e) => BridgeResponse::error(400, e),
+            },
             "machine_load" => {
                 BridgeResponse::json(200, &json!({ "ok": true, "result": self.machine.load() }))
             }

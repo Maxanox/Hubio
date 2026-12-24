@@ -111,6 +111,19 @@ pub struct PulsePrefs {
     /// Les messages de Hubio et des threads dans Pulse (sinon : questions,
     /// échecs et activités seulement).
     pub messages: bool,
+    /// What makes a sound when its time comes.
+    pub sound: PulseSound,
+}
+
+/// What Pulse makes heard. In Calm, only the timers: the user started them
+/// to be called.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PulseSound {
+    #[default]
+    All,
+    Timers,
+    Off,
 }
 
 impl Default for PulsePrefs {
@@ -123,6 +136,7 @@ impl Default for PulsePrefs {
             calm_until_ms: 0,
             muted: Vec::new(),
             messages: true,
+            sound: PulseSound::default(),
         }
     }
 }
@@ -1213,6 +1227,11 @@ impl Core {
         }
         // What the agenda reminds of: the latest first, a few at a time (the
         // agenda shows them all).
+        let heard = |timer: bool| match prefs.sound {
+            PulseSound::All => timer || !calm,
+            PulseSound::Timers => timer,
+            PulseSound::Off => false,
+        };
         let mut ringing: Vec<&crate::agenda::Item> =
             self.agenda.items.iter().filter(|i| i.rings(now)).collect();
         ringing.sort_by_key(|i| std::cmp::Reverse(i.at_ms));
@@ -1241,7 +1260,8 @@ impl Core {
                 "takes_bar": true,
                 "kind": "reminder",
                 // Fresher than the requests, which have no hour: it comes first.
-                "since_ms": item.at_ms,
+                "since_ms": item.rang_at(),
+                "sound": heard(item.timer),
                 "source": {"kind": "system", "id": "agenda"},
                 "icon": if event { "calendar" } else if item.timer { "timer" } else { "bell" },
                 "tone": "accent",
@@ -1306,7 +1326,8 @@ impl Core {
                 "rank": prefs.rank(PulseClass::Question),
                 "takes_bar": true,
                 "kind": "reminder",
-                "since_ms": event.at_ms,
+                "since_ms": event.since_ms,
+                "sound": heard(false),
                 "source": {"kind": "system", "id": "agenda"},
                 "icon": "calendar",
                 "tone": "accent",

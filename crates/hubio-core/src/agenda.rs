@@ -274,6 +274,11 @@ impl Item {
         now >= said && now < until
     }
 
+    /// When it began to ring.
+    pub(crate) fn rang_at(&self) -> Option<u64> {
+        self.snoozed_ms.or_else(|| self.said_at())
+    }
+
     /// When it rings, for a timer that is running.
     pub(crate) fn counts_down(&self, now: u64) -> Option<u64> {
         let end = self.snoozed_ms.or(self.at_ms)?;
