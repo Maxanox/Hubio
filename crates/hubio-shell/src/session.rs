@@ -24,6 +24,8 @@ use hubio_protocol::shortcuts::{Combo, Keymap, ShortcutAction};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::form::Fill;
+
 /// Une app ouverte dans le moteur du shell.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AppView {
@@ -76,6 +78,9 @@ pub struct WebPage {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
+    /// How many times a page has started to load here: a quick reload can
+    /// begin and end between two looks at `loading`.
+    pub loads: u64,
     /// Its id in the core's list of pages (`web_pages`), if it has one.
     pub page: Option<String>,
     /// The sites (registrable domains) its main frame has shown, sign-in
@@ -100,7 +105,7 @@ impl WebPage {
             "pending_url": self.pending, "pending_host": pending_host,
             "title": self.title.as_deref().map(plain),
             "can_go_back": self.can_go_back, "can_go_forward": self.can_go_forward,
-            "loading": self.loading, "page": self.page, "sites": self.sites,
+            "loading": self.loading, "loads": self.loads, "page": self.page, "sites": self.sites,
         })
     }
 }
@@ -165,6 +170,9 @@ pub enum ViewCommand {
     /// Read what a Web page shows (its text and the selection) for Hubio,
     /// when the user opens Hubio over it (`page_read`).
     ReadPage { id: u64, read: u64 },
+    /// Run a script of `form.rs` in a Web page: list its inputs, or write in
+    /// them. Its answer goes to [`Views::form_answered`].
+    PageForm { id: u64, read: u64, script: String },
     /// Load the page that draws the widget draft `id`, out of sight
     /// (`widget_check`); `None`: nothing is waited for, drop it.
     LoadDraft(Option<String>),
@@ -215,6 +223,9 @@ pub struct Visit {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
+    /// How many times a page has started to load here: a quick reload can
+    /// begin and end between two looks at `loading`.
+    pub loads: u64,
     /// La page a cessé de répondre (son processus est mort) : la feuille
     /// reste, avec de quoi la recharger.
     pub crashed: bool,
@@ -268,7 +279,7 @@ impl Visit {
             "pending_host": pending_host, "kept": is_kept,
             "title": self.title.as_deref().map(plain), "can_go_back": self.can_go_back,
             "can_go_forward": self.can_go_forward, "loading": self.loading,
-            "crashed": self.crashed,
+            "loads": self.loads, "crashed": self.crashed,
             "frame": self.frame,
         })
     }
@@ -361,6 +372,9 @@ struct ViewsState {
     /// the home page takes it (`page_text`).
     page_reads: Vec<(u64, u64, Option<Value>)>,
     page_read_next: u64,
+    /// The scripts of `form.rs` asked for, by read number, until the home
+    /// page takes their answer (`page_form_answer`).
+    form_reads: Vec<(u64, Option<Value>)>,
 }
 
 type Waker = Box<dyn Fn() + Send + Sync>;
@@ -645,6 +659,7 @@ impl Views {
                 can_go_back: false,
                 can_go_forward: false,
                 loading: true,
+                loads: 0,
                 crashed: false,
                 frame: None,
                 seen: Default::default(),
@@ -790,6 +805,64 @@ impl Views {
         s.page_reads.remove(i).2
     }
 
+    /// Lists the inputs of the Web page or visit `id`, or (`fill`: the
+    /// address they were listed at, what to write, and whether to take it
+    /// back) writes in them. None: no such page, or no longer on that origin
+    /// (the script checks it again, in the page). Gives the read's number.
+    pub fn ask_form(&self, id: u64, fill: Option<(&str, &[Fill], bool)>) -> Option<u64> {
+        self.change(|s| {
+            let url = s
+                .open
+                .iter()
+                .find(|v| v.id == id)
+                .and_then(|v| v.web.as_ref())
+                .map(|w| w.url.clone())
+                .or_else(|| {
+                    s.visit
+                        .as_ref()
+                        .filter(|v| v.id == id)
+                        .map(|v| v.url.clone())
+                })?;
+            let script = match fill {
+                None => crate::form::scan_script(),
+                Some((from, items, clear)) => {
+                    let origin = crate::form::origin(&url)?;
+                    if crate::form::origin(from)? != origin {
+                        return None;
+                    }
+                    crate::form::fill_script(&origin, items, clear)
+                }
+            };
+            s.page_read_next += 1;
+            let read = s.page_read_next;
+            // An answer nobody took does not pile up.
+            if s.form_reads.len() >= 16 {
+                s.form_reads.remove(0);
+            }
+            s.form_reads.push((read, None));
+            s.commands
+                .push_back(ViewCommand::PageForm { id, read, script });
+            Some(read)
+        })
+    }
+
+    pub fn form_answered(&self, read: u64, answer: Value) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        if let Some(entry) = s.form_reads.iter_mut().find(|(r, _)| *r == read) {
+            entry.1 = Some(answer);
+        }
+    }
+
+    /// The answer of a read, once.
+    pub fn take_form(&self, read: u64) -> Option<Value> {
+        let mut s = self.state.lock().expect("verrou des vues");
+        let i = s
+            .form_reads
+            .iter()
+            .position(|(r, a)| *r == read && a.is_some())?;
+        s.form_reads.remove(i).1
+    }
+
     /// The home page says which widget draft to draw out of sight.
     pub fn load_draft(&self, id: Option<String>) {
         self.change(|s| s.commands.push_back(ViewCommand::LoadDraft(id)));
@@ -830,8 +903,14 @@ impl Views {
         if let Some(url) = reopen {
             return nav == VisitNav::Reload && self.visit(&url).is_some();
         }
-        self.change(|s| match s.visit.as_ref().map(|v| v.id) {
-            Some(id) => {
+        self.change(|s| match s.visit.as_mut() {
+            Some(v) => {
+                let id = v.id;
+                // The engine does not say that a reload it was asked for starts.
+                if nav == VisitNav::Reload {
+                    v.loading = true;
+                    v.loads += 1;
+                }
                 s.commands.push_back(ViewCommand::NavVisit { id, nav });
                 true
             }
@@ -1110,8 +1189,18 @@ impl Views {
     /// Back, forward or reload in the Web page `id`.
     pub fn nav_page(&self, id: u64, nav: VisitNav) -> bool {
         self.change(|s| {
-            if !s.open.iter().any(|v| v.id == id && v.web.is_some()) {
+            let Some(page) = s
+                .open
+                .iter_mut()
+                .find(|v| v.id == id)
+                .and_then(|v| v.web.as_mut())
+            else {
                 return false;
+            };
+            // The engine does not say that a reload it was asked for starts.
+            if nav == VisitNav::Reload {
+                page.loading = true;
+                page.loads += 1;
             }
             s.commands.push_back(ViewCommand::NavVisit { id, nav });
             true

@@ -15,6 +15,8 @@
 //! - **Apps**: `profile:<field>:read`, one right per field, read-only.
 //! - A field the user empties or rewrites leaves nothing of its past behind.
 
+mod forms;
+
 use std::collections::BTreeMap;
 
 use hubio_manifest::{Capability, ComponentId};

@@ -31,6 +31,7 @@ const TOOLS: Record<string, string> = {
 	memory_read: 'Looking at what it remembers',
 	profile_set: 'Updating your profile',
 	profile_read: 'Reading your profile',
+	web_form_offer: 'Looking at the form',
 	web_search: 'Searching the Web',
 	web_read: 'Reading a web page'
 };
@@ -104,6 +105,8 @@ export interface StepInfo {
 	memory?: 'recalled' | 'not_recalled' | 'known';
 	/** profile_set succeeded: the field and the value it saved. */
 	profile?: string;
+	/** web_form_offer succeeded: the page (`p3`) whose form can be filled. */
+	form?: string;
 }
 
 /** Ce que dit le résultat de memory_save (JSON du cœur, memory.rs). */
@@ -147,6 +150,7 @@ const PAST: Record<string, string> = {
 	memory_read: 'Looked at what it remembers',
 	profile_set: 'Updated your profile',
 	profile_read: 'Read your profile',
+	web_form_offer: 'Offered to fill the form',
 	web_search: 'Searched the Web',
 	web_read: 'Read a web page'
 };
@@ -180,6 +184,15 @@ function savedInProfile(result?: string): string | undefined {
 		return undefined;
 	}
 }
+/** The page web_form_offer is about, from its result. */
+function offeredForm(result?: string): string | undefined {
+	try {
+		const r = JSON.parse(result ?? '');
+		return r?.ok && typeof r.page === 'string' ? r.page.replace(/^page:/, '') : undefined;
+	} catch {
+		return undefined;
+	}
+}
 /** What a profile_set call writes: "phone +33…", or "phone emptied". */
 function profileChange(a: Record<string, unknown>): string | undefined {
 	if (typeof a.field !== 'string') return undefined;
@@ -196,7 +209,7 @@ export function target(tool: string, raw: string, name: (id?: string) => string 
 		const what = typeof a.goal === 'string' ? a.goal : typeof a.description === 'string' ? a.description : '';
 		return court([who, what].filter(Boolean).join(': '));
 	}
-	if (tool === 'todo_write') return undefined;
+	if (tool === 'todo_write' || tool === 'web_form_offer') return undefined;
 	if (tool === 'hub_message' && typeof a.message === 'string') return court(a.message);
 	// Ce que Hubio retient : le texte du souvenir, entier ou presque.
 	if ((tool === 'memory_save' || tool === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
@@ -285,6 +298,7 @@ export function steps(
 				status,
 				tool: c.tool,
 				...(c.tool === 'profile_set' && c.status === 'done' ? { profile: savedInProfile(c.result) } : {}),
+				...(c.tool === 'web_form_offer' && c.status === 'done' ? { form: offeredForm(c.result) } : {}),
 				...(c.tool === 'memory_save' && c.status === 'done' ? { memory: memory(c.result) } : {})
 			});
 		} else if (it.item === 'approval') {

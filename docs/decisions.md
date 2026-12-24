@@ -907,15 +907,6 @@ avant le prototype ».
     secours. Écarté : du JavaScript qui peint (du code d'agent dans le cadre
     de confiance) et des images générées (floues, lourdes, un modèle de plus).
     Complète la décision 72. Voir [widgets.md](widgets.md).
-78. **Un agent regarde le widget qu'il a fait avant de le montrer.** Demande
-    de Maxence (24 décembre 2026) : faire comme Claude, qui repeint après
-    avoir regardé. `widget_check` rend la carte dessinée par le vrai code du
-    Home, hors de l'écran : des mesures pour tous les modèles, une image pour
-    ceux qui voient. Dans le même outil plutôt qu'un second, qu'un petit
-    modèle oublierait. Écarté : un moteur SVG dans le cœur (resvg), qui ne
-    verrait que le dessin, ni le texte ni la mise en page. Voir
-    [widgets.md](widgets.md).
-
 78. **Le profil s'ouvre aussi à un agent connecté, et la relecture se règle.**
     Maxence (2026-12-24) préfère que presque tout soit réglable, pour ne pas
     enfermer l'utilisateur, quitte à déconseiller un choix. Le profil a donc
@@ -924,6 +915,24 @@ avant le prototype ».
     cette relecture pour cet agent. Reste fixe : une tâche qui a lu du
     contenu non fiable n'écrit pas le profil. Complète les décisions 75 et
     76. Voir [connected-agents.md](connected-agents.md).
+79. **Un agent regarde le widget qu'il a fait avant de le montrer.** Demande
+    de Maxence (24 décembre 2026) : faire comme Claude, qui repeint après
+    avoir regardé. `widget_check` rend la carte dessinée par le vrai code du
+    Home, hors de l'écran : des mesures pour tous les modèles, une image pour
+    ceux qui voient. Dans le même outil plutôt qu'un second, qu'un petit
+    modèle oublierait. Écarté : un moteur SVG dans le cœur (resvg), qui ne
+    verrait que le dessin, ni le texte ni la mise en page. Voir
+    [widgets.md](widgets.md).
+80. **Le profil remplit les formulaires Web, et on choisit jusqu'où.**
+    Maxence (24 décembre 2026) : oui, et presque tout doit être réglable. Par
+    défaut Hubio propose, on clique ; « Fill by itself », « Only when I ask »
+    et « Never » existent partout ou site par site, et chaque champ peut être
+    écarté. La reconnaissance des champs est faite de règles dans le cœur, pas
+    d'un modèle : rien de la page ni du profil ne part ailleurs. Restent sans
+    réglage : ni mot de passe, ni carte, ni envoi du formulaire. Écarté :
+    donner les valeurs à Hubio pour qu'il remplisse lui-même (une page lui
+    dicterait quoi écrire). Voir
+    [web.md](web.md#remplir-un-formulaire-avec-le-profil).
 
 ## Choix faits en posant le squelette
 

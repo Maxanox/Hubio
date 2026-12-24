@@ -10,5 +10,6 @@
 pub mod appearance;
 pub mod bridge;
 pub mod engine;
+pub mod form;
 pub mod session;
 pub mod steam;
