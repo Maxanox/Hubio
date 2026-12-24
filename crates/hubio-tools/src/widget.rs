@@ -18,9 +18,10 @@ use crate::{Labels, Tool, ToolContext, ToolEffect, ToolError, ToolRun, parse, sc
 pub const CHECK_TOOL: &str = "widget_check";
 pub const SAVE_TOOL: &str = "widget_save";
 pub const DELETE_TOOL: &str = "widget_delete";
+pub const ICONS_TOOL: &str = "icon_search";
 
 /// Les noms de tous les outils des widgets.
-pub const TOOLS: &[&str] = &[CHECK_TOOL, SAVE_TOOL, DELETE_TOOL];
+pub const TOOLS: &[&str] = &[CHECK_TOOL, SAVE_TOOL, DELETE_TOOL, ICONS_TOOL];
 
 /// Longueur du nom d'un widget, au plus (en caractères).
 pub const MAX_NAME: usize = 40;
@@ -54,6 +55,34 @@ fn card_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 impl CheckArgs {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         parse(args)
+    }
+}
+
+/// Searches in one call of `icon_search`, at most.
+pub const MAX_ICON_QUERIES: usize = 8;
+
+/// The arguments of `icon_search`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IconSearchArgs {
+    /// What each icon should show, in English, one thing per entry: ["guitar", "sheet music", "practice"]. 1 to 8.
+    pub queries: Vec<String>,
+}
+
+impl IconSearchArgs {
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        let a: IconSearchArgs = parse(args)?;
+        if a.queries.is_empty() || a.queries.len() > MAX_ICON_QUERIES {
+            return Err(ToolError::Invalid(format!(
+                "queries: 1 to {MAX_ICON_QUERIES}"
+            )));
+        }
+        if a.queries.iter().any(|q| q.chars().count() > 80) {
+            return Err(ToolError::Invalid(
+                "queries: a few words each, 80 characters at most".into(),
+            ));
+        }
+        Ok(a)
     }
 }
 
@@ -124,7 +153,7 @@ fn create_any() -> Result<Capability, ToolError> {
 /// l'utilisateur par défaut).
 fn required(tool: &str, args: &Value) -> Result<Vec<Capability>, ToolError> {
     match tool {
-        CHECK_TOOL => Capability::new("widget", "*", "read")
+        CHECK_TOOL | ICONS_TOOL => Capability::new("widget", "*", "read")
             .map(|c| vec![c])
             .map_err(|e| ToolError::Invalid(e.to_string())),
         DELETE_TOOL => {
@@ -156,7 +185,7 @@ macro_rules! widget_tool {
             }
             fn needs(&self) -> (&'static str, &'static [&'static str]) {
                 match $name {
-                    CHECK_TOOL => ("widget", &["read"]),
+                    CHECK_TOOL | ICONS_TOOL => ("widget", &["read"]),
                     DELETE_TOOL => ("widget", &["remove"]),
                     _ => ("widget", &["create"]),
                 }
@@ -183,6 +212,13 @@ widget_tool!(
     ToolEffect::Read,
     CheckArgs,
     "Checks a widget card without saving it: every fault (unknown brick, contrast too low, too many bricks…) with where it is, or ok with what each size (S, M, L) will draw. Call it before widget_save, and fix every fault."
+);
+widget_tool!(
+    IconSearch,
+    ICONS_TOOL,
+    ToolEffect::Read,
+    IconSearchArgs,
+    "Finds icons by what they show, among all of Lucide and Phosphor (about 3,700). Returns the names to use in an icon brick, a widget action or an app."
 );
 widget_tool!(
     WidgetSave,

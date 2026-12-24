@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 hubio-manifest.workspace = true
 hubio-protocol.workspace = true
+hubio-icons.workspace = true
 hubio-tools.workspace = true
 hubio-agent-sandbox.workspace = true
 hubio-wasm.workspace = true

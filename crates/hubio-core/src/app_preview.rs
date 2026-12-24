@@ -368,12 +368,13 @@ impl PreviewCard {
             anyhow::ensure!(!ids.contains(&a.id), "{}: {} twice", at("id"), a.id);
             ids.push(a.id.clone());
             a.label = line(&at("label"), &a.label, MAX_ACTION_LABEL)?;
-            if let Some(icon) = &a.icon {
-                anyhow::ensure!(
-                    crate::widget::ICONS.contains(&icon.as_str()),
-                    "{}: an icon of the widget list (docs/widgets.md)",
-                    at("icon")
-                );
+            if let Some(icon) = &mut a.icon {
+                *icon = crate::widget::icon_name(icon, false).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "{}: no icon {icon:?} in Lucide or Phosphor (docs/icons.md)",
+                        at("icon")
+                    )
+                })?;
             }
             match a.kind {
                 ActionKind::Open => {
