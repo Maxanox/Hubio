@@ -301,7 +301,11 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
         match (b.kind, &b.member) {
             // Un bloc de doc montre un doc étiqueté par le hub.
             (
-                BlockKind::Member | BlockKind::Steps | BlockKind::Figures | BlockKind::States,
+                BlockKind::Member
+                | BlockKind::Steps
+                | BlockKind::Figures
+                | BlockKind::States
+                | BlockKind::Trend,
                 Some(m),
             ) => anyhow::ensure!(
                 if m.kind == MemberKind::Doc {
@@ -316,7 +320,11 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
                 hub.id
             ),
             (
-                BlockKind::Member | BlockKind::Steps | BlockKind::Figures | BlockKind::States,
+                BlockKind::Member
+                | BlockKind::Steps
+                | BlockKind::Figures
+                | BlockKind::States
+                | BlockKind::Trend,
                 None,
             ) => {
                 anyhow::bail!("this block must say which member it shows")

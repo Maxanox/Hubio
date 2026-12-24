@@ -240,7 +240,7 @@ fn the_examples_of_the_guide_pass() {
         crate::user_widgets::parse_card(&filled).unwrap_or_else(|e| panic!("{e:#}: {text}"));
         seen += 1;
     }
-    assert_eq!(seen, 4);
+    assert_eq!(seen, 5);
 }
 
 #[test]
@@ -526,5 +526,38 @@ mod in_the_core {
                 model: crate::safety::Choice::LocalOnly,
             });
         assert!(core.hub_glance_told(id).is_none());
+    }
+}
+
+#[test]
+fn a_widget_that_says_nothing_new_or_leaves_its_place_empty() {
+    let hub = "Piano Learn Clair de lune by summer";
+    let card = |texts: &[&str], more: Value| {
+        let mut children: Vec<Value> = texts
+            .iter()
+            .map(|t| json!({"type": "text", "text": t}))
+            .collect();
+        children.push(more);
+        json!({"title": "Goal", "view": {"type": "stack", "children": children}})
+    };
+    let art = json!({"type": "art", "name": "moon"});
+    let space = json!({"type": "spacer"});
+    let little = |c: &Value, size| says_little(c, hub, size).unwrap_or_default();
+    let same = card(&["Clair de lune", "by Summer 2027"], art.clone());
+    assert!(little(&same, BlockSize::Wide).contains("only repeats"));
+    let bars = ["Bars 15 to 26", "left hand alone"];
+    let bare = card(&bars, space.clone());
+    assert!(little(&bare, BlockSize::Wide).contains("empty"));
+    assert_eq!(little(&bare, BlockSize::Small), "");
+    assert_eq!(little(&card(&bars, art), BlockSize::Wide), "");
+    assert_eq!(little(&card(&["{days}"], space), BlockSize::Small), "");
+
+    assert!(repeats_a_tile("{steps.left} tasks remain for the party"));
+    for line in [
+        "{answers.waiting} still to answer, first {answers.first}",
+        "{steps.a_week} steps a week will do",
+        "The caterer asks for a deposit",
+    ] {
+        assert!(!repeats_a_tile(line), "{line}");
     }
 }

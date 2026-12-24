@@ -1010,7 +1010,8 @@
 					{#if composed && composed.hub === id && !arranging && (hub.members.length > 0 || (hub.docs ?? []).length > 0 || tiles.length > 0)}
 						<Brief board={composed} {now} onact={boardAct} ontile={pointAt} />
 					{/if}
-					<div class="tile-grid hb-enter" data-box bind:clientWidth={gridWidth} style:grid-template-columns="repeat({columns}, minmax(0, 1fr))">
+					<!-- One small thing alone keeps a size one can read. -->
+					<div class="tile-grid hb-enter" style:max-width={tiles.length === 1 && tiles[0].block.size !== 'large' && !arranging ? '46rem' : undefined} data-box bind:clientWidth={gridWidth} style:grid-template-columns="repeat({columns}, minmax(0, 1fr))">
 						{#each tiles as t, i (t.id)}
 							{@const b = t.block}
 							{@const p = places[i]}

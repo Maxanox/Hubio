@@ -31,4 +31,6 @@ tools = ["home_get", "home_brief", "home_arrange"]
 plan = "never"
 
 [agent.limits]
+# A widget with a drawing is long.
+output-tokens = 8192
 turns = 5

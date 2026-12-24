@@ -39,7 +39,7 @@ use crate::catalog::fold;
 use crate::core::{Core, Step, Work, now_ms};
 use crate::home::LocalTime;
 use crate::hubs::Hub;
-use crate::insight::{self, Figures, Insight, Lead, States, Steps, Tone};
+use crate::insight::{self, Figures, Insight, Lead, States, Steps, Tone, Trend};
 use crate::journal::blob_ref;
 use crate::protocol::{Response, TaskId};
 
@@ -567,6 +567,18 @@ fn figures_data(f: &Figures) -> Value {
     v
 }
 
+fn trend_data(t: &Trend) -> Value {
+    let points: Vec<Value> = t
+        .points
+        .iter()
+        .map(|(at, n)| json!({"at": at, "n": n}))
+        .collect();
+    let (first, last) = (&points[0], &points[points.len() - 1]);
+    let change = last["n"].as_f64().unwrap_or(0.0) - first["n"].as_f64().unwrap_or(0.0);
+    json!({"about": t.about, "unit": t.unit, "last": last["n"], "on": last["at"],
+           "since": first["at"], "change": (change * 100.0).round() / 100.0, "points": points})
+}
+
 fn waiting_in(s: &States) -> usize {
     s.states
         .iter()
@@ -778,9 +790,19 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
                 why: if waiting > 0 {
                     "Some answers are missing".into()
                 } else {
-                    changed
+                    changed.clone()
                 },
                 data: json!(st),
+            });
+            said = true;
+        }
+        if let Some(t) = &i.trend {
+            out.push(Tile {
+                id: format!("trend:{target}"),
+                block: of(BlockKind::Trend, BlockSize::Small),
+                score: 0.58,
+                why: changed.clone(),
+                data: trend_data(t),
             });
             said = true;
         }
@@ -892,6 +914,7 @@ fn family(kind: BlockKind) -> Option<&'static str> {
         BlockKind::Steps => Some("steps"),
         BlockKind::Figures => Some("money"),
         BlockKind::States => Some("answers"),
+        BlockKind::Trend => Some("trend"),
         _ => None,
     }
 }
@@ -962,6 +985,16 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
                             ((s / l).clamp(0.0, 1.0) * 100.0).round() / 100.0,
                         );
                     }
+                }
+            }
+            "trend" => {
+                let said = |n: f64| format!("{n}");
+                let unit = tile.data["unit"].as_str().unwrap_or_default();
+                for k in ["last", "change"] {
+                    let n = num(k).unwrap_or(0.0);
+                    let sign = if k == "change" && n > 0.0 { "+" } else { "" };
+                    let text = format!("{sign}{} {unit}", said(n));
+                    texts.push((format!("{of}.{k}"), text.trim().to_owned(), n));
                 }
             }
             _ => {
@@ -1259,6 +1292,7 @@ fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
                 BlockKind::Figures => {
                     format!("{} {} {} {}", t.id, d["planned"], d["spent"], d["cap"])
                 }
+                BlockKind::Trend => format!("{} {} {}", t.id, d["on"], d["last"]),
                 BlockKind::Threads => s
                     .threads
                     .iter()
@@ -1341,12 +1375,78 @@ fn hero(card: &Value) -> Option<String> {
     (!token.contains('{')).then(|| token.to_owned())
 }
 
+/// The words of a widget's view, and whether it has a picture.
+fn said_in(card: &Value) -> (String, bool) {
+    fn walk(v: &Value, said: &mut String, picture: &mut bool) {
+        match v {
+            Value::Object(o) => {
+                *picture |= matches!(
+                    o.get("type").and_then(Value::as_str),
+                    Some("art" | "drawing" | "chart" | "ring" | "bar" | "dots" | "path" | "image")
+                ) || (o.get("type").is_some_and(|t| t == "icon")
+                    && o.get("size").and_then(Value::as_f64) >= Some(56.0));
+                for k in ["title", "subtitle", "value", "label", "text"] {
+                    if let Some(t) = o.get(k).and_then(Value::as_str) {
+                        said.push_str(t);
+                        said.push(' ');
+                    }
+                }
+                o.values().for_each(|v| walk(v, said, picture));
+            }
+            Value::Array(a) => a.iter().for_each(|v| walk(v, said, picture)),
+            _ => {}
+        }
+    }
+    let (mut said, mut picture) = (String::new(), false);
+    walk(&card["view"], &mut said, &mut picture);
+    (said, picture)
+}
+
+/// Why a widget is not worth its place: it says only what the title of the
+/// page says, or leaves a wide place empty.
+fn says_little(card: &Value, hub: &str, size: BlockSize) -> Option<&'static str> {
+    if !card["view"].is_object() {
+        return None;
+    }
+    let (said, picture) = said_in(card);
+    let words = |t: &str| -> Vec<String> {
+        fold(t)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() > 3 && !w.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_owned)
+            .collect()
+    };
+    let known = words(hub);
+    let new = words(&said);
+    if !said.contains('{') && !new.is_empty() && new.iter().all(|w| known.contains(w)) {
+        return Some(
+            "it only repeats the name and the description of the hub, which are at the top of \
+             the page. Show instead the one fact of a doc or a list that counts for the next \
+             days, with a picture of it",
+        );
+    }
+    (!picture && size != BlockSize::Small).then_some(
+        "words alone leave a wide widget empty: put a picture in it (a big `icon`, `drawing`, `art`, \
+         `ring`), or make it small",
+    )
+}
+
 /// Whether a tile already shows this figure in big.
 fn in_a_tile(token: &str) -> bool {
     let of = token.split_once('.').map_or(token, |(_, k)| k);
     matches!(
         of,
-        "days" | "next" | "left" | "over" | "late" | "waiting" | "planned" | "limit" | "share"
+        "days"
+            | "next"
+            | "left"
+            | "over"
+            | "late"
+            | "waiting"
+            | "planned"
+            | "limit"
+            | "share"
+            | "last"
+            | "change"
     )
 }
 
@@ -2173,6 +2273,7 @@ impl Core {
                         BlockKind::Steps
                             | BlockKind::Figures
                             | BlockKind::States
+                            | BlockKind::Trend
                             | BlockKind::Member
                     );
                 if own && tells && !outside && t.block.kind != BlockKind::Threads {
@@ -2261,6 +2362,10 @@ impl Core {
         let own = self
             .hub(&hub)
             .is_ok_and(|h| h.blocks.as_ref().is_some_and(|b| !b.is_empty()));
+        let about_hub = &self
+            .hub(&hub)
+            .map(|h| format!("{} {}", h.name, h.description))
+            .unwrap_or_default();
         let board = self.boards.hubs.entry(hub.clone()).or_default();
         let Some((_, tiles, tokens)) = board.given.as_ref().filter(|g| g.0 == task) else {
             return Err(ToolError::Invalid("call overview_get first".into()));
@@ -2310,10 +2415,15 @@ impl Core {
                      (like {{steps.a_week}}, {{answers.first}}), or send no card"
                 )));
             }
+            if let Some(why) =
+                says_little(&raw, about_hub, size(c.size.as_deref(), BlockSize::Small))
+            {
+                return Err(fault(why.into()));
+            }
             let filled = fill_card(&raw, tokens)
                 .map_err(|t| fault(format!("unknown token {{{t}}}: {}", known())))?;
             crate::user_widgets::parse_card(&filled).map_err(|e| fault(format!("{e:#}")))?;
-            let about = tiles
+            let about: Vec<String> = tiles
                 .iter()
                 .filter(|t| t.id == "next")
                 .flat_map(|t| promises_in(&t.data))
@@ -2321,6 +2431,13 @@ impl Core {
                 .filter_map(|p| p["id"].as_str())
                 .map(str::to_owned)
                 .collect();
+            if !about.is_empty() && raw["view"].is_object() && !said_in(&raw).1 {
+                return Err(fault(
+                    "the tile with the date says it already, with a box to tick. Said again it \
+                     needs a picture of the thing (a big `icon`, `drawing`, `art`); or show another fact"
+                        .into(),
+                ));
+            }
             cards.insert(
                 card_id(&c.name, i, &cards),
                 Card {
@@ -2347,7 +2464,7 @@ impl Core {
                     .points
                     .iter()
                     .map(|p| p.trim().to_owned())
-                    .filter(|p| !p.is_empty())
+                    .filter(|p| !p.is_empty() && !repeats_a_tile(p))
                     .collect(),
                 at_ms: now,
                 about: subjects(tiles, true),
@@ -2493,7 +2610,27 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
     {
         out.push(format!("Nothing is late. What comes: {}", d.title));
     }
+    // Only pages of text: the look at a glance has to come from Hubio.
+    let bare = |t: &Tile| matches!(t.block.kind, BlockKind::Member | BlockKind::Resources);
+    if tiles.iter().any(|t| t.block.kind == BlockKind::Member) && tiles.iter().all(bare) {
+        out.push(
+            "The tiles here are only text to read: a wide widget with a picture, of what the \
+             docs say to do next, is worth making"
+                .into(),
+        );
+    }
     out
+}
+
+/// A line under the headline that only gives a figure a tile shows in big.
+fn repeats_a_tile(line: &str) -> bool {
+    let tokens: Vec<&str> = line
+        .split('{')
+        .skip(1)
+        .filter_map(|t| t.split_once('}'))
+        .map(|(t, _)| t.trim())
+        .collect();
+    !tokens.is_empty() && tokens.iter().all(|t| in_a_tile(t) && !is_words(t))
 }
 
 /// The sentences of a doc that give a day to keep: what was promised, what is
@@ -2565,6 +2702,7 @@ fn kind_said(kind: BlockKind) -> &'static str {
         BlockKind::Steps => "the next steps of a to-do list, to tick here",
         BlockKind::Figures => "a budget: planned, spent, left",
         BlockKind::States => "how the answers of a list are shared",
+        BlockKind::Trend => "a figure followed day after day: the last one, and how it went",
         BlockKind::Next => "the days left to the hub's date, and what comes after",
         BlockKind::Threads => "threads that wait, work, or have just failed",
         BlockKind::Web => "the Web pages opened here lately",

@@ -33,6 +33,7 @@ export type BlockKind =
 	| 'steps'
 	| 'figures'
 	| 'states'
+	| 'trend'
 	| 'next'
 	| 'card';
 export type BlockSize = 'small' | 'wide' | 'tall' | 'large';

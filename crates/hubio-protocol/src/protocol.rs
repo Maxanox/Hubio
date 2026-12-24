@@ -459,6 +459,8 @@ pub enum BlockKind {
     Figures,
     /// How the rows of a table are shared between a few answers (`member`).
     States,
+    /// A figure followed in a table (`member`), day after day.
+    Trend,
     /// The date this hub goes to, and what comes before it.
     Next,
     /// A widget Hubio made for this hub (`card` says which).

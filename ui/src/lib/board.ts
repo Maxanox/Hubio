@@ -32,6 +32,17 @@ export interface StatesData {
 	all: number;
 	states: { name: string; tone: Tone; count: number; people?: number; who: string[] }[];
 }
+/** A figure a table follows, day after day. */
+export interface TrendData {
+	about: string;
+	unit: string;
+	last: number;
+	/** The day of the last one, as the table says it. */
+	on: string;
+	since: string;
+	change: number;
+	points: { at: string; n: number }[];
+}
 export interface BoardDay {
 	id: string;
 	title: string;

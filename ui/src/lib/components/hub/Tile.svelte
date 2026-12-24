@@ -3,7 +3,7 @@
 	// of a list, a budget, the answers of a table, the date ahead, and the
 	// widgets Hubio made. The other kinds are drawn by Block.svelte.
 	import { n } from '#lib/svg-number.js';
-	export const TILE_KINDS = ['steps', 'figures', 'states', 'next', 'card'];
+	export const TILE_KINDS = ['steps', 'figures', 'states', 'trend', 'next', 'card'];
 </script>
 
 <script lang="ts">
@@ -11,7 +11,7 @@
 	import { core } from '#lib/core.js';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import { board, money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type PromiseData, type StatesData, type StepsData, type Tone } from '#lib/board.js';
+	import { board, money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type PromiseData, type StatesData, type StepsData, type Tone, type TrendData } from '#lib/board.js';
 	import { memberName, type Hub, type HubMember, type BlockSize, type NameOf } from '#lib/hubs.js';
 	import { hubTheme, hubTint, hue, ink } from '#lib/palette.svelte.js';
 	import ApprovalRow from './ApprovalRow.svelte';
@@ -55,13 +55,14 @@
 	const high = $derived(size === 'tall' || size === 'large');
 	const steps = $derived(kind === 'steps' ? (tile.data as StepsData | null) : null);
 	const figures = $derived(kind === 'figures' ? (tile.data as FiguresData | null) : null);
+	const trend = $derived(kind === 'trend' ? (tile.data as TrendData | null) : null);
 	const states = $derived(kind === 'states' ? (tile.data as StatesData | null) : null);
 	const next = $derived(kind === 'next' ? (tile.data as NextData | null) : null);
 	const card = $derived(kind === 'card' ? (tile.data as CardData | null) : null);
 	const rgb = $derived(hubTint(hub.id).join(' '));
 	/** The colour of the tile: what it is about, or coral when it is over. */
 	const tone = $derived(
-		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(2) : hubTint(hub.id)).join(' ')
+		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(2) : trend ? hue(3) : hubTint(hub.id)).join(' ')
 	);
 	/** The day ahead wears the hub's colour, whole, with a landscape. */
 	const look = $derived(blockLook(hubTheme(hub.id)));
@@ -172,6 +173,17 @@
 	}
 	const share = $derived(steps ? steps.done / Math.max(1, steps.all) : 0);
 	const round = 2 * Math.PI * 15;
+
+	// ---- A figure day after day
+	const number = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
+	const measured = (x: number) => (/^[€$£¥]$/.test(trend?.unit ?? '') ? money(x, trend!.unit) : `${number.format(x)}${trend?.unit ? ` ${trend.unit}` : ''}`);
+	/** The bars start under the lowest one when they are all alike (a weight). */
+	const floor = $derived.by(() => {
+		const all = trend?.points.map((p) => p.n) ?? [0];
+		const [low, top] = [Math.min(...all), Math.max(...all)];
+		return low > 0 && low > top * 0.6 ? low - (top - low || top) * 0.6 : Math.min(0, low);
+	});
+	const ceiling = $derived(Math.max(...(trend?.points.map((p) => p.n) ?? [1]), floor + 0.001));
 
 	// ---- Figures
 	const limit = $derived(figures?.limit ?? 0);
@@ -321,6 +333,23 @@
 				</li>
 			{/each}
 		</ul>
+	{:else if trend}
+		<div class="hero">
+			<span class="said">
+				<span class="big">{measured(trend.last)}</span>
+				<span class="small">{trend.unit ? trend.about : `${trend.about},`} {trend.on}</span>
+			</span>
+			{#if trend.change}<span class="chip how">{trend.change > 0 ? '+' : '−'}{measured(Math.abs(trend.change))} since {trend.since}</span>{/if}
+		</div>
+		<div class="days-bars">
+			{#each trend.points as p, i (i)}
+				<span class={['day-bar', i === trend.points.length - 1 && 'last']} title="{p.at}: {measured(p.n)}">
+					{#if trend.points.length <= (wide ? 14 : 7)}<span class="n">{number.format(p.n)}</span>{/if}
+					<i style:height="{(Math.max(0.04, (p.n - floor) / (ceiling - floor)) * 100).toFixed(1)}%"></i>
+				</span>
+			{/each}
+		</div>
+		<p class="ends small"><span>{trend.since}</span><span>{trend.on}</span></p>
 	{:else if states}
 		<div class="hero">
 			{#if lead}
@@ -428,6 +457,7 @@
 	}
 	.tile.steps,
 	.tile.figures,
+	.tile.trend,
 	.tile.states {
 		background: linear-gradient(rgb(var(--tone) / 0.13), rgb(var(--tone) / 0.13)), var(--hb-panel);
 		border-color: transparent;
@@ -539,6 +569,10 @@
 		font-size: var(--hb-text-xs);
 		font-weight: 550;
 	}
+	.chip.how {
+		margin-left: auto;
+		background: rgb(var(--tone) / 0.2);
+	}
 	.chip.bad {
 		background: var(--hb-danger-soft);
 	}
@@ -614,6 +648,44 @@
 	.step.done .words {
 		color: var(--hb-text-3);
 		text-decoration: line-through;
+	}
+	/* A figure day after day */
+	.days-bars {
+		flex: 1;
+		min-height: 3.5rem;
+		display: flex;
+		align-items: stretch;
+		gap: 0.375rem;
+	}
+	.day-bar {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.25rem;
+	}
+	.day-bar i {
+		width: 100%;
+		max-width: 3.5rem;
+		border-radius: 0.375rem;
+		background: rgb(var(--tone) / 0.35);
+	}
+	.day-bar.last i {
+		background: rgb(var(--tone));
+	}
+	.day-bar .n {
+		font-size: 0.6875rem;
+		color: var(--hb-text-3);
+	}
+	.day-bar.last .n {
+		color: var(--hb-text);
+	}
+	.ends {
+		display: flex;
+		justify-content: space-between;
+		margin-top: 0.375rem;
 	}
 	/* Figures and states */
 	.bar {

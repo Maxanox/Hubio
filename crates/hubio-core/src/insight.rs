@@ -19,6 +19,9 @@ const MAX_STATES: usize = 6;
 /// Names kept for each answer.
 const MAX_NAMES: usize = 4;
 
+/// Points of a followed figure shown at most.
+const MAX_POINTS: usize = 14;
+
 /// A table read cell by cell: what is shown, and its number.
 pub type Cells = Vec<Vec<(String, Option<f64>)>>;
 
@@ -126,6 +129,17 @@ pub struct States {
     pub states: Vec<State>,
 }
 
+/// A figure written down day after day.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Trend {
+    /// The column: "Km", "Weight".
+    pub about: String,
+    /// "kg", "€"… or nothing.
+    pub unit: String,
+    /// When, as the table says it, and how much, in its order.
+    pub points: Vec<(String, f64)>,
+}
+
 /// What was understood of a file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Insight {
@@ -135,6 +149,8 @@ pub struct Insight {
     pub figures: Option<Figures>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub states: Option<States>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trend: Option<Trend>,
     /// What it says is to be done by a day.
     #[serde(skip)]
     pub promises: Vec<Promise>,
@@ -627,6 +643,12 @@ fn states_of(cells: &Cells) -> Option<States> {
     let first_name = heads.iter().position(|h| any(h, &["prenom", "first name"]));
     let name =
         (0..heads.len()).find(|c| *c != at && Some(*c) != first_name && !heads[*c].is_empty());
+    let asked = any(
+        &heads[at],
+        &["rsvp", "repon", "respon", "answer", "confirm"],
+    );
+    let silence = if asked { "No answer" } else { "Not said" };
+    let mut said_once = false;
     let mut states: Vec<State> = Vec::new();
     let mut all = 0;
     for r in rows {
@@ -643,9 +665,14 @@ fn states_of(cells: &Cells) -> Option<States> {
             .join(" ");
         // A line that has a name and no answer is one to wait for; the rest
         // is empty lines and totals.
-        if said.is_empty() || who.is_empty() {
+        if who.is_empty() || (said.is_empty() && sums_up(&fold(&who))) {
             continue;
         }
+        said_once |= !said.is_empty();
+        let (said, tone) = match said {
+            "" => (silence, Tone::Waiting),
+            _ => (said, tone_of(said)),
+        };
         if r.get(at).is_some_and(|x| x.1.is_some()) || said.chars().count() > 28 {
             return None;
         }
@@ -657,7 +684,7 @@ fn states_of(cells: &Cells) -> Option<States> {
             None => {
                 states.push(State {
                     name: said.to_owned(),
-                    tone: tone_of(said),
+                    tone,
                     count: 0,
                     people: people.map(|_| 0.0),
                     who: Vec::new(),
@@ -680,13 +707,12 @@ fn states_of(cells: &Cells) -> Option<States> {
         Tone::Bad => 3,
     };
     states.sort_by_key(|s| (rank(s.tone), std::cmp::Reverse(s.count)));
-    (all >= 2 && (1..=MAX_STATES).contains(&states.len()) && states.len() < all.max(3)).then(|| {
-        States {
+    (said_once && all >= 2 && (1..=MAX_STATES).contains(&states.len()) && states.len() < all.max(3))
+        .then(|| States {
             about: header[at].0.trim().to_owned(),
             all,
             states,
-        }
-    })
+        })
 }
 
 /// Something a doc says is to be done by a day: "Send her two ideas before
@@ -911,6 +937,7 @@ pub fn of_doc(doc: &str) -> Insight {
         .collect::<Vec<_>>()
         .join("\n");
     Insight {
+        trend: None,
         steps: steps_of(doc),
         figures: tables.iter().find_map(figures_of),
         states: tables.iter().find_map(states_of),
@@ -924,12 +951,94 @@ pub fn of_doc(doc: &str) -> Insight {
 /// What is kept of the beginning of a doc, in characters.
 const MAX_START: usize = 700;
 
+/// "8 km", "71,5 kg", "42": the number, and what it counts.
+fn measure(text: &str) -> Option<(f64, String)> {
+    let text = text.trim();
+    let end = text
+        .char_indices()
+        .take_while(|(i, c)| c.is_ascii_digit() || matches!(c, '.' | ',') || (*i == 0 && *c == '-'))
+        .last()
+        .map(|(i, c)| i + c.len_utf8())?;
+    let (n, unit) = (amount(&text[..end])?.0, text[end..].trim());
+    let word = unit.chars().count() <= 6 && !unit.chars().any(|c| c.is_ascii_digit() || c == ':');
+    word.then(|| (n, unit.to_owned()))
+}
+
+/// A figure that is followed: a column of days, and the first column that has
+/// a number on each. Runs, weights, savings, readings of a meter.
+fn trend_of(cells: &Cells) -> Option<Trend> {
+    let (header, rows) = cells.split_first()?;
+    let heads: Vec<String> = header.iter().map(|(h, _)| fold(h.trim())).collect();
+    #[rustfmt::skip]
+    const WHEN: &[&str] = &[
+        "date", "day", "week", "month", "year", "when", "jour", "semaine", "mois", "annee", "quand",
+    ];
+    let when = heads
+        .iter()
+        .position(|h| h.split(' ').any(|w| WHEN.contains(&w)))?;
+    let rows: Vec<_> = rows
+        .iter()
+        .filter(|r| {
+            r.get(when)
+                .is_some_and(|x| !x.0.trim().is_empty() && !sums_up(&fold(&x.0)))
+        })
+        .collect();
+    (0..heads.len())
+        .filter(|c| *c != when && !heads[*c].is_empty())
+        .filter(|c| {
+            !matches!(
+                heads[*c].as_str(),
+                "id" | "no" | "n" | "nr" | "number" | "numero"
+            )
+        })
+        .find_map(|c| {
+            let read = |r: &&Vec<(String, Option<f64>)>| {
+                let (text, n) = r.get(c)?;
+                match n {
+                    Some(n) => Some((*n, unit_in(text).unwrap_or_default())),
+                    None => measure(text),
+                }
+            };
+            let mut points = Vec::new();
+            let mut unit = String::new();
+            for r in &rows {
+                match read(r) {
+                    Some((n, u)) => {
+                        if unit.is_empty() {
+                            unit = u;
+                        }
+                        points.push((r[when].0.trim().to_owned(), n));
+                    }
+                    // To come, or not measured. Words make it another column.
+                    None if r.get(c).is_none_or(|x| x.0.trim().is_empty()) => {}
+                    None => return None,
+                }
+            }
+            if points.len() < 3 {
+                return None;
+            }
+            points.drain(..points.len().saturating_sub(MAX_POINTS));
+            if unit.is_empty() {
+                unit = unit_in(&header[c].0).unwrap_or_default();
+            }
+            Some(Trend {
+                about: header[c].0.trim().to_owned(),
+                unit,
+                points,
+            })
+        })
+}
+
 /// What a table says.
 pub fn of_table(cells: &Cells) -> Insight {
+    let (figures, states) = (figures_of(cells), states_of(cells));
     Insight {
         steps: None,
-        figures: figures_of(cells),
-        states: states_of(cells),
+        trend: (figures.is_none() && states.is_none())
+            .then(|| trend_of(cells))
+            .flatten(),
+        figures,
+        states,
         // Headers alone are a table to fill.
         empty: cells
             .iter()
@@ -994,6 +1103,69 @@ mod tests {
         assert_eq!(of_doc("- [ ] alone\n").steps, None);
         assert_eq!(lead_of("Before we start"), None);
         assert_eq!(lead_of("Budget"), None);
+    }
+
+    #[test]
+    fn a_figure_written_down_day_after_day() {
+        let t = of_table(&cells(&[
+            &["Date", "Km", "Pace"],
+            &["6 Dec", "8", "5:58"],
+            &["13 Dec", "10", "5:51"],
+            &["20 Dec", "11", "5:44"],
+            &["27 Dec", "", ""],
+            &["Total", "29", ""],
+        ]))
+        .trend
+        .unwrap();
+        assert_eq!((t.about.as_str(), t.unit.as_str()), ("Km", ""));
+        assert_eq!(
+            t.points,
+            [("6 Dec", 8.0), ("13 Dec", 10.0), ("20 Dec", 11.0)].map(|(d, n)| (d.to_owned(), n))
+        );
+        let t = of_table(&cells(&[
+            &["Semaine", "Humeur", "Poids"],
+            &["1", "bien", "72,5 kg"],
+            &["2", "moyen", "72 kg"],
+            &["3", "bien", "71,4 kg"],
+        ]))
+        .trend
+        .unwrap();
+        assert_eq!((t.about.as_str(), t.unit.as_str()), ("Poids", "kg"));
+        assert_eq!(t.points[2].1, 71.4);
+        // Two points say nothing yet, and a plan of days has no figure.
+        for rows in [
+            &[["Date", "Km"], ["6 Dec", "8"], ["9 Dec", "9"]][..],
+            &[
+                ["Day", "Place"],
+                ["1", "Porto"],
+                ["2", "Braga"],
+                ["3", "Lisbon"],
+            ][..],
+        ] {
+            let rows: Vec<&[&str]> = rows.iter().map(|r| &r[..]).collect();
+            assert_eq!(of_table(&cells(&rows)).trend, None);
+        }
+    }
+
+    #[test]
+    fn who_has_not_answered_is_waited_for() {
+        let s = of_table(&cells(&[
+            &["Nom", "Réponse"],
+            &["Odile", "Oui"],
+            &["Julie", ""],
+            &["Samir"],
+            &["Claire", "Non"],
+            &["Total", ""],
+        ]))
+        .states
+        .unwrap();
+        assert_eq!(s.all, 4);
+        let wait = s.states.iter().find(|s| s.tone == Tone::Waiting).unwrap();
+        assert_eq!((wait.name.as_str(), wait.count), ("No answer", 2));
+        assert_eq!(wait.who, ["Julie", "Samir"]);
+        // Nobody was asked yet.
+        let empty = [&["Nom", "Réponse"][..], &["Odile", ""], &["Julie", ""]];
+        assert_eq!(of_table(&cells(&empty)).states, None);
     }
 
     #[test]
