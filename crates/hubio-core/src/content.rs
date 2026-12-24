@@ -16,7 +16,7 @@
 //!   moment de chercher (`catalog.rs`). Le texte d'un fichier non fiable est
 //!   indexé pour l'utilisateur ; aucun agent n'en reçoit un extrait.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -451,24 +451,35 @@ fn watch(
     .map_err(|e| eprintln!("hubiod: folders not watched ({e}): read again every 5 minutes"))
     .ok();
     let mut recent = Recent::new();
+    let mut watched = BTreeSet::new();
     loop {
         let started = Instant::now();
-        let walked = walk(&root, skip.as_deref());
+        let mut walked = walk(&root, skip.as_deref());
+        // Chaque dossier parcouru est surveillé, un par un (pas les
+        // dossiers cachés). Redemandé à chaque fois : un dossier effacé
+        // puis recréé a perdu sa surveillance, et la redemander ne coûte
+        // rien. A folder is watched after it was read: what changed in
+        // between would never be said, so a new one is read once more.
+        if let Some(w) = watcher.as_mut() {
+            for _ in 0..3 {
+                for dir in &walked.dirs {
+                    let _ = w.watch(&home.join(dir), notify::RecursiveMode::NonRecursive);
+                }
+                let dirs: BTreeSet<_> = walked.dirs.iter().cloned().collect();
+                let known = dirs.is_subset(&watched);
+                watched = dirs;
+                if known {
+                    break;
+                }
+                walked = walk(&root, skip.as_deref());
+            }
+        }
         let mut done = Synced::default();
         if let Err(e) = sync(&conn, &root, &walked.files, Some(&mut recent), &mut done) {
             eprintln!("hubiod: files not indexed: {e:#}");
         }
         if done.changed {
             generation.fetch_add(1, Ordering::SeqCst);
-        }
-        // Chaque dossier parcouru est surveillé, un par un (pas les
-        // dossiers cachés). Redemandé à chaque fois : un dossier effacé
-        // puis recréé a perdu sa surveillance, et la redemander ne coûte
-        // rien.
-        if let Some(w) = watcher.as_mut() {
-            for dir in &walked.dirs {
-                let _ = w.watch(&home.join(dir), notify::RecursiveMode::NonRecursive);
-            }
         }
         let wait = if done.waiting { SETTLE } else { RESCAN };
         match rx.recv_timeout(wait) {
