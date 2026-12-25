@@ -32,7 +32,7 @@ pub const MAX_NAME: usize = 40;
 /// Longueur de la demande gardée, au plus (en caractères).
 pub const MAX_REQUEST: usize = 500;
 
-/// Les arguments de `widget_check`.
+/// The arguments of `widget_check`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckArgs {
@@ -90,7 +90,7 @@ impl IconSearchArgs {
     }
 }
 
-/// Les arguments de `widget_save`.
+/// The arguments of `widget_save`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SaveArgs {
@@ -103,7 +103,10 @@ pub struct SaveArgs {
     pub request: String,
     #[schemars(schema_with = "card_schema")]
     pub card: Value,
-    /// The size it starts at on the Home: "S", "M" (default) or "L". Ignored on an update.
+    /// The hub to show it in, instead of the Home (its identifier, as hub_list gives it). Your own thread's hub needs no further approval. On an update: also shows it there. Leave it out for the Home.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
+    /// The size its block starts at, on the Home or in the hub: "S", "M" (default) or "L". Ignored where it already shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
 }
@@ -129,11 +132,16 @@ impl SaveArgs {
         {
             return Err(ToolError::Invalid("size: S, M or L".into()));
         }
+        if let Some(hub) = a.hub.as_deref().filter(|h| !crate::hub::valid_id(h)) {
+            return Err(ToolError::Invalid(format!(
+                "invalid hub identifier: {hub}; call hub_list for the list"
+            )));
+        }
         Ok(a)
     }
 }
 
-/// Les arguments de `widget_delete`.
+/// The arguments of `widget_delete`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteArgs {
@@ -417,7 +425,7 @@ widget_tool!(
     SAVE_TOOL,
     ToolEffect::Write,
     SaveArgs,
-    "Saves a widget you made (no app behind it) and puts it on the user's Home, or updates one you made before (id). The card is checked like widget_check: a card with faults is refused. Returns its id."
+    "Saves a widget you made (no app behind it) and puts it on the user's Home, or in a hub's overview (hub), or updates one you made before (id). The card is checked like widget_check: a card with faults is refused. Returns its id."
 );
 widget_tool!(
     WidgetDelete,

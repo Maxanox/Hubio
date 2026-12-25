@@ -68,7 +68,7 @@ fn check_id(id: &str) -> Result<(), ToolError> {
     }
 }
 
-/// Les arguments de `hub_get`.
+/// The arguments of `hub_get`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HubRef {
@@ -84,7 +84,7 @@ impl HubRef {
     }
 }
 
-/// Les arguments de `hub_create`.
+/// The arguments of `hub_create`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateArgs {
@@ -105,7 +105,7 @@ impl CreateArgs {
     }
 }
 
-/// Les arguments de `hub_update`.
+/// The arguments of `hub_update`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateArgs {
@@ -120,7 +120,7 @@ pub struct UpdateArgs {
     /// true to archive the hub (optional; only the user can bring it back).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
-    /// REPLACES the whole overview, in order (optional; [] goes back to the template): only when the user asks to rearrange it or to remove blocks. To show one more thing, use add_blocks. Each block: {"kind": "member"|"resources"|"threads"|"agents"|"apps", "member": {"kind", "target"} for "member" only, "size": "small"|"wide"|"tall"|"large"}. A "member" block shows a member already in the hub (an app's block shows its preview if the app has one). hub_get's "overview" is what the overview shows now.
+    /// REPLACES the whole overview, in order (optional; [] goes back to the template): only when the user asks to rearrange it or to remove blocks. To show one more thing, use add_blocks. Each block: {"kind": "member"|"resources"|"threads"|"agents"|"apps"|"widget", "member": {"kind", "target"} for "member" only, "widget": "<id>" for "widget" only (a widget made with widget_save, e.g. "w1"), "size": "small"|"wide"|"tall"|"large"}. A "member" block shows a member already in the hub (an app's block shows its preview if the app has one). hub_get's "overview" is what the overview shows now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocks: Option<Vec<Value>>,
     /// Blocks to ADD at the end of the overview, keeping every block already there (optional; same form as blocks). The usual way to show something more, e.g. an app's preview: [{"kind": "member", "member": {"kind": "app", "target": "<app id>"}, "size": "wide"}].
@@ -136,7 +136,7 @@ impl UpdateArgs {
     }
 }
 
-/// Les arguments de `hub_add` et `hub_remove`.
+/// The arguments of `hub_add` and `hub_remove`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemberArgs {
@@ -165,7 +165,7 @@ impl MemberArgs {
     }
 }
 
-/// Les arguments de `hub_attach_task`.
+/// The arguments of `hub_attach_task`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachArgs {
@@ -263,7 +263,7 @@ macro_rules! hub_tool {
     };
 }
 
-/// `hub_list` n'a pas d'argument.
+/// `hub_list` takes no argument.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoArgs {}

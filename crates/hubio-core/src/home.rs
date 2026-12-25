@@ -728,17 +728,16 @@ impl Core {
             .into_iter()
             .filter_map(|k| {
                 if let Some(id) = k.kind.strip_prefix(MY_WIDGET_KIND) {
-                    let w = self.user_widgets.0.get(id)?;
-                    return Some(json!({
-                        "kind": k.kind, "app": null, "name": w.name, "label": w.name,
-                        "card": w.card, "updated_ms": w.updated_ms, "request": w.request,
-                    }));
+                    let mut v = self.user_widget_view(id)?;
+                    v["kind"] = json!(k.kind);
+                    return Some(v);
                 }
                 let app = k.kind.strip_prefix(WIDGET_KIND)?.to_owned();
                 let view = self.preview_view(&app, None)?;
                 Some(json!({
                     "kind": k.kind, "app": app, "name": k.name, "label": view["label"],
                     "card": view["card"], "updated_ms": view["updated_ms"],
+                    "approved": view["approved"],
                 }))
             })
             .collect()

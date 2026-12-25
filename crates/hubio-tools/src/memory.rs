@@ -54,7 +54,7 @@ fn check_id(id: &str) -> Result<(), ToolError> {
     }
 }
 
-/// Les arguments de `memory_save`.
+/// The arguments of `memory_save`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SaveArgs {
@@ -84,7 +84,7 @@ impl SaveArgs {
     }
 }
 
-/// Les arguments de `memory_update`.
+/// The arguments of `memory_update`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateArgs {
@@ -103,7 +103,7 @@ impl UpdateArgs {
     }
 }
 
-/// Les arguments de `memory_forget`.
+/// The arguments of `memory_forget`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForgetArgs {
@@ -119,7 +119,7 @@ impl ForgetArgs {
     }
 }
 
-/// Les arguments de `memory_read`.
+/// The arguments of `memory_read`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadArgs {

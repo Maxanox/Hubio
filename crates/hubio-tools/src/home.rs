@@ -26,7 +26,7 @@ pub const MAX_POINTS: usize = 6;
 /// Longueur d'une ligne du brief, au plus (en caractères).
 pub const MAX_LINE: usize = 160;
 
-/// `home_get` n'a pas d'argument.
+/// `home_get` takes no argument.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoArgs {}
@@ -37,7 +37,7 @@ impl NoArgs {
     }
 }
 
-/// Un bloc du Home, tel que l'agent le pose.
+/// A block of the Home, as the agent places it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Block {
@@ -47,7 +47,7 @@ pub struct Block {
     pub size: String,
 }
 
-/// Les arguments de `home_arrange`.
+/// The arguments of `home_arrange`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArrangeArgs {
@@ -77,7 +77,7 @@ impl ArrangeArgs {
     }
 }
 
-/// Un point du brief.
+/// One point of the brief.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BriefPoint {
@@ -91,7 +91,7 @@ pub struct BriefPoint {
     pub waiting: bool,
 }
 
-/// Les arguments de `home_brief`.
+/// The arguments of `home_brief`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BriefArgs {

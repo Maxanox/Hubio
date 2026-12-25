@@ -696,6 +696,44 @@ mod tests {
         );
     }
 
+    /// Models read the schemas, and connected agents show them (MCP): a doc
+    /// comment in French on an argument type would end up there.
+    #[test]
+    fn schemas_are_in_english() {
+        fn texts<'a>(v: &'a serde_json::Value, out: &mut Vec<&'a str>) {
+            match v {
+                serde_json::Value::Object(o) => {
+                    for (k, v) in o {
+                        match v.as_str() {
+                            Some(t) if k == "description" => out.push(t),
+                            _ => texts(v, out),
+                        }
+                    }
+                }
+                serde_json::Value::Array(a) => a.iter().for_each(|v| texts(v, out)),
+                _ => {}
+            }
+        }
+        const FRENCH: &[&str] = &[
+            "le", "la", "les", "des", "une", "un", "du", "est", "pas", "dans", "pour", "avec",
+            "sans", "d'un", "d'une", "n'a",
+        ];
+        for registry in [Registry::standard(), Registry::for_apps()] {
+            for name in registry.names() {
+                let tool = registry.get(name).unwrap();
+                let schema = tool.input_schema();
+                let mut found = vec![tool.description()];
+                texts(&schema, &mut found);
+                for text in found {
+                    let french = text
+                        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+                        .find(|w| FRENCH.contains(&w.to_lowercase().as_str()));
+                    assert_eq!(french, None, "{name}: {text}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn truncation_respects_utf8() {
         let (out, cut) = truncate("é".repeat(MAX_OUTPUT));

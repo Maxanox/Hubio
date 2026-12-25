@@ -777,7 +777,7 @@ impl Core {
     }
 
     /// L'aperçu d'une app, pour l'interface : `{label, card, updated_ms,
-    /// resources}`, `card` nul tant que l'app n'en a pas donné. `None` : pas
+    /// approved, resources}`, `card` nul tant que l'app n'en a pas donné. `None` : pas
     /// d'aperçu déclaré. Avec `hub` et `resources = true` : les ressources
     /// du hub que l'app ouvre (`[{kind, target}]`, les plus récentes
     /// d'abord), lues ici, donc à jour même app fermée.
@@ -791,6 +791,8 @@ impl Core {
             "label": declared.label,
             "card": stored.map(|s| &s.card),
             "updated_ms": stored.map(|s| s.updated_ms),
+            // An empty widget says what to do: approve the app, or open it.
+            "approved": self.app_approved(manifest),
         });
         if let (true, Some(section), Some(c)) = (
             declared.resources,

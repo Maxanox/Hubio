@@ -286,6 +286,10 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
         "an overview has at most {MAX_BLOCKS} blocks"
     );
     for b in blocks {
+        anyhow::ensure!(
+            (b.kind == BlockKind::Widget) == b.widget.is_some(),
+            "a widget block says which widget (\"widget\": \"w1\", the id widget_save gave), and only it does"
+        );
         match (b.kind, &b.member) {
             // Un bloc de doc montre un doc étiqueté par le hub.
             (BlockKind::Member, Some(m)) => anyhow::ensure!(
@@ -342,6 +346,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
             };
             blocks.push(HubBlock {
                 kind: BlockKind::Member,
+                widget: None,
                 member: Some(m),
                 size,
             });
@@ -349,6 +354,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     } else if files.len() > 3 {
         blocks.push(HubBlock {
             kind: BlockKind::Resources,
+            widget: None,
             member: None,
             size: BlockSize::Wide,
         });
@@ -360,6 +366,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     };
     blocks.push(HubBlock {
         kind: BlockKind::Threads,
+        widget: None,
         member: None,
         size: threads,
     });
@@ -374,6 +381,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     for m in &with_widget {
         blocks.push(HubBlock {
             kind: BlockKind::Member,
+            widget: None,
             member: Some(HubMember {
                 kind: m.kind,
                 target: m.target.clone(),
@@ -390,6 +398,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     if other_apps {
         blocks.push(HubBlock {
             kind: BlockKind::Apps,
+            widget: None,
             member: None,
             size: BlockSize::Small,
         });
@@ -397,6 +406,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     if has(&[MemberKind::Agent]) {
         blocks.push(HubBlock {
             kind: BlockKind::Agents,
+            widget: None,
             member: None,
             size: BlockSize::Small,
         });
@@ -414,7 +424,7 @@ pub fn overview(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlock> {
 
 /// Deux blocs montrent-ils la même chose (même sorte, même membre) ?
 fn same_block(a: &HubBlock, b: &HubBlock) -> bool {
-    a.kind == b.kind && a.member == b.member
+    a.kind == b.kind && a.member == b.member && a.widget == b.widget
 }
 
 /// Une vue d'ensemble rangée (par l'utilisateur ou un agent) ne montre que
@@ -440,6 +450,7 @@ fn show_in_overview(hub: &mut Hub, member: &HubMember) {
     if !shown && blocks.len() < MAX_BLOCKS {
         blocks.push(HubBlock {
             kind: list,
+            widget: None,
             member: None,
             size: Default::default(),
         });
@@ -730,7 +741,68 @@ impl Core {
             .filter_map(|m| Some((m.target.clone(), self.preview_view(&m.target, Some(id))?)))
             .collect();
         v["previews"] = Value::Object(previews);
+        // The widgets Hubio made that this overview shows: like the
+        // previews, for the user only.
+        let widgets: serde_json::Map<String, Value> = self
+            .hub(id)?
+            .blocks
+            .iter()
+            .flatten()
+            .filter_map(|b| b.widget.as_deref())
+            .filter_map(|w| Some((w.to_owned(), self.user_widget_view(w)?)))
+            .collect();
+        v["widgets"] = Value::Object(widgets);
         Ok(v)
+    }
+
+    /// Shows the widget `widget` in the overview of `hub`, after what it
+    /// shows now. `false`: the overview is full.
+    pub(crate) fn add_widget_to_hub(
+        &mut self,
+        actor: &str,
+        hub: &str,
+        widget: &str,
+        size: crate::protocol::BlockSize,
+    ) -> anyhow::Result<bool> {
+        let mut blocks = overview(self.hub(hub)?, &|a| self.has_widget(a));
+        if blocks.iter().any(|b| b.widget.as_deref() == Some(widget)) {
+            return Ok(true);
+        }
+        if blocks.len() >= MAX_BLOCKS {
+            return Ok(false);
+        }
+        blocks.push(HubBlock {
+            kind: BlockKind::Widget,
+            member: None,
+            widget: Some(widget.to_owned()),
+            size,
+        });
+        self.update_hub(actor, hub, None, None, None, Some(blocks))?;
+        Ok(true)
+    }
+
+    /// Takes the blocks of widgets that no longer exist out of every hub.
+    pub(crate) fn drop_lost_widgets(&mut self) -> anyhow::Result<()> {
+        let mut changed = false;
+        for c in self.hubs.hubs.values_mut() {
+            let Some(blocks) = &mut c.blocks else {
+                continue;
+            };
+            let before = blocks.len();
+            blocks.retain(|b| {
+                b.widget
+                    .as_ref()
+                    .is_none_or(|w| self.user_widgets.0.contains_key(w))
+            });
+            changed |= blocks.len() != before;
+            if blocks.is_empty() {
+                c.blocks = None;
+            }
+        }
+        if changed {
+            self.save_hubs()?;
+        }
+        Ok(())
     }
 
     pub fn create_hub(
@@ -798,6 +870,20 @@ impl Core {
         let description = description.map(|d| check_description(&d)).transpose()?;
         if let Some(b) = &blocks {
             check_blocks(self.hub(id)?, b)?;
+            for w in b.iter().filter_map(|b| b.widget.as_deref()) {
+                // A block already there whose widget is lost does not keep the
+                // others from being arranged.
+                let there = self
+                    .hub(id)?
+                    .blocks
+                    .iter()
+                    .flatten()
+                    .any(|b| b.widget.as_deref() == Some(w));
+                anyhow::ensure!(
+                    there || self.user_widgets.0.contains_key(w),
+                    "no widget {w:?}"
+                );
+            }
         }
         let arranged = blocks.as_ref().map(Vec::len);
         self.change_hub(id, |c| {

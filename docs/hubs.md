@@ -169,13 +169,14 @@ La page d'un hub (`/hub?id=<id>`) :
    déclare s'ouvre comme vue du hub, avec des droits réduits au hub
    (étape 3, plus bas).
 
-Un bloc : `{"kind", "member"?, "size"}`.
+Un bloc : `{"kind", "member"?, "widget"?, "size"}`.
 
 | `kind` | Ce qu'il montre |
 |---|---|
 | `member` | Un membre du hub (`member` obligatoire) : le contenu d'un dossier, une app ou une vue à ouvrir (le bloc de Docs liste les docs étiquetés), ce qu'un agent fait ici ; ou un doc étiqueté (`{kind: "doc"}`), rendue comme dans Docs (Markdown, formules), qui part avec son étiquette |
 | `resources` | Les fichiers du hub |
 | `threads` | Les threads du hub et leur état |
+| `widget` | Un widget que Hubio a fait sans app (`widget` : son id, `w1`), voir [widgets.md](widgets.md) |
 | `agents` | Les agents du hub et ceux qui y travaillent |
 | `apps` | Les apps et vues du hub |
 
@@ -224,6 +225,13 @@ n'écrit que sa carte, montrée seulement à l'utilisateur. Le cœur la garde
 dans `<state>/app-previews.json` et la joint à `get_hub` pour l'interface
 (`previews`, par app membre) ; un agent ne la reçoit jamais (elle vient de
 l'app), il sait seulement si l'app a un aperçu. Code : `app_preview.rs`.
+
+Tant que l'app n'a pas donné de carte, le bloc dit quoi faire et propose le
+bouton : « Approve and open » si ses droits attendent l'accord, « Open »
+sinon. `app_create` accepte une première carte (`widget`, vérifiée comme
+`widget.set`) : le bloc n'est alors jamais vide. Partout où l'interface
+ouvre une app (hub, Home, page de l'app), des droits qui attendent se
+montrent d'abord (`AppRights`), puis l'app s'ouvre là où on l'avait demandée.
 
 Le créateur d'apps donne un aperçu à toute app qui a quelque chose à
 montrer d'un coup d'œil, de lui-même, et le dit à l'utilisateur (demande

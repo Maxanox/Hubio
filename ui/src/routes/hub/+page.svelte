@@ -63,6 +63,7 @@
 	import { pulse } from '#lib/pulse.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import ApprovalRow from '#lib/components/hub/ApprovalRow.svelte';
+	import AppRights from '#lib/components/home/AppRights.svelte';
 	import type { Chip } from '#lib/components/modal/ContextChips.svelte';
 	import type { ThingHere } from '#lib/here.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -101,17 +102,38 @@
 	let components: Component[] = $state(memo.components);
 	/** Les apps, et lesquelles savent servir de vue dans un hub (table [hub]). */
 	let appInfo = $state<AppInfo[] | null>(memo.apps.length ? memo.apps : null);
-	/** Les apps relues depuis le montage (le memo peut dater : une app
-	 *  installée depuis, sa table [hub]…). */
-	let appsRead = false;
-	/** Lit les apps (une fois ; relu au sondage tant que ça échoue). */
-	async function loadApps() {
-		if (appsRead) return;
+	/** When the apps were last read. They change while the hub is open: one
+	 *  made by an agent, approved, renamed… */
+	let appsRead = 0;
+	async function loadApps(force = false) {
+		if (!force && Date.now() - appsRead < 5000) return true;
+		appsRead = Date.now();
 		try {
-			appInfo = memo.apps = await core.listApps();
-			appsRead = true;
+			const apps = await core.listApps();
+			if (change('apps', apps)) appInfo = memo.apps = apps;
+			if (error.startsWith('Apps: ')) error = '';
+			return true;
 		} catch (e) {
+			appsRead = 0;
 			error = `Apps: ${(e as Error).message}`;
+			return false;
+		}
+	}
+	/** The members whose name was looked for: a component that is gone keeps
+	 *  its id, without asking again and again. */
+	const looked = new Set<string>();
+	/** Reads the components again when the hub holds one that came after. */
+	async function loadNames(h: Hub) {
+		const unknown = h.members
+			.filter((m) => m.kind === 'app' || m.kind === 'view' || m.kind === 'agent')
+			.map((m) => m.target.split('#')[0])
+			.filter((x) => !looked.has(x) && !components.some((c) => c.id === x));
+		if (unknown.length === 0) return;
+		for (const x of unknown) looked.add(x);
+		try {
+			components = memo.components = await core.listComponents();
+		} catch {
+			for (const x of unknown) looked.delete(x);
 		}
 	}
 	let tasks: Task[] = $state(memo.tasks);
@@ -139,7 +161,8 @@
 		return true;
 	}
 
-	const agentLabel = (cid?: string) => components.find((c) => c.id === cid)?.name ?? cid;
+	const agentLabel = (cid?: string) =>
+		appInfo?.find((a) => a.id === cid)?.name ?? components.find((c) => c.id === cid)?.name ?? cid;
 	const hubio = $derived(session.hubio);
 
 	const parts = $derived(splitHubTasks(id, tasks, hubio?.id));
@@ -270,7 +293,8 @@
 			followApp();
 			measureBox();
 			closeStaleViews();
-			if (!appInfo) loadApps();
+			loadApps();
+			loadNames(h);
 			await readPreviews();
 			if (tab.kind === 'activity') await readActivity();
 		} catch (e) {
@@ -422,7 +446,9 @@
 	function addBlock() {
 		const [kind, ...rest] = newBlock.split(':');
 		const block: HubBlock =
-			kind === 'member'
+			kind === 'widget'
+				? { kind: 'widget', widget: rest[0], size: 'wide' }
+				: kind === 'member'
 				? (() => {
 						const [mk, ...t] = rest.join(':').split('|');
 						return { kind: 'member', member: { kind: mk as HubMember['kind'], target: t.join('|') }, size: mk === 'doc' ? 'tall' : 'small' };
@@ -464,8 +490,8 @@
 	 *  qui sait servir de vue dans un hub s'ouvre dans ce hub (droits réduits
 	 *  au hub) ; un doc s'ouvre seule dans l'app qui ouvre les docs (Docs),
 	 *  l'onglet portant le nom du doc. Les autres apps s'ouvrent seules. */
-	const target = $derived.by((): { app: string; where: LaunchIn } | null => {
-		const m = tabMember;
+	const target = $derived(targetOf(tabMember));
+	function targetOf(m: HubMember | undefined): { app: string; where: LaunchIn } | null {
 		// Sans la liste des apps, on ne sait pas si l'app s'ouvre dans le hub :
 		// rien plutôt qu'une app ouverte seule, avec toute sa portée.
 		if (!m || !appInfo) return null;
@@ -477,7 +503,7 @@
 		}
 		const viewer = hubViewer(m, appInfo);
 		return viewer ? { app: viewer, where: { hub: id, open: m.target } } : null;
-	});
+	}
 	const appTab = $derived(target?.app ?? null);
 	/** La vue de l'onglet, si elle est ouverte. */
 	const tabView = $derived(target ? findView(windows, target.app, target.where) : undefined);
@@ -505,10 +531,27 @@
 	/** Where the Web tab draws its page (HubWeb's stage). */
 	let webStage: HTMLElement | undefined = $state();
 
+	/** An app whose rights wait for approval, and the tab to open after. */
+	let rights = $state<{ app: string; then: HubTab } | null>(null);
+	const rightsApp = $derived(rights && appInfo?.find((a) => a.id === rights?.app));
+
 	async function choose(next: HubTab) {
 		const before = appTab || frontApp();
 		const left = untrack(() => tabView);
-		if (next.kind === 'member') await loadApps();
+		rights = null;
+		if (next.kind === 'member') {
+			const read = await loadApps(true);
+			const key = next.key;
+			const wanted = targetOf(hub ? [...hub.members, ...tagged(hub)].find((m) => memberKey(m) === key) : undefined);
+			// Its rights are unknown: nothing opens, the error is on screen.
+			if (wanted && !read) return;
+			if (wanted && appInfo?.find((a) => a.id === wanted.app)?.approved === false) {
+				// As in Apps: its rights first. An app in front would hide them.
+				if (before) await choose({ kind: 'overview' });
+				rights = { app: wanted.app, then: next };
+				return;
+			}
+		}
 		tab = next;
 		// Un doc seule ne se garde pas cachée : sa vue se ferme en partant
 		// (une par doc, sinon autant de « Docs » que de docs visitées).
@@ -802,6 +845,19 @@
 
 	const openTask = $derived(tasks.find((t) => t.id === open));
 
+	/** The widgets Hubio made, wherever they show: read while arranging. */
+	let myWidgets = $state<{ id: string; name: string }[]>([]);
+	$effect(() => {
+		if (!arranging) return;
+		core.getHomeLayout().then(
+			(h) =>
+				(myWidgets = (h.widgets ?? [])
+					.filter((w) => w.kind.startsWith('mywidget:'))
+					.map((w) => ({ id: w.kind.slice('mywidget:'.length), name: w.name }))),
+			() => {}
+		);
+	});
+
 	/** Ce que « Ajouter un bloc » propose : les sortes, puis chaque membre. */
 	const blockChoices = $derived([
 		['threads', 'Threads'],
@@ -810,7 +866,8 @@
 		['agents', 'Agents'],
 		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, agentLabel)]),
 		// A doc tagged by the hub, shown whole in its block.
-		...(hub ? tagged(hub) : []).map((m) => [`member:doc|${m.target}`, `Doc · ${memberName(m, agentLabel)}`])
+		...(hub ? tagged(hub) : []).map((m) => [`member:doc|${m.target}`, `Doc · ${memberName(m, agentLabel)}`]),
+		...myWidgets.map((w) => [`widget:${w.id}`, `Widget · ${w.name}`])
 	]);
 
 	function describe(e: AuditEntry): string {
@@ -889,7 +946,7 @@
 						</div>
 					{/if}
 					<div class="tile-grid hb-enter" data-box>
-						{#each blocks as b, i (i + ':' + b.kind + ':' + (b.member ? memberKey(b.member) : ''))}
+						{#each blocks as b, i (i + ':' + b.kind + ':' + (b.member ? memberKey(b.member) : (b.widget ?? '')))}
 							<Block
 								block={b}
 								{hub}
@@ -1038,6 +1095,19 @@
 	/>
 {/if}
 
+{#if rightsApp}
+	<AppRights
+		app={rightsApp}
+		agentName={agentLabel}
+		onclose={() => (rights = null)}
+		onopen={() => rights && choose(rights.then)}
+		onchange={() => {
+			loadApps(true);
+			refresh();
+		}}
+	/>
+{/if}
+
 <style>
 	.hub {
 		display: flex;
@@ -1099,7 +1169,9 @@
 	.tile-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
-		grid-auto-rows: minmax(13rem, auto);
+		/* Fixed: a long doc must not stretch the blocks beside it. A widget has
+		   the height it was drawn for (185 px at S and M). */
+		grid-auto-rows: 16rem;
 		grid-auto-flow: dense;
 		gap: 1rem;
 	}

@@ -31,7 +31,7 @@ Servo, which is the slow part:
 |---|---|
 | The core, tools, models, agents | `cargo test -p hubio-core`, or the crate you change, and `cargo dev demo headless` |
 | Security and agent behaviour | `cargo run -p hubio-eval`: every scenario, with a scripted model |
-| The interface | `cd ui && npm ci && npm run check && npm run build`, then `cargo dev demo` to see it in Servo |
+| The interface | `cd ui && npm ci && npm run check && npm run build && npm test`, then `cargo dev demo` to see it in Servo |
 | The shell, the Web engine | `cargo dev demo`, which compiles Servo the first time |
 | The OS image | `cargo dev image && cargo dev vm`, with podman and QEMU |
 
@@ -62,7 +62,7 @@ hard-coded values: see [`ui/README.md`](ui/README.md).
 1. Fork the repository, and create a branch.
 2. Keep the change to one subject, with a test when it changes a behaviour.
 3. Run `cargo dev check`, which does what CI does for Rust. For the interface,
-   run `npm run check` in `ui/`.
+   run `npm run check`, `npm run build` and `npm test` in `ui/`.
 4. Open a pull request. Say what it changes for the person using Hubio, and how
    you checked it. A screenshot helps when it can be seen.
 

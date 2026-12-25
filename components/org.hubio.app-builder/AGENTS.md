@@ -60,7 +60,22 @@ await widget.set({ theme: "indigo", font: "rounded",
 
 Call it when what it shows changes (a quiz finished) and once when the app
 starts (from its saved state), so the hub is right even before the next
-change. Text only (no HTML); `title` ≤ 60 characters, `value` ≤ 40,
+change. At start, publish what needs no right (a date, a count the app
+holds) **before** the first `await storage.get(...)` or any other call that
+needs one, and give each its own `try`: until the user approves the app,
+those calls fail, and a `widget.set` written after them would never run.
+
+```js
+await widget.set(card(DEFAULTS));                 // first: no right needed
+try { await widget.set(card(await storage.get("trip", DEFAULTS))); }
+catch { /* not approved yet: the first card stays */ }
+```
+
+Give `app_create` that same first card in `widget` (JSON text, with
+`preview`): the hub and the Home show it at once, before the app is approved
+or has ever run. Without it, the widget is empty until the user opens the
+app. In the card, prefer what stays true by itself: a `time` brick counts
+down without the app. Text only (no HTML); `title` ≤ 60 characters, `value` ≤ 40,
 `caption` ≤ 160, 6 `items` at most, `progress` from 0 to 1, at least one of
 `value`, `caption`, `items` or a view. No right is needed.
 
@@ -102,8 +117,9 @@ app reads the key when it starts and gives its card again. See
 docs/widgets.md. To add a widget to an
 existing app, rewrite it (`app` = its identifier) with the same files plus
 the `widget.set` calls; keep its state in `storage` (`storage:kv:readwrite`)
-if it must remember the last result. Say that the widget shows once the app
-has run.
+if it must remember the last result. `widget_shown` in `app_create`'s result
+says whether the widget already has a card; if not, say that it shows once
+the app has run.
 
 ## Pulse (the live centre of the top bar)
 

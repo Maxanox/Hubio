@@ -211,15 +211,16 @@ impl Core {
             .unwrap_or_default()
     }
 
+    /// Every right the app asks for is granted.
+    pub(crate) fn app_approved(&self, manifest: &Manifest) -> bool {
+        let granted = self.app_granted(&manifest.id);
+        manifest.capabilities.iter().all(|c| granted.contains(c))
+    }
+
     /// Une app, telle que l'accueil la montre.
     fn app_view(&self, manifest: &Manifest) -> Value {
         let id = &manifest.id;
         let granted = self.app_granted(id);
-        let pending: Vec<&Capability> = manifest
-            .capabilities
-            .iter()
-            .filter(|c| !granted.contains(c))
-            .collect();
         let rights: Vec<Value> = manifest
             .capabilities
             .iter()
@@ -237,7 +238,7 @@ impl Core {
             "author": meta.author,
             "task": meta.task,
             "rights": rights,
-            "approved": pending.is_empty(),
+            "approved": self.app_approved(manifest),
             // Une app Web : l'adresse de son site (voir hubio_manifest::web).
             "web": manifest.web_start(),
             // Une icône fournie par l'app (icon.svg dans son dossier), que
@@ -349,7 +350,7 @@ impl Core {
             {
                 ": it isn't in its manifest"
             } else if self.is_user_app(app) {
-                ": approve its rights from the home screen"
+                ": approve its rights in Apps"
             } else {
                 ""
             }
@@ -481,7 +482,7 @@ impl Core {
             },
             "apps": apps,
             "pulse": "an app that does something over time (a timer, music or a video playing, a long task with progress) shows it in Pulse, the live centre of the top bar: give app_create a `pulse` (e.g. \"Focus timer\"; the right is added and the user approves it) and call `pulse.set({title, value, caption, progress, ends_at, playing, controls})` from the SDK when it starts or changes (not every second: `ends_at` lets Pulse count down), `pulse.onControl(fn)` for its buttons (play, pause, previous, next, stop, open), `pulse.done({title})` when it finishes, `pulse.clear()` when it stops. `apps[].pulse` says which apps already do.",
-            "preview": "an app can publish a widget, shown in the hubs' overviews and on the Home (give every app that has something worth a glance one, and say so to the user): give app_create a `preview` (what the widget shows, e.g. \"Last score\") and call `widget.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start. No right needed. `apps[].preview` is what the app's widget shows, if any.",
+            "preview": "an app can publish a widget, shown in the hubs' overviews and on the Home (give every app that has something worth a glance one, and say so to the user): give app_create a `preview` (what the widget shows, e.g. \"Last score\") and call `widget.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start, before any call that needs a right. No right needed. Give app_create a first `widget` card too, so that it shows something before the app has run. `apps[].preview` is what the app's widget shows, if any.",
         })
     }
 
@@ -591,6 +592,20 @@ impl Core {
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)
                 .map_err(|e| ToolError::Invalid(e.to_string()))?;
+        // The first card, checked before anything is written.
+        let first_card = draft
+            .widget
+            .as_ref()
+            .map(|card| {
+                if manifest.preview.is_none() {
+                    return Err(ToolError::Invalid(
+                        "widget: give `preview` too (what the widget shows, in a few words)".into(),
+                    ));
+                }
+                crate::user_widgets::app_card(card)
+                    .map_err(|e| ToolError::Invalid(format!("widget: the card has faults:\n{e:#}")))
+            })
+            .transpose()?;
         let meta = AppMeta {
             description: draft.description.trim().to_owned(),
             author: Some(caller.clone()),
@@ -619,6 +634,13 @@ impl Core {
             json!({"type": if updated { "app_updated" } else { "app_created" }, "app": id, "task": task, "capabilities": capabilities, "files": draft.files.iter().map(|f| &f.path).collect::<Vec<_>>()}),
         )
         .map_err(failed)?;
+        // Last: the app exists, so a card that can't be kept is no failure of
+        // the call. `widget_shown` says what shows.
+        if let Some(card) = first_card
+            && let Err(e) = self.app_preview(&id, "widget_set", card)
+        {
+            eprintln!("hubiod: first card of {id} not kept: {e:#}");
+        }
         let rights: Vec<String> = capabilities
             .iter()
             .filter(|c| c.to_string() != WINDOW)
@@ -665,6 +687,8 @@ impl Core {
                 "in_hub": in_hub,
                 // L'aperçu déclaré (`[preview]`), à donner par `preview.set`.
                 "preview": manifest.preview.as_ref().map(|p| &p.label),
+                // The widget already has a card to show.
+                "widget_shown": self.app_previews.0.contains_key(&id),
                 // L'activité dans Pulse (`[pulse]`), à donner par `pulse.set`.
                 "pulse": manifest.pulse.as_ref().map(|p| &p.label),
                 "next": if approved || rights.is_empty() {
@@ -1127,6 +1151,46 @@ mod tests {
             json!({"method": "get_hub", "params": {"id": "physique"}}),
         );
         assert!(hub["previews"][&app]["card"].is_null(), "{hub}");
+    }
+
+    /// `app_create` can give the widget's first card: it shows before the
+    /// app is approved or has run, and is checked like `widget.set`.
+    #[test]
+    fn a_new_app_comes_with_its_first_card() {
+        let mut f = fixture();
+        let mut d = draft();
+        d["widget"] = json!("{\"value\": \"12 days\"}");
+        // Without `preview`, or with a faulty card: refused, nothing written.
+        assert!(create(&mut f.core, d.clone()).is_err());
+        d["preview"] = json!("Countdown");
+        for bad in [
+            json!("{\"html\": \"x\"}"),
+            json!("{"),
+            json!("{\"error\": \"x\"}"),
+        ] {
+            let mut d = d.clone();
+            d["widget"] = bad;
+            assert!(create(&mut f.core, d).is_err());
+        }
+        assert!(f.core.components.keys().all(|id| !f.core.is_user_app(id)));
+
+        let out = create(&mut f.core, d.clone()).unwrap();
+        assert_eq!(out["widget_shown"], true, "{out}");
+        assert_eq!(out["approved"], false, "{out}");
+        let app = out["app"].as_str().unwrap().to_owned();
+        let view = f.core.preview_view(&app, None).unwrap();
+        assert_eq!(view["card"]["value"], "12 days");
+        assert_eq!(view["approved"], false);
+        ok(
+            &mut f.core,
+            json!({"method": "approve_app", "params": {"id": app}}),
+        );
+        assert_eq!(f.core.preview_view(&app, None).unwrap()["approved"], true);
+        // Rewritten without a card: the current one stays.
+        d.as_object_mut().unwrap().remove("widget");
+        d["app"] = json!(app);
+        let out = create(&mut f.core, d).unwrap();
+        assert_eq!(out["widget_shown"], true, "{out}");
     }
 
     /// Une app créée dans un thread d'un hub va dans ce hub, et dans sa vue

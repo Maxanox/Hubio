@@ -1539,7 +1539,7 @@ fn app_system(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, what: &str) -> Bri
                 return BridgeResponse::error(
                     422,
                     format!(
-                        "app {app} lacks the system:status:read right (approve its rights from the home screen)"
+                        "app {app} lacks the system:status:read right (approve its rights in Apps)"
                     ),
                 );
             }

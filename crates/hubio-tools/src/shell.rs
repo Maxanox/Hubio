@@ -157,7 +157,7 @@ fn done(output: Value, undo: Option<UndoEntry>) -> ToolRun {
 
 // ---- shell_exec ---------------------------------------------------------------
 
-/// Lance une commande shell dans le bac à sable de la tâche.
+/// Runs a shell command in the task's sandbox.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ExecArgs {
@@ -232,7 +232,7 @@ impl Tool for ShellExec {
 
 // ---- shell_import -------------------------------------------------------------
 
-/// Copie un fichier de l'utilisateur dans le dossier de travail.
+/// Copies a file of the user into the work folder.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ImportArgs {
@@ -303,7 +303,7 @@ impl Tool for ShellImport {
 
 // ---- shell_export -------------------------------------------------------------
 
-/// Copie un fichier du dossier de travail chez l'utilisateur.
+/// Copies a file of the work folder to the user's files.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ExportArgs {

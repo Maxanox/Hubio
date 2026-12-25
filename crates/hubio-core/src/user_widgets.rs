@@ -6,12 +6,12 @@
 //! `PreviewCard::parse`) avec un nom, la demande de l'utilisateur (pour le
 //! refaire ou le rafraîchir) et l'agent qui l'a fait. Il n'a ni action ni
 //! repère : rien à ouvrir ni à écrire. Il se pose sur le Home comme un bloc
-//! `mywidget:<id>` ; le cœur le garde dans `<état>/user-widgets.json`.
+//! `mywidget:<id>`, ou dans un hub comme un bloc `widget` ; le cœur le garde dans `<état>/user-widgets.json`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use hubio_manifest::ComponentId;
+use hubio_manifest::{Capability, ComponentId};
 use hubio_tools::widget::{CheckArgs, DeleteArgs, IconSearchArgs, SaveArgs};
 use hubio_tools::{Labels, ToolError, ToolRun};
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use crate::app_preview::PreviewCard;
 use crate::core::{Core, now_ms};
 use crate::home::{BlockSize, HomeBlock, MY_WIDGET_KIND};
+use crate::protocol::TaskId;
 use hubio_tools::widget::{MAX_NAME, MAX_REQUEST};
 
 const STATE_FILE: &str = "user-widgets.json";
@@ -60,6 +61,20 @@ pub(crate) fn parse_card(card: &Value) -> anyhow::Result<PreviewCard> {
         "error: a widget without an app has no source to fail (no error)"
     );
     Ok(c)
+}
+
+/// The first card of an app, given with its code (`app_create`): put right
+/// like any card an agent writes, then checked like `widget.set`, items and
+/// actions included.
+pub(crate) fn app_card(card: &Value) -> anyhow::Result<Value> {
+    if let Value::String(t) = card {
+        serde_json::from_str::<Value>(t.trim())
+            .map_err(|e| anyhow::anyhow!("the JSON text does not parse ({e})"))?;
+    }
+    let (card, _) = lenient(card, now_ms());
+    let c = PreviewCard::parse(&card)?;
+    anyhow::ensure!(c.error.is_none(), "error: nothing has failed yet");
+    Ok(card)
 }
 
 /// Icons found for one search of `icon_search`, at most.
@@ -541,6 +556,37 @@ impl Core {
         self.user_widgets_path = Some(path);
     }
 
+    /// A widget Hubio made, for the interface. Never for the agents: its
+    /// name and card may come from private data.
+    pub(crate) fn user_widget_view(&self, id: &str) -> Option<Value> {
+        let w = self.user_widgets.0.get(id)?;
+        Some(json!({
+            "app": null, "name": w.name, "label": w.name, "card": w.card,
+            "updated_ms": w.updated_ms, "request": w.request,
+        }))
+    }
+
+    /// What `widget_save` needs: the right to make widgets, and to change
+    /// the hub it goes in, unless the task already works there (what it
+    /// makes is put there, like an app: `app_create`).
+    pub(crate) fn widget_save_required(
+        &self,
+        task: TaskId,
+        args: &Value,
+    ) -> Result<Vec<Capability>, ToolError> {
+        let a = SaveArgs::parse(args)?;
+        let cap = |kind: &str, scope: &str, action: &str| {
+            Capability::new(kind, scope, action).map_err(|e| ToolError::Invalid(e.to_string()))
+        };
+        let mut required = vec![cap("widget", "*", "create")?];
+        if let Some(hub) = &a.hub
+            && self.tasks.get(&task).and_then(|t| t.hub.as_ref()) != Some(hub)
+        {
+            required.push(cap("hub", hub, "update")?);
+        }
+        Ok(required)
+    }
+
     fn save_user_widgets(&self) -> anyhow::Result<()> {
         let Some(path) = &self.user_widgets_path else {
             return Ok(());
@@ -678,6 +724,12 @@ impl Core {
         let name = a.name.split_whitespace().collect::<Vec<_>>().join(" ");
         let request = a.request.trim().to_owned();
         check_text(&name, &request).map_err(ToolError::Invalid)?;
+        if let Some(hub) = &a.hub {
+            let open = self.hub(hub).map(|h| !h.archived);
+            if !open.map_err(|e| ToolError::Invalid(e.to_string()))? {
+                return Err(ToolError::Invalid(format!("the hub {hub} is archived")));
+            }
+        }
         let before = self.user_widgets.clone();
         let (id, created) = match &a.id {
             Some(id) => {
@@ -716,8 +768,27 @@ impl Core {
         self.commit_user_widgets(before)?;
         let kind = format!("{MY_WIDGET_KIND}{id}");
         let mut note = String::new();
-        let mut on_home = !created;
-        if created {
+        let mut on_home = self.home_blocks().iter().any(|b| b.kind == kind);
+        let mut in_hub = false;
+        if let Some(hub) = &a.hub {
+            use crate::protocol::BlockSize as HubSize;
+            let size = match size_of(a.size.as_deref()) {
+                BlockSize::S => HubSize::Small,
+                BlockSize::M => HubSize::Wide,
+                BlockSize::L => HubSize::Large,
+            };
+            match self.add_widget_to_hub(caller.as_str(), hub, &id, size) {
+                Ok(true) => in_hub = true,
+                Ok(false) => {
+                    note = "saved, but the hub's overview is full: the user can remove a block, then add it from Arrange the overview".into()
+                }
+                Err(e) => note = format!("saved, but it could not be put in the hub ({e})"),
+            }
+            // Only what shows somewhere is announced.
+            if created && in_hub {
+                self.pulse_widget_added(&name, Some(hub.as_str()));
+            }
+        } else if created {
             // Posé à la fin du Home, sans toucher à qui l'a rangé.
             match self.home_append_block(HomeBlock {
                 kind: kind.clone(),
@@ -734,10 +805,10 @@ impl Core {
                     )
                 }
             }
-            self.pulse_widget_added(&name);
+            self.pulse_widget_added(&name, None);
         }
         Ok(output(json!({
-            "id": id, "kind": kind, "on_home": on_home, "note": note,
+            "id": id, "kind": kind, "on_home": on_home, "hub": a.hub, "in_hub": in_hub, "note": note,
         })))
     }
 
@@ -754,9 +825,12 @@ impl Core {
         self.user_widgets.0.remove(&a.id);
         self.commit_user_widgets(before)?;
         let kind = format!("{MY_WIDGET_KIND}{}", a.id);
-        let note = match self.home_remove_kind(&kind) {
+        let gone = self
+            .home_remove_kind(&kind)
+            .and_then(|()| self.drop_lost_widgets());
+        let note = match gone {
             Ok(()) => String::new(),
-            Err(e) => format!("deleted; its Home block will go at the next start ({e})"),
+            Err(e) => format!("deleted, but its block could not be taken away ({e})"),
         };
         Ok(output(json!({"deleted": a.id, "note": note})))
     }
@@ -770,6 +844,108 @@ mod tests {
     fn ids_are_opaque() {
         assert!(valid_id("w1") && valid_id("w42"));
         assert!(!valid_id("w") && !valid_id("w01") && !valid_id("lisbon") && !valid_id("w1-a"));
+    }
+
+    /// `widget_save` with `hub`: the widget shows in the hub, not on the
+    /// Home. The task's own hub needs nothing more; another one, the right
+    /// to change it. Deleted, it leaves the hub too.
+    #[test]
+    fn a_widget_in_a_hub() {
+        let mut core = Core::new(
+            crate::policy::Policy::default(),
+            crate::audit::AuditLog::in_memory(),
+        );
+        core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        let agent: ComponentId = "org.hubio.widget-builder".parse().unwrap();
+        for name in ["Lisbon", "Porto"] {
+            core.create_hub("user", name, "").unwrap();
+        }
+        let req = json!({"method": "create_task", "params": {"description": "x", "budget": 5, "agent": agent, "hub": "lisbon"}});
+        let r = core.handle_as(
+            &crate::identity::Peer::User,
+            serde_json::from_value(req).unwrap(),
+        );
+        let task = r.result.unwrap()["id"].as_u64().unwrap();
+        let args = |hub: &str| json!({"name": "Countdown", "request": "a countdown", "card": "{\"value\": \"12 days\"}", "size": "L", "hub": hub});
+        let caps = |core: &Core, hub: &str| -> Vec<String> {
+            core.widget_save_required(task, &args(hub))
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        };
+        assert_eq!(caps(&core, "lisbon"), ["widget:*:create"]);
+        assert_eq!(
+            caps(&core, "porto"),
+            ["widget:*:create", "hub:porto:update"]
+        );
+
+        let save = |core: &mut Core, hub: &str| -> Result<Value, ToolError> {
+            core.widget_save_tool(&agent, &args(hub))
+                .map(|r| serde_json::from_str(&r.output).unwrap())
+        };
+        assert!(save(&mut core, "madrid").is_err());
+        assert!(core.user_widgets.0.is_empty());
+        let out = save(&mut core, "lisbon").unwrap();
+        assert_eq!(out["in_hub"], true, "{out}");
+        assert_eq!(out["on_home"], false, "{out}");
+        let hub = core.get_hub_view("lisbon").unwrap();
+        let blocks = hub["blocks"].as_array().unwrap();
+        // After what the overview showed already.
+        assert_eq!(blocks[0]["kind"], "threads", "{hub}");
+        assert_eq!(
+            blocks[1],
+            json!({"kind": "widget", "widget": "w1", "size": "large"})
+        );
+        assert_eq!(hub["widgets"]["w1"]["card"]["value"], "12 days");
+        // The agents get the block, never the card.
+        assert!(core.get_hub("lisbon").unwrap().get("widgets").is_none());
+
+        // The user puts it in another hub; one that doesn't exist, no.
+        let mut put = |blocks: Value| {
+            core.update_hub(
+                "user",
+                "porto",
+                None,
+                None,
+                None,
+                Some(serde_json::from_value(blocks).unwrap()),
+            )
+        };
+        assert!(put(json!([{"kind": "widget", "widget": "w9"}])).is_err());
+        assert!(put(json!([{"kind": "widget"}])).is_err());
+        assert!(put(json!([{"kind": "threads", "widget": "w1"}])).is_err());
+        put(json!([{"kind": "widget", "widget": "w1"}])).unwrap();
+
+        // Its file unreadable: the block stays, and can still be arranged.
+        let kept = std::mem::take(&mut core.user_widgets);
+        let again = json!([{"kind": "widget", "widget": "w1"}, {"kind": "threads"}]);
+        core.update_hub(
+            "user",
+            "porto",
+            None,
+            None,
+            None,
+            Some(serde_json::from_value(again).unwrap()),
+        )
+        .unwrap();
+        core.user_widgets = kept;
+        core.update_hub(
+            "user",
+            "porto",
+            None,
+            None,
+            None,
+            Some(serde_json::from_value(json!([{"kind": "widget", "widget": "w1"}])).unwrap()),
+        )
+        .unwrap();
+
+        core.widget_delete_tool(&agent, &json!({"id": "w1"}))
+            .unwrap();
+        let hub = core.get_hub("lisbon").unwrap();
+        assert_eq!(hub["blocks"].as_array().unwrap().len(), 1, "{hub}");
+        assert!(core.get_hub("porto").unwrap().get("blocks").is_none());
     }
 
     #[test]

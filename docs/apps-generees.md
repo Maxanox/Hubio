@@ -41,7 +41,8 @@ elle s'ouvre dans le shell et reçoit ses données.
    cœur), `app.json` (description, auteur, thread) et les fichiers. Audité
    (`app_created`, `app_updated`).
 4. **Approbation** : l'accueil relit `list_apps` et montre la tuile « à
-   approuver ». Le panneau des droits dit qui l'a écrite (et dans quel
+   approuver ». Ouverte depuis un hub, un widget ou un lien, elle montre
+   d'abord le même panneau. Le panneau des droits dit qui l'a écrite (et dans quel
    thread), ce qu'elle fait, et chaque droit en clair. « Approuver et
    ouvrir » appelle `approve_app` (audité) puis lance l'app. On peut ensuite
    retirer ses droits (`revoke_app`) ou la supprimer (`delete_app`).

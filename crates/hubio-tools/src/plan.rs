@@ -15,7 +15,7 @@ pub const PLAN_TOOL: &str = "plan_propose";
 /// Nombre d'étapes au plus dans un plan.
 pub const MAX_STEPS: usize = 100;
 
-/// Une étape : un appel d'outil exact.
+/// One step: an exact tool call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanStep {
@@ -25,7 +25,7 @@ pub struct PlanStep {
     pub arguments: Value,
 }
 
-/// Les arguments de `plan_propose`.
+/// The arguments of `plan_propose`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {

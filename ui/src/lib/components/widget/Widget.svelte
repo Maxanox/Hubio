@@ -23,6 +23,7 @@
 		updated = null,
 		app = null,
 		openable = true,
+		approved = true,
 		plain = false,
 		onopen,
 		onchange
@@ -31,6 +32,9 @@
 		app?: string | null;
 		/** Faux pour un widget fait par Hubio : rien à ouvrir, donc ni bouton ni main. */
 		openable?: boolean;
+		/** False while the user has not approved the app's rights: opening it
+		 *  shows them first. */
+		approved?: boolean;
 		/** The colours of the page, whatever the card's theme. */
 		plain?: boolean;
 		/** Une action a changé la carte : le parent la relit. */
@@ -207,7 +211,15 @@
 		<span class="simple">
 			<span class="title">{card?.title ?? label}</span>
 			{#if !card}
-				<span class="caption">{openable ? 'Nothing yet: the app shows it here once it has run.' : 'Nothing to show yet.'}</span>
+				{#if !openable}
+					<span class="caption">Nothing to show yet.</span>
+				{:else}
+					<span class="caption">
+						{approved ? 'Open the app once: it then shows here.' : 'This app waits for your approval.'}
+					</span>
+					<!-- The click goes up to the widget, which opens the app. -->
+					<button class="action first">{approved ? 'Open' : 'Approve and open'}</button>
+				{/if}
 			{:else}
 				{#if card.value}
 					<span class="value" style={fontStyle(look.font, 700).join('; ')}>{card.value}</span>
@@ -331,6 +343,10 @@
 		font-size: var(--hb-text-xs);
 		cursor: pointer;
 		transition: background-color 160ms, border-color 160ms, color 160ms;
+	}
+	.action.first {
+		align-self: flex-start;
+		margin-top: 0.4rem;
 	}
 	.action:hover {
 		background: var(--w-track);

@@ -219,6 +219,8 @@ pub enum BlockKind {
     Agents,
     /// Les apps et vues du hub, à ouvrir.
     Apps,
+    /// A widget Hubio made, without an app (`widget` says which one).
+    Widget,
 }
 
 /// La place d'un bloc dans la grille de la vue d'ensemble.
@@ -245,6 +247,9 @@ pub struct HubBlock {
     /// Pour `member` : le membre montré.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member: Option<HubMember>,
+    /// For `widget`: the id `widget_save` gave (`w1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget: Option<String>,
     #[serde(default)]
     pub size: BlockSize,
 }

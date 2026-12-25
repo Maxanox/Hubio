@@ -783,7 +783,7 @@ impl Core {
     }
 
     /// Hubio a posé un widget qu'il a fait sur le Home (W4, `user_widgets.rs`).
-    pub(crate) fn pulse_widget_added(&mut self, name: &str) {
+    pub(crate) fn pulse_widget_added(&mut self, name: &str, hub: Option<&str>) {
         let e = self.pulse_push(
             "widget".into(),
             PulseClass::Message,
@@ -793,7 +793,7 @@ impl Core {
             vec![t("Hubio added the widget "), d(name, 40)],
         );
         e.open = Some(Action::Go {
-            href: "#/".into(),
+            href: hub.map_or_else(|| "#/".into(), |h| format!("#/hub?id={h}")),
             label: "Open",
         });
     }
@@ -896,9 +896,7 @@ impl Core {
         let granted = self.app_granted(app);
         if !granted.iter().any(|g| g.covers(&right)) {
             if manifest.capabilities.iter().any(|c| c.covers(&right)) {
-                anyhow::bail!(
-                    "{app}: right {PULSE_RIGHT} not approved yet; approve the app's rights from the home screen"
-                );
+                anyhow::bail!("{app}: right {PULSE_RIGHT} not approved yet; approve them in Apps");
             }
             anyhow::bail!("{app} didn't declare {PULSE_RIGHT} in its hubio.toml");
         }

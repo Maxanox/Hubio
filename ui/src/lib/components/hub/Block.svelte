@@ -82,16 +82,20 @@
 	const nameOf = (id: string) => agentName(id);
 	const m = $derived(block.member);
 	const large = $derived(block.size === 'tall' || block.size === 'large');
-	const rows = $derived(large ? 14 : 6);
+	/** The lines that fit: a block's height comes from its size, never from
+	 *  what it holds (`.tile-grid` in the hub page). */
+	const rows = $derived(large ? 13 : 5);
+	const made = $derived(block.widget ? hub.widgets?.[block.widget] : undefined);
 
 	const title = $derived.by(() => {
 		if (m) return memberName(m, nameOf);
+		if (block.kind === 'widget') return made?.name ?? 'Widget';
 		return { resources: 'Files', threads: 'Threads', agents: 'Agents', apps: 'Apps' }[
 			block.kind as 'resources' | 'threads' | 'agents' | 'apps'
 		];
 	});
 	const kind = $derived.by(() => {
-		if (!m) return block.kind === 'threads' ? `${threads.length || ''}` : '';
+		if (!m) return block.kind === 'threads' ? `${threads.length || ''}` : block.kind === 'widget' ? 'widget' : '';
 		if (m.kind === 'doc') return 'doc';
 		if (m.kind === 'file') return preview?.dir ? 'folder' : 'file';
 		if (m.kind === 'view') return 'view';
@@ -126,6 +130,22 @@
 	);
 	const size = (o: number) =>
 		o < 1024 ? `${o} B` : o < 1024 * 1024 ? `${Math.round(o / 1024)} KB` : `${(o / 1048576).toFixed(1)} MB`;
+
+	/** A doc longer than its block: a fade says there is more. */
+	let shown: HTMLElement | undefined = $state();
+	let cut = $state(false);
+	$effect(() => {
+		const el = shown;
+		const doc = el?.querySelector('.doc-md');
+		void preview;
+		if (!el || !doc) return void (cut = false);
+		const measure = () => (cut = doc.getBoundingClientRect().height > el.clientHeight + 1);
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		observer.observe(doc);
+		return () => observer.disconnect();
+	});
+
 	const isWaiting = (t: Task) => pending.some((p) => p.task === (t.turn ?? t.id));
 
 	/** Opens the doc of the block, unless the click was on a link (or a
@@ -184,6 +204,7 @@
 	</header>
 
 	<div class="body">
+		<div class={['shown', m?.kind === 'doc' && 'doc', cut && 'cut']} bind:this={shown}>
 		{#if m && (m.kind === 'doc' || m.kind === 'file')}
 			{#if !preview}
 				<p class="hb-hint">…</p>
@@ -232,7 +253,7 @@
 					</div>
 				{:else}
 					<div class="doc-lines">
-						{#each docLines(preview.text, rows) as l, i (i)}
+						{#each docLines(preview.text, large ? 17 : 6) as l, i (i)}
 							<p class={[l.title && 'subtitle']}>{l.text}</p>
 						{/each}
 					</div>
@@ -249,6 +270,7 @@
 			{#if card || !linked}
 				<div class="widget">
 					<Widget card={card} label={appPreview.label} size={widgetSize} updated={appPreview.updated_ms}
+						approved={appPreview.approved !== false}
 						app={m?.target ?? null}
 						onopen={(item) => (item && m ? onitem?.(m.target, item) : m && onopen(m))}
 					/>
@@ -275,6 +297,14 @@
 				{#if linked.length > rows}
 					<p class="hb-hint">and {linked.length - rows} more</p>
 				{/if}
+			{/if}
+		{:else if block.kind === 'widget'}
+			{#if made}
+				<div class="widget">
+					<Widget card={made.card} label={made.name} size={widgetSize} updated={made.updated_ms} openable={false} onopen={() => {}} />
+				</div>
+			{:else}
+				<p class="hb-hint">This widget no longer exists.</p>
 			{/if}
 		{:else if m && (m.kind === 'app' || m.kind === 'view')}
 			<button class="open" onclick={() => m && onopen(m)}>
@@ -359,6 +389,7 @@
 				{/each}
 			</ul>
 		{/if}
+		</div>
 
 		{#if pending.length > 0}
 			<div class="approvals">
@@ -383,7 +414,9 @@
 		flex-direction: column;
 		gap: 0.75rem;
 		min-width: 0;
-		min-height: 12rem;
+		/* As high as its rows of the grid, whatever it holds. */
+		min-height: 0;
+		box-sizing: border-box;
 		padding: 0.875rem 1rem 1rem;
 		border-radius: var(--hb-radius-lg);
 		background: var(--hb-surface);
@@ -460,6 +493,33 @@
 		min-height: 0;
 		flex: 1;
 	}
+	/* What the block shows. More than fits: it scrolls; a doc is cut, with a
+	   fade that says so (a click opens it). */
+	.shown {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		gap: 0.625rem;
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+	}
+	.shown.doc {
+		overflow: hidden;
+	}
+	/* Two layers: the page, then the block's own (translucent) colour. */
+	.shown.cut::after {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 3.5rem;
+		pointer-events: none;
+		background:
+			linear-gradient(to bottom, transparent, var(--hb-surface)),
+			linear-gradient(to bottom, transparent, var(--hb-bg));
+	}
 	.list {
 		display: flex;
 		flex-direction: column;
@@ -528,8 +588,7 @@
 	.doc-md {
 		display: block;
 		width: 100%;
-		max-height: 100%;
-		overflow: hidden;
+		flex: none;
 		padding: 0;
 		border: 0;
 		background: none;
@@ -622,5 +681,8 @@
 		flex-direction: column;
 		gap: 0.5rem;
 		margin-top: auto;
+		flex: 0 1 auto;
+		min-height: 0;
+		overflow-y: auto;
 	}
 </style>

@@ -1556,7 +1556,7 @@ impl Core {
             let hub = arguments["hub"].as_str()?.trim();
             return kept.iter().find(|h| h.is(hub)).map(|h| h.name.clone());
         }
-        if name == "task_delegate" {
+        if name == "task_delegate" || name == "widget_save" {
             let hub = arguments["hub"].as_str()?.trim();
             return kept.iter().find(|h| h.is(hub)).map(|h| h.name.clone());
         }

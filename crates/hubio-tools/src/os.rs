@@ -64,7 +64,7 @@ fn check_id(id: &str) -> Result<(), ToolError> {
     Ok(())
 }
 
-/// Les arguments de `os_search`.
+/// The arguments of `os_search`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchArgs {
@@ -96,7 +96,7 @@ impl SearchArgs {
     }
 }
 
-/// Les arguments de `os_related`.
+/// The arguments of `os_related`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelatedArgs {
@@ -119,7 +119,7 @@ impl RelatedArgs {
     }
 }
 
-/// Les arguments de `os_timeline`.
+/// The arguments of `os_timeline`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineArgs {
@@ -166,7 +166,7 @@ impl TimelineArgs {
     }
 }
 
-/// Les arguments de `os_open`.
+/// The arguments of `os_open`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenArgs {

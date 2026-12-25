@@ -673,6 +673,7 @@
 								updated={w.updated_ms}
 								app={w.app}
 								openable={!!w.app}
+								approved={w.approved !== false}
 								onchange={() => void poll()}
 								onopen={(item) => {
 									// Un widget fait par Hubio n'a pas d'app à ouvrir.

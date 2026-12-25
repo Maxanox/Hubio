@@ -24,7 +24,7 @@ pub const DELETE_TOOL: &str = "agent_delete";
 /// choisit).
 pub const NEW_SCOPE: &str = "new";
 
-/// Les arguments de `agent_create`.
+/// The arguments of `agent_create`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentSpec {
@@ -56,7 +56,7 @@ impl AgentSpec {
     }
 }
 
-/// Les arguments de `agent_update` : seuls les champs donnés changent.
+/// The arguments of `agent_update`: only the given fields change.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentChange {
@@ -75,7 +75,7 @@ pub struct AgentChange {
     pub provides: Option<Vec<String>>,
 }
 
-/// Les arguments de `agent_delete`.
+/// The arguments of `agent_delete`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentRef {
