@@ -20,6 +20,8 @@ thiserror.workspace = true
 rusqlite.workspace = true
 anyhow.workspace = true
 url = "2"
+base64 = "0.22"
+imagesize = "0.15"
 ironcalc = "0.9"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 

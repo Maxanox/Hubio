@@ -68,6 +68,9 @@ pub struct AppDraft {
     /// The app shows what it is doing now in Pulse, the centre of the top bar (a timer, music playing, a long task): what it shows, in a few words (e.g. "Focus timer"). The app then calls `pulse.set({...})` from the SDK; the right `pulse:bar:show` is added. Absent: no Pulse activity (a rewrite keeps the app's current one); "" on a rewrite removes it and its right.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pulse: Option<String>,
+    /// On a rewrite, the pictures to keep among those added with app_image_add, by path (e.g. ["img/alfama.jpg"]); the others are removed, [] removes them all. Absent: all are kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_images: Option<Vec<String>>,
 }
 
 /// JSON text, as for `widget_check` (see `widget::card_schema`).
@@ -161,6 +164,16 @@ impl AppDraft {
 
 /// Un chemin de fichier d'app : relatif, segments simples, extension connue.
 pub fn check_path(path: &str) -> Result<(), ToolError> {
+    if path == crate::app_image::CREDITS {
+        return Err(ToolError::Invalid(format!(
+            "{path} is written by the core (see app_image_add)"
+        )));
+    }
+    check_app_path(path, APP_EXTENSIONS)
+}
+
+/// A path in an app, with one of these extensions.
+pub(crate) fn check_app_path(path: &str, extensions: &[&str]) -> Result<(), ToolError> {
     let bad = |why: &str| ToolError::Invalid(format!("path “{path}”: {why}"));
     if path.is_empty() || path.len() > 120 {
         return Err(bad("empty or too long"));
@@ -184,10 +197,10 @@ pub fn check_path(path: &str) -> Result<(), ToolError> {
         return Err(bad("the manifest is written by the core"));
     }
     let ext = path.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
-    if !APP_EXTENSIONS.contains(&ext) {
+    if !extensions.contains(&ext) {
         return Err(bad(&format!(
             "extension refused (allowed: {})",
-            APP_EXTENSIONS.join(", ")
+            extensions.join(", ")
         )));
     }
     Ok(())

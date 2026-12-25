@@ -93,6 +93,31 @@ mêmes garde-fous que les autres apps :
 - **rien d'irréversible** : les outils n'écrasent pas (`fs_save` garde la
   version précédente) et `fs_trash` met à la corbeille au lieu d'effacer.
 
+## Images
+
+Une app n'a pas de réseau et `app_create` n'écrit que du texte : une image
+entre par `app_image_add` (`crates/hubio-tools/src/app_image.rs`), depuis un
+fichier de `~` ou une adresse https.
+
+- **Accord** : `app:<id>:import`, demandé pour chaque image quel que soit le
+  profil de Settings › Safety (seule une exception ajoutée là le lève : ni
+  « Always » ni « For the task », qui vaudraient pour toute image ; un plan
+  approuvé, qui montre chaque image, vaut accord), plus le droit de lire la source (`fs:<fichier>:read` ou `net:<hôte>:read`). La
+  carte dit quelle image, de quel site, sous quelle licence.
+- **Contrôles** : le type vient des octets (PNG, JPEG ou WebP), jamais du nom
+  ni du site, et l'extension doit suivre. 8 Mo et 40 mégapixels par image,
+  24 images et 40 Mo par app. Une app générée seulement.
+- **Web** : c'est `hubio-webd` qui lit l'adresse (jamais la machine ni le
+  réseau local, une redirection vers un autre site se redemande). L'app,
+  elle, ne charge toujours rien du Web.
+- **Source et licence** : gardées dans `image-credits.json`, dans le dossier
+  de l'app, qui peut les afficher ; le panneau des droits les montre aussi.
+  La licence est obligatoire pour le Web (« unknown » si elle n'est pas
+  trouvée). Le cœur garde ce que l'agent déclare, il ne le vérifie pas.
+- **Réécriture** : les images restent ; `keep_images` d'`app_create` en
+  retire. L'ajout d'une image ne se défait pas depuis la liste des
+  changements.
+
 ## Le SDK
 
 Servi par le shell à toutes les pages (code de confiance, compilé dans

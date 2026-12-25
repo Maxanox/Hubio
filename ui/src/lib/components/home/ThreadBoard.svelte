@@ -9,6 +9,7 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { ink } from '#lib/palette.svelte.js';
+	import { asked } from '#lib/hubs.js';
 	import { threadTitle } from '#lib/thread-list.js';
 
 	let {
@@ -107,7 +108,7 @@
 						</button>
 						{#if p}
 							<div class="request">
-								<p title={p.reason}>{p.reason}</p>
+								<p title={asked(p)}>{asked(p)}</p>
 								<div class="flex gap-2">
 									<button class="button yes" onclick={() => onresolve(p.request, 'once')}>
 										<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Allow

@@ -1426,6 +1426,7 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
         Some("hub_create") if some("name") => vec![t("Create the hub "), d(s("name"), 40), t("?")],
         Some("hub_add") if some("target") => vec![t("Put "), name("target"), t(" in a hub?")],
         Some("app_create") if some("name") => vec![t("Create the app "), d(s("name"), 40), t("?")],
+        Some("app_image_add") => vec![t("Add a picture to an app?")],
         Some("agent_create") if some("name") => {
             vec![t("Create the agent "), d(s("name"), 40), t("?")]
         }

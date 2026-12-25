@@ -121,6 +121,35 @@ if it must remember the last result. `widget_shown` in `app_create`'s result
 says whether the widget already has a card; if not, say that it shows once
 the app has run.
 
+## Pictures
+
+An app has no network: an `<img>` with a Web address stays empty, and
+`app_create` writes text only. For something you can draw (an icon, a map, a
+decoration), write an SVG. When the user wants real pictures (a place, their
+own photos), use `app_image_add`:
+
+1. Create the app first, with the pictures already named in its pages
+   (`<img src="img/alfama.jpg" alt="Alfama, seen from the river">`). Read their
+   credits from the app's own `image-credits.json` (a list of `{path, source, page,
+   license, author, width, height}`, absent until there is a picture) and
+   show them, small, near each picture or at the bottom. Hide an image whose
+   file isn't there (`onerror`): the user may say no.
+2. Find the picture. A photo of the user: the path they gave. From the Web:
+   prefer a source that states the licence. Wikimedia Commons lists its
+   pictures, addresses, authors and licences as JSON, with `web_read` on
+   `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=5&gsrsearch=<words>&prop=imageinfo&iiprop=url|mime|extmetadata&iiurlwidth=1280&iiextmetadatafilter=LicenseShortName|Artist`:
+   take `thumburl` (the picture, 1280 pixels wide), `descriptionurl` (its
+   page), `LicenseShortName` and `Artist`.
+3. Call `app_image_add` for each one: `app`, `from`, `to`, `license`,
+   `author`, `page`. The user approves each: ask only for the ones the app
+   shows (a few). Write `license: "unknown"` when you did not find it;
+   never guess, and say it in your answer. If it answers `moved_to`, nothing
+   was added: call it again with that address.
+
+PNG, JPEG or WebP, checked by its bytes, 8 MiB each, 24 per app. Rewriting the
+app keeps its pictures; `keep_images` in `app_create` lists the ones to keep
+when some must go. Say a picture is in the app only when `added` is true.
+
 ## Pulse (the live centre of the top bar)
 
 Pulse shows what is happening now, over any app: a timer counting down,

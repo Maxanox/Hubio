@@ -218,6 +218,9 @@ impl Core {
         let ctx = ToolContext::open(dir)
             .map_err(|e| anyhow::anyhow!("data root {}: {e}", dir.display()))?;
         ctx.booth().set_checker(crate::user_widgets::to_draw);
+        if let Some(apps) = &self.user_apps {
+            ctx.set_apps_dir(apps.clone());
+        }
         self.broker.ctx = Some(Arc::new(ctx));
         self.home_dir = Some(dir.to_path_buf());
         Ok(())
@@ -835,6 +838,9 @@ impl Core {
         } else if name == hubio_tools::widget::SAVE_TOOL {
             // In a hub: the core knows whether the task already works there.
             self.widget_save_required(task, &arguments)
+        } else if name == hubio_tools::app_image::TOOL {
+            // Only a generated app, said before the user is asked.
+            self.app_image_required(&arguments)
         } else if name == hubio_tools::profile::SET_TOOL {
             // What can't be written is refused before the user is asked.
             self.profile_set_required(component, task, &arguments)
@@ -1134,11 +1140,15 @@ impl Core {
         deciding: Capability,
         verdict: crate::policy::Verdict,
     ) -> (Capability, crate::policy::Verdict) {
-        if name != hubio_tools::web::READ_TOOL || !t.labels.untrusted || planned.is_some() {
+        let address = match name {
+            hubio_tools::web::READ_TOOL => &arguments["url"],
+            hubio_tools::app_image::TOOL => &arguments["from"],
+            _ => return (deciding, verdict),
+        };
+        if !t.labels.untrusted || planned.is_some() {
             return (deciding, verdict);
         }
-        let Some(Ok((url, host))) = arguments["url"].as_str().map(hubio_tools::web::web_address)
-        else {
+        let Some(Ok((url, host))) = address.as_str().map(hubio_tools::web::web_address) else {
             return (deciding, verdict);
         };
         if t.web_links.contains(&url) {
@@ -1489,7 +1499,9 @@ impl Core {
         if !is_error
             && matches!(
                 ticket.tool.name(),
-                hubio_tools::web::SEARCH_TOOL | hubio_tools::web::READ_TOOL
+                hubio_tools::web::SEARCH_TOOL
+                    | hubio_tools::web::READ_TOOL
+                    | hubio_tools::app_image::TOOL
             )
             && let Some(t) = self.tasks.get_mut(&ticket.task)
         {

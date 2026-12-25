@@ -115,6 +115,26 @@
 		{/if}
 	</section>
 
+	{#if app.images?.length}
+		<section class="flex flex-col gap-3">
+			<h3 class="title">Pictures</h3>
+			<ul class="rights">
+				{#each app.images as i (i.path)}
+					<li>
+						<img class="picture" src="hubio://app/{app.id}/{i.path}" alt="" />
+						<span class="min-w-0 flex-1 break-words">
+							{i.author ?? i.path.split('/').pop()}
+							<span class="credit">From {i.source}</span>
+							{#if i.license || i.page}
+								<span class="credit">According to the agent: {[i.license, i.page].filter(Boolean).join(' · ')}</span>
+							{/if}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<div class="flex flex-wrap gap-2">
 		{#if !app.approved}
 			<button class="action yes" disabled={busy} onclick={approveAndOpen}>Approve and open</button>
@@ -219,6 +239,18 @@
 		border-radius: var(--hb-radius-md);
 		font-size: var(--hb-text-sm);
 		background: var(--hb-surface);
+	}
+	.picture {
+		flex: none;
+		width: 3.5rem;
+		height: 2.5rem;
+		object-fit: cover;
+		border-radius: var(--hb-radius-sm);
+	}
+	.credit {
+		display: block;
+		font-size: 0.6875rem;
+		color: var(--hb-text-3);
 	}
 	.rights code {
 		font-size: 0.6875rem;

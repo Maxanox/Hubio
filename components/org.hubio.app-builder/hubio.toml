@@ -6,11 +6,16 @@
 # l'utilisateur ne les a pas approuvés depuis l'accueil.
 id = "org.hubio.app-builder"
 name = "App builder"
-version = "0.4.0"
+version = "0.5.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
   "app:*:create",
+  # Pictures for an app (app_image_add): each one waits for the user, then
+  # is copied from their files or from the Web.
+  "app:*:import",
+  "fs:~:read",
+  "net:*:read",
   # Chercher une icône par son sujet (docs/icons.md).
   "widget:*:read",
   "model:local:invoke",
@@ -22,11 +27,12 @@ provides = ["task:create-app"]
 
 [agent]
 tier = "default"
-tools = ["icon_search", "app_catalog", "app_create"]
+tools = ["icon_search", "app_catalog", "app_create", "app_image_add", "web_search", "web_read"]
 plan = "never"
 
 [agent.limits]
-turns = 8
+# Several pictures are several calls.
+turns = 16
 # Une app s'écrit d'un seul appel d'outil (HTML, CSS, JS) : 1024 tokens
 # de sortie n'y suffisent pas.
 output-tokens = 16384

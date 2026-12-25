@@ -3209,10 +3209,12 @@ name = "hubio-tools"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "cap-std",
  "hubio-agent-sandbox",
  "hubio-manifest",
  "hubio-protocol",
+ "imagesize",
  "ironcalc",
  "jsonschema",
  "rusqlite",

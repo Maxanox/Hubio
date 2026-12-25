@@ -33,6 +33,9 @@ pub const SEARCH_CAPABILITY: &str = "net:search:read";
 /// Une recherche essaie plusieurs moteurs : au plus ce temps-là en tout.
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(60);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// An answer at most: text, or a picture in base64 (8 MiB before).
+const MAX_ANSWER: u64 = 1024 * 1024;
+const MAX_IMAGE_ANSWER: u64 = 12 * 1024 * 1024;
 
 /// Settings › Web search, partagé entre le cœur (qui le change) et les
 /// outils (qui le lisent hors verrou).
@@ -68,6 +71,25 @@ impl ToolContext {
         self.web.is_some()
     }
 
+    /// The bytes of a picture, or where its address leads. The caller has
+    /// the right to read this host, and checks the bytes.
+    pub(crate) fn fetch_image(&self, url: &str) -> Result<Fetched, ToolError> {
+        use base64::Engine as _;
+        let r = self.web()?.call_up_to(
+            "fetch_image",
+            json!({"url": url}),
+            READ_TIMEOUT,
+            MAX_IMAGE_ANSWER,
+        )?;
+        if let Some(to) = r["moved_to"].as_str() {
+            return Ok(Fetched::Moved(to.to_owned()));
+        }
+        base64::engine::general_purpose::STANDARD
+            .decode(r["data"].as_str().unwrap_or_default())
+            .map(Fetched::Image)
+            .map_err(|e| ToolError::Failed(format!("unreadable answer from the web service: {e}")))
+    }
+
     fn web(&self) -> Result<&Web, ToolError> {
         self.web.as_ref().ok_or_else(|| {
             ToolError::Failed(
@@ -78,8 +100,31 @@ impl ToolContext {
     }
 }
 
+/// What [`ToolContext::fetch_image`] found.
+pub(crate) enum Fetched {
+    Image(Vec<u8>),
+    /// Another site: its right is another one.
+    Moved(String),
+}
+
+#[cfg(test)]
+pub(crate) fn encode(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 impl Web {
     fn call(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, ToolError> {
+        self.call_up_to(method, params, timeout, MAX_ANSWER)
+    }
+
+    fn call_up_to(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        max: u64,
+    ) -> Result<Value, ToolError> {
         let unreachable = |e: std::io::Error| {
             ToolError::Failed(format!(
                 "the web service (hubio-webd) can't be reached: {e}. Tell the user you can't search the Web right now"
@@ -96,8 +141,7 @@ impl Web {
         line.push('\n');
         stream.write_all(line.as_bytes()).map_err(unreachable)?;
         let mut answer = String::new();
-        // Une réponse tient en quelques dizaines de Ko : au plus 1 Mo.
-        BufReader::new(std::io::Read::take(stream, 1024 * 1024))
+        BufReader::new(std::io::Read::take(stream, max))
             .read_line(&mut answer)
             .map_err(|e| ToolError::Failed(format!("no answer from the web service: {e}")))?;
         let v: Value = serde_json::from_str(&answer).map_err(|e| {

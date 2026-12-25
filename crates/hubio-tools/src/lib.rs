@@ -28,6 +28,7 @@ use serde_json::Value;
 
 pub mod agent;
 pub mod app;
+pub mod app_image;
 pub mod appearance;
 pub mod ask;
 pub mod component;
@@ -217,6 +218,8 @@ pub struct ToolContext {
     docs: std::sync::OnceLock<Arc<doc_store::DocStore>>,
     /// Where widget drafts wait to be drawn, out of sight.
     booth: Arc<widget::Booth>,
+    /// The folder of the generated apps, where `app_image_add` writes.
+    apps: std::sync::OnceLock<std::path::PathBuf>,
 }
 
 /// The user's docs, from their home folder.
@@ -265,12 +268,22 @@ impl ToolContext {
             web: None,
             docs: std::sync::OnceLock::new(),
             booth: Arc::default(),
+            apps: std::sync::OnceLock::new(),
         })
     }
 
     /// Branche la base des documents (une seule fois).
     pub fn set_docs(&self, store: Arc<doc_store::DocStore>) {
         let _ = self.docs.set(store);
+    }
+
+    /// Says where the generated apps are (once).
+    pub fn set_apps_dir(&self, dir: std::path::PathBuf) {
+        let _ = self.apps.set(dir);
+    }
+
+    pub(crate) fn apps_dir(&self) -> Option<&Path> {
+        self.apps.get().map(std::path::PathBuf::as_path)
     }
 
     pub fn booth(&self) -> &Arc<widget::Booth> {
@@ -459,6 +472,7 @@ impl Registry {
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));
         registry.add(Arc::new(os::OsTimeline));
+        registry.add(Arc::new(app_image::AppImageAdd));
         registry.add(Arc::new(web::WebSearch));
         registry.add(Arc::new(web::WebRead));
         for tool in shell::tools() {

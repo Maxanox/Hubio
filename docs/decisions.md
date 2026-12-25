@@ -956,6 +956,15 @@ avant le prototype ».
     de sa taille, jamais de son contenu. Voir [hubs.md](hubs.md) et
     [widgets.md](widgets.md).
 
+83. **Des images dans une app, copiées par un agent après accord**
+    (Maxence, 25 décembre 2026) : depuis ses fichiers ou le Web, avec son
+    accord à chaque image (`app:<id>:import`, demandé quel que soit le
+    profil, sauf exception choisie). L'app n'a toujours aucun réseau :
+    `hubio-webd` va chercher l'image, le cœur vérifie ce qu'elle est
+    vraiment (PNG, JPEG, WebP), sa taille, et garde sa source et sa licence.
+    Écarté : ouvrir les images distantes aux apps (chaque affichage serait
+    une sortie). Voir [apps-generees.md](apps-generees.md#images).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

@@ -198,6 +198,8 @@ export function canAlways(p: PendingRequest): boolean {
     p.tool !== "plan_propose" &&
     !caps.some((c) => c.split(":").slice(1).join(":").includes("*")) &&
     p.tool !== "hub_attach_task" &&
+    // Its right names the app, not the picture: yes to one, not to all.
+    p.tool !== "app_image_add" &&
     p.capability !== "model:cloud:private" &&
     !caps.some((c) => c.startsWith("memory:") || c.endsWith(":attach") || (c.startsWith("hub:") && c.endsWith(":update") && p.component !== "org.hubio.assistant"))
   );
@@ -401,6 +403,8 @@ export interface AppInfo {
   web?: string | null;
   /** Montre son activité dans Pulse (table [pulse]) : son étiquette. */
   pulse?: string | null;
+  /** The pictures an agent copied into it, with where they come from. */
+  images?: { path: string; source: string; page?: string; license?: string; author?: string }[];
 }
 
 /** Une écriture d'un agent qu'on peut défaire (`list_changes`). */

@@ -194,6 +194,8 @@ pub struct Options {
     /// `www.` près) : une page lue par un agent ne l'emmène pas ailleurs
     /// que là où il a le droit d'aller ([`FetchError::Moved`] sinon).
     pub same_site: bool,
+    /// Another limit than [`MAX_BODY`] (a picture).
+    pub max_body: Option<usize>,
 }
 
 /// Deux hôtes du même site : égaux, au `www.` près.
@@ -254,7 +256,7 @@ async fn get_inner(mut url: Url, options: &Options) -> Result<Page, FetchError> 
             .get("content-encoding")
             .is_some_and(|e| e.eq_ignore_ascii_case("gzip") || e.eq_ignore_ascii_case("x-gzip"))
         {
-            gunzip(&body)?
+            gunzip(&body, options.max_body.unwrap_or(MAX_BODY))?
         } else {
             body
         };
@@ -270,17 +272,17 @@ async fn get_inner(mut url: Url, options: &Options) -> Result<Page, FetchError> 
     )))
 }
 
-fn gunzip(body: &[u8]) -> Result<Vec<u8>, FetchError> {
+fn gunzip(body: &[u8], max: usize) -> Result<Vec<u8>, FetchError> {
     use std::io::Read;
     let mut out = Vec::new();
     flate2::read::GzDecoder::new(body)
-        .take(MAX_BODY as u64 + 1)
+        .take(max as u64 + 1)
         .read_to_end(&mut out)
         .map_err(|e| FetchError::Network(format!("unreadable compressed page: {e}")))?;
-    if out.len() > MAX_BODY {
+    if out.len() > max {
         return Err(FetchError::Refused(format!(
             "the page is larger than {} MB",
-            MAX_BODY / (1024 * 1024)
+            max / (1024 * 1024)
         )));
     }
     Ok(out)
@@ -366,7 +368,8 @@ async fn once(
                 .iter()
                 .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
                 .collect();
-            let body = Limited::new(response.into_body(), MAX_BODY)
+            let max = options.max_body.unwrap_or(MAX_BODY);
+            let body = Limited::new(response.into_body(), max)
                 .collect()
                 .await
                 .map(|b| b.to_bytes().to_vec())
@@ -376,7 +379,7 @@ async fn once(
                     {
                         Err(FetchError::Refused(format!(
                             "the page is larger than {} MB",
-                            MAX_BODY / (1024 * 1024)
+                            max / (1024 * 1024)
                         )))
                     } else {
                         Err(FetchError::Network(format!("{host}: {e}")))
@@ -458,5 +461,35 @@ mod tests {
     fn www_is_the_same_site() {
         assert!(same_site("www.example.org", "example.org"));
         assert!(!same_site("example.org", "evil.org"));
+    }
+
+    /// A picture may be larger than a page, up to its own limit.
+    #[tokio::test]
+    async fn a_picture_has_its_own_limit() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let _ = s.read(&mut [0; 4096]).await;
+                    let body = vec![7u8; MAX_BODY + 10];
+                    let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
+                    let _ = s.write_all(head.as_bytes()).await;
+                    let _ = s.write_all(&body).await;
+                });
+            }
+        });
+        let url = Url::parse(&format!("http://127.0.0.1:{port}/a.png")).unwrap();
+        let get_up_to = async |max_body| {
+            let options = Options {
+                allow_local: true,
+                max_body,
+                ..Default::default()
+            };
+            get(&url, &options).await.map(|p| p.body.len())
+        };
+        assert!(matches!(get_up_to(None).await, Err(FetchError::Refused(_))));
+        assert_eq!(get_up_to(Some(MAX_BODY * 2)).await.unwrap(), MAX_BODY + 10);
     }
 }

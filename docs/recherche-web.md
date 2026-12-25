@@ -30,6 +30,10 @@ directement, un par défaut, une liste à choisir dans les réglages.
   du réseau local (résolue, puis vérifiée avant la connexion), ni autre
   chose que http(s), ni une adresse avec identifiants.
 
+- **Prendre une image** (`app_image_add`, pour une app générée) : https
+  seulement, 8 Mo au plus, mêmes règles d'adresse et de redirection. Voir
+  [apps-generees.md](apps-generees.md#images).
+
 ## Moteurs (Settings › Web search)
 
 Dans l'ordre de repli : DuckDuckGo (défaut : sa page HTML est simple et
