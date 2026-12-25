@@ -52,7 +52,7 @@ use winit::platform::wayland::WindowAttributesExtWayland as WaylandAttributes;
 use winit::platform::x11::EventLoopBuilderExtX11;
 use winit::platform::x11::WindowAttributesExtX11 as X11Attributes;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorIcon, Window, WindowId};
 
 use super::UiEngine;
 use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
@@ -361,8 +361,9 @@ struct State {
     /// la zone des apps (la barre d'intention d'un hub) lui rend le clavier
     /// sans cacher l'app.
     clicked: Cell<Option<(Target, Option<u64>)>>,
-    /// La page sous la souris au dernier mouvement.
-    hovered: Cell<Target>,
+    /// The page under the pointer at its last move.
+    /// Shared with the views, which tell the cursor they want.
+    hovered: Rc<Cell<Target>>,
     modifiers: Cell<ModifiersState>,
     /// Les touches de raccourci appuyées, dont on retient aussi le relâchement.
     suppressed: RefCell<Vec<winit::keyboard::PhysicalKey>>,
@@ -383,6 +384,8 @@ struct State {
 /// la boucle.
 struct ViewDelegate {
     bridge: Arc<Bridge>,
+    /// The page under the pointer: only that one chooses the cursor.
+    hovered: Rc<Cell<Target>>,
     /// Pour redessiner à chaque nouvelle image (faible : la fenêtre doit
     /// disparaître après Servo).
     window: std::rc::Weak<Window>,
@@ -592,6 +595,7 @@ impl State {
                     };
                     let delegate = ViewDelegate {
                         bridge,
+                        hovered: Rc::clone(&self.hovered),
                         window: Rc::downgrade(&self.window),
                         view: Some(view.id),
                         views: Some(Arc::clone(&views)),
@@ -649,6 +653,7 @@ impl State {
                     };
                     let delegate = ViewDelegate {
                         bridge: Arc::new(bridge),
+                        hovered: Rc::clone(&self.hovered),
                         window: Rc::downgrade(&self.window),
                         view: Some(id),
                         views: Some(Arc::clone(&views)),
@@ -936,6 +941,7 @@ impl State {
         );
         let delegate = ViewDelegate {
             bridge: Arc::clone(&self.bridge),
+            hovered: Rc::clone(&self.hovered),
             window: Rc::downgrade(&self.window),
             view: None,
             views: self.views.clone(),
@@ -1274,6 +1280,20 @@ impl State {
         }
     }
 
+    /// The pointer went over another page: its cursor replaces the last one.
+    fn show_cursor_of(&self, target: Target) {
+        let cursor = match target {
+            Target::Home => self.home.borrow().as_ref().map(|v| v.webview.cursor()),
+            Target::App(id) => {
+                let apps = self.apps.borrow();
+                apps.iter()
+                    .find(|(app, _)| *app == id)
+                    .map(|(_, v)| v.webview.cursor())
+            }
+        };
+        show_cursor(&self.window, cursor.unwrap_or_default());
+    }
+
     /// La page sous le point `p` (en pixels de la fenêtre), et le point dans
     /// cette page.
     fn target_at(&self, p: DevicePoint) -> (Target, DevicePoint) {
@@ -1530,6 +1550,7 @@ impl State {
                 // La page quittée l'apprend (sinon son survol reste collé).
                 let previous = self.hovered.replace(target);
                 if previous != target {
+                    self.show_cursor_of(target);
                     self.send_to(
                         previous,
                         InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
@@ -1892,6 +1913,58 @@ macro_rules! track {
     }};
 }
 
+/// Puts on the window the cursor a page asks for (a hand on a link, a bar on
+/// text).
+fn show_cursor(window: &Window, cursor: servo::Cursor) {
+    let icon = cursor_icon(cursor);
+    if let Some(icon) = icon {
+        window.set_cursor(icon);
+    }
+    window.set_cursor_visible(icon.is_some());
+}
+
+/// The same cursor for winit; `None` when the page hides it.
+fn cursor_icon(cursor: servo::Cursor) -> Option<CursorIcon> {
+    use servo::Cursor;
+    Some(match cursor {
+        Cursor::None => return None,
+        Cursor::Default => CursorIcon::Default,
+        Cursor::Pointer => CursorIcon::Pointer,
+        Cursor::ContextMenu => CursorIcon::ContextMenu,
+        Cursor::Help => CursorIcon::Help,
+        Cursor::Progress => CursorIcon::Progress,
+        Cursor::Wait => CursorIcon::Wait,
+        Cursor::Cell => CursorIcon::Cell,
+        Cursor::Crosshair => CursorIcon::Crosshair,
+        Cursor::Text => CursorIcon::Text,
+        Cursor::VerticalText => CursorIcon::VerticalText,
+        Cursor::Alias => CursorIcon::Alias,
+        Cursor::Copy => CursorIcon::Copy,
+        Cursor::Move => CursorIcon::Move,
+        Cursor::NoDrop => CursorIcon::NoDrop,
+        Cursor::NotAllowed => CursorIcon::NotAllowed,
+        Cursor::Grab => CursorIcon::Grab,
+        Cursor::Grabbing => CursorIcon::Grabbing,
+        Cursor::EResize => CursorIcon::EResize,
+        Cursor::NResize => CursorIcon::NResize,
+        Cursor::NeResize => CursorIcon::NeResize,
+        Cursor::NwResize => CursorIcon::NwResize,
+        Cursor::SResize => CursorIcon::SResize,
+        Cursor::SeResize => CursorIcon::SeResize,
+        Cursor::SwResize => CursorIcon::SwResize,
+        Cursor::WResize => CursorIcon::WResize,
+        Cursor::EwResize => CursorIcon::EwResize,
+        Cursor::NsResize => CursorIcon::NsResize,
+        Cursor::NeswResize => CursorIcon::NeswResize,
+        Cursor::NwseResize => CursorIcon::NwseResize,
+        Cursor::ColResize => CursorIcon::ColResize,
+        Cursor::RowResize => CursorIcon::RowResize,
+        Cursor::AllScroll => CursorIcon::AllScroll,
+        Cursor::ZoomIn => CursorIcon::ZoomIn,
+        Cursor::ZoomOut => CursorIcon::ZoomOut,
+    })
+}
+
 impl WebViewDelegate for ViewDelegate {
     /// La console des pages (`console.log`, erreurs JS) sur la sortie
     /// d'erreur, avec `HUBIO_CONSOLE=1` : sans outils de développement dans
@@ -1941,6 +2014,15 @@ impl WebViewDelegate for ViewDelegate {
                 v.pending = None;
             }
         });
+    }
+
+    fn notify_cursor_changed(&self, _: WebView, cursor: servo::Cursor) {
+        let me = self.view.map_or(Target::Home, Target::App);
+        if self.hovered.get() == me
+            && let Some(window) = self.window.upgrade()
+        {
+            show_cursor(&window, cursor);
+        }
     }
 
     fn notify_new_frame_ready(&self, _: WebView) {
@@ -2134,6 +2216,11 @@ impl ApplicationHandler<WakerEvent> for App {
             let window = event_loop
                 .create_window(attributes)
                 .map_err(|e| format!("cannot create the window: {e}"))?;
+            // On X11, winit gives a new window no cursor of its own: it has
+            // the one of the desktop, and there may be none (WSLg). Showing
+            // it again is what sets the arrow.
+            window.set_cursor_visible(false);
+            window.set_cursor_visible(true);
             let handle = window
                 .window_handle()
                 .map_err(|e| format!("window unusable: {e}"))?;
@@ -2282,7 +2369,7 @@ impl ApplicationHandler<WakerEvent> for App {
             cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
             grab: Cell::new(None),
             clicked: Cell::new(None),
-            hovered: Cell::new(Target::Home),
+            hovered: Rc::new(Cell::new(Target::Home)),
             modifiers: Cell::new(ModifiersState::empty()),
             suppressed: RefCell::new(Vec::new()),
             super_alone: Cell::new(false),
@@ -2293,6 +2380,7 @@ impl ApplicationHandler<WakerEvent> for App {
         });
         let delegate = ViewDelegate {
             bridge: Arc::clone(bridge),
+            hovered: Rc::clone(&state.hovered),
             window: Rc::downgrade(&state.window),
             view: None,
             views,
