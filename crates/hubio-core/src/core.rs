@@ -591,6 +591,12 @@ fn is_attach(capability: &Capability) -> bool {
     capability.kind() == "hub" && capability.action() == "attach"
 }
 
+/// A picture for an app: the right names the app, not the picture. A broad
+/// yes to one would be a yes to any other.
+fn is_picture(capability: &Capability) -> bool {
+    capability.kind() == "app" && capability.action() == "import"
+}
+
 pub(crate) fn budget_reason(dim: Dimension) -> String {
     format!("task budget used up ({})", dim.label())
 }
@@ -2554,7 +2560,11 @@ impl Core {
                 g.covers(capability)
             }
         };
-        if verdict.decision != Decision::Ask || is_attach(capability) || files_in_hub {
+        if verdict.decision != Decision::Ask
+            || is_attach(capability)
+            || is_picture(capability)
+            || files_in_hub
+        {
             verdict
         } else if t.grants.iter().any(covers) {
             Verdict {
@@ -2823,7 +2833,11 @@ impl Core {
         // `web_read` d'une tâche non fiable : la carte vient de l'adresse
         // composée par l'agent, jugée comme un envoi (voir
         // `harden_web_link`).
-        if pending.labels.untrusted && pending.tool.as_deref() == Some(hubio_tools::web::READ_TOOL)
+        // A picture from the Web, the same.
+        let web_picture = pending.tool.as_deref() == Some(hubio_tools::app_image::TOOL)
+            && pending.capabilities.iter().any(|c| c.kind() == "net");
+        if pending.labels.untrusted
+            && (web_picture || pending.tool.as_deref() == Some(hubio_tools::web::READ_TOOL))
         {
             return true;
         }
@@ -2957,7 +2971,7 @@ impl Core {
                     .capabilities
                     .iter()
                     .chain([&pending.capability])
-                    .any(|c| is_attach(c) || c.kind() == "memory"),
+                    .any(|c| is_attach(c) || is_picture(c) || c.kind() == "memory"),
                 "this approval is given each time"
             );
             anyhow::ensure!(
@@ -3007,12 +3021,18 @@ impl Core {
                     .capabilities
                     .iter()
                     .chain([&pending.capability])
-                    .any(is_attach),
-                "attaching to a hub is approved once"
+                    .any(|c| is_attach(c) || is_picture(c)),
+                "this is approved once"
             );
             anyhow::ensure!(
                 pending.capability.to_string() != CLOUD_PRIVATE,
                 "sending a private task to the cloud is approved for that task only"
+            );
+        }
+        if decision == Resolution::ForTask {
+            anyhow::ensure!(
+                !pending.capabilities.iter().any(is_picture),
+                "each picture is approved once"
             );
         }
         let task = self.task(pending.task)?;

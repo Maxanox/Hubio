@@ -33,7 +33,8 @@ const TOOLS: Record<string, string> = {
 	profile_read: 'Reading your profile',
 	web_form_offer: 'Looking at the form',
 	web_search: 'Searching the Web',
-	web_read: 'Reading a web page'
+	web_read: 'Reading a web page',
+	app_image_add: 'Adding a picture to an app'
 };
 
 /** L'activité en cours d'une tâche vivante, en quelques mots. */
@@ -152,7 +153,8 @@ const PAST: Record<string, string> = {
 	profile_read: 'Read your profile',
 	web_form_offer: 'Offered to fill the form',
 	web_search: 'Searched the Web',
-	web_read: 'Read a web page'
+	web_read: 'Read a web page',
+	app_image_add: 'Added a picture to an app'
 };
 
 /** Les arguments qui disent sur quoi porte un appel, dans l'ordre où les chercher. */

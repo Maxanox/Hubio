@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::{ReadRequest, SearchRequest};
+use crate::{ImageRequest, ReadRequest, SearchRequest};
 
 /// Taille maximale d'une requête.
 const MAX_REQUEST: usize = 64 * 1024;
@@ -19,6 +19,7 @@ enum Call {
     Ping,
     Search(SearchRequest),
     Read(ReadRequest),
+    FetchImage(ImageRequest),
 }
 
 /// Répond à une requête (une ligne JSON).
@@ -56,6 +57,19 @@ pub async fn answer(line: &str) -> Value {
                     page.text.chars().count()
                 );
                 json!({"ok": true, "result": page})
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        Call::FetchImage(r) => match crate::fetch_image(&r).await {
+            Ok(image) => {
+                eprintln!(
+                    "hubio-webd: picture from {}",
+                    url::Url::parse(&r.url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_owned))
+                        .unwrap_or_default()
+                );
+                json!({"ok": true, "result": image})
             }
             Err(e) => json!({"ok": false, "error": e}),
         },

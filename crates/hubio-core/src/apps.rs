@@ -150,6 +150,9 @@ impl Core {
             }),
             Err(_) => AppGrants::default(),
         };
+        if let Some(ctx) = &self.broker.ctx {
+            ctx.set_apps_dir(dir.clone());
+        }
         self.user_apps = Some(dir);
         Ok(n)
     }
@@ -256,6 +259,8 @@ impl Core {
             "preview": manifest.preview.as_ref().map(|p| &p.label),
             // Montre son activité dans Pulse (table [pulse]).
             "pulse": manifest.pulse.as_ref().map(|p| &p.label),
+            // Its pictures, with their source and licence.
+            "images": self.app_images(id),
         })
     }
 
@@ -460,7 +465,13 @@ impl Core {
                     })
                     .map(|c| c.id.as_str())
                     .collect();
-                json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities, "hubs": hubs, "preview": m.preview.as_ref().map(|p| &p.label), "pulse": m.pulse.as_ref().map(|p| &p.label)})
+                // The agents need no path of the user's files.
+                let images: Vec<Value> = self
+                    .app_images(&m.id)
+                    .iter()
+                    .map(|i| json!({"path": i.path, "license": i.license, "author": i.author}))
+                    .collect();
+                json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities, "hubs": hubs, "images": images, "preview": m.preview.as_ref().map(|p| &p.label), "pulse": m.pulse.as_ref().map(|p| &p.label)})
             })
             .collect();
         json!({
@@ -481,9 +492,43 @@ impl Core {
                 "index:app:write": "make the app's own items findable from the OS search (hubio.index: put(key, {title, text}), remove(key), clear(); write-only, 5000 items; put them again when the app starts)",
             },
             "apps": apps,
+            "images": "an app can't load a picture from the Web, and app_create writes text only. To give it one: create the app with <img src=\"img/name.jpg\"> in its pages, then call app_image_add for each picture (a file of the user or an https address, with its licence; the user approves each). It lands at that path, stays when the app is rewritten, and the app reads the credits in its image-credits.json to show them.",
             "pulse": "an app that does something over time (a timer, music or a video playing, a long task with progress) shows it in Pulse, the live centre of the top bar: give app_create a `pulse` (e.g. \"Focus timer\"; the right is added and the user approves it) and call `pulse.set({title, value, caption, progress, ends_at, playing, controls})` from the SDK when it starts or changes (not every second: `ends_at` lets Pulse count down), `pulse.onControl(fn)` for its buttons (play, pause, previous, next, stop, open), `pulse.done({title})` when it finishes, `pulse.clear()` when it stops. `apps[].pulse` says which apps already do.",
             "preview": "an app can publish a widget, shown in the hubs' overviews and on the Home (give every app that has something worth a glance one, and say so to the user): give app_create a `preview` (what the widget shows, e.g. \"Last score\") and call `widget.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start, before any call that needs a right. No right needed. Give app_create a first `widget` card too, so that it shows something before the app has run. `apps[].preview` is what the app's widget shows, if any.",
         })
+    }
+
+    /// The rights `app_image_add` needs, for a generated app only.
+    pub(crate) fn app_image_required(
+        &self,
+        arguments: &Value,
+    ) -> Result<Vec<Capability>, ToolError> {
+        let a = hubio_tools::app_image::ImageArgs::parse(arguments)?;
+        let known = a.app.parse::<ComponentId>().is_ok_and(|id| {
+            self.is_user_app(&id) && self.origin_of(&id) != crate::agents::Origin::External
+        });
+        if !known {
+            return Err(ToolError::Invalid(format!(
+                "{} is not a generated app: create it first with app_create",
+                a.app
+            )));
+        }
+        self.broker
+            .registry
+            .get(hubio_tools::app_image::TOOL)
+            .expect("in the registry")
+            .required(arguments)
+    }
+
+    /// The pictures of a generated app, with their source and licence.
+    fn app_images(&self, id: &ComponentId) -> Vec<hubio_tools::app_image::Credit> {
+        if !self.is_user_app(id) {
+            return Vec::new();
+        }
+        self.component_dirs
+            .get(id)
+            .and_then(|d| hubio_tools::app_image::credits(d).ok())
+            .unwrap_or_default()
     }
 
     /// Exécute `app_create` pour l'agent `caller`, dans la tâche `task`.
@@ -787,6 +832,29 @@ fn write_app(
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(path, &f.content)?;
+    }
+    // Its pictures stay, but for those the draft leaves out.
+    let _writing = hubio_tools::app_image::writing();
+    let mut images =
+        hubio_tools::app_image::credits(&target).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    if let Some(keep) = &draft.keep_images {
+        if let Some(lost) = keep.iter().find(|k| images.iter().all(|i| &i.path != *k)) {
+            anyhow::bail!("keep_images: the app has no picture {lost}");
+        }
+        images.retain(|i| keep.contains(&i.path));
+    }
+    for image in &images {
+        let path = tmp.join(&image.path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(target.join(&image.path), path)?;
+    }
+    if !images.is_empty() {
+        std::fs::write(
+            tmp.join(hubio_tools::app_image::CREDITS),
+            serde_json::to_vec_pretty(&images)?,
+        )?;
     }
     restrict(&tmp)?;
     if target.exists() {
@@ -1191,6 +1259,83 @@ mod tests {
         d["app"] = json!(app);
         let out = create(&mut f.core, d).unwrap();
         assert_eq!(out["widget_shown"], true, "{out}");
+    }
+
+    /// A picture is asked for, whatever the profile, then stays when the app
+    /// is rewritten, until the draft leaves it out.
+    #[test]
+    fn a_picture_waits_for_the_user_and_survives_a_rewrite() {
+        let mut f = fixture();
+        f.core.set_home(f.home.path()).unwrap();
+        // A PNG header: 40 × 30.
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend([0, 0, 0, 40, 0, 0, 0, 30, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        std::fs::write(f.home.path().join("Downloads/a.png"), &png).unwrap();
+        ok(
+            &mut f.core,
+            json!({"method": "set_safety", "params": {"profile": "open"}}),
+        );
+        let task = ok(
+            &mut f.core,
+            json!({"method": "create_task", "params": {"description": "Lisbon", "budget": 5, "agent": "org.hubio.app-builder"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let app = create(&mut f.core, draft()).unwrap()["app"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let add = |core: &mut Core, app: &str, op: &str| {
+            let r = core.handle_as(
+                &Peer::Agent(builder()),
+                serde_json::from_value(json!({"method": "call_tool", "params": {
+                    "task": task, "op": op, "name": "app_image_add", "reason": "a picture",
+                    "arguments": {"app": app, "from": "~/Downloads/a.png", "to": "img/a.png"}}}))
+                .unwrap(),
+            );
+            serde_json::to_value(r.result.unwrap()).unwrap()
+        };
+        // Only a generated app takes one: said before the user is asked.
+        for other in ["org.hubio.docs", "user.nothing"] {
+            let r = add(&mut f.core, other, other);
+            assert!(r.to_string().contains("not a generated app"), "{r}");
+        }
+        let r = add(&mut f.core, &app, "1");
+        assert_eq!(r["status"], "pending", "{r}");
+        // A yes for one picture, not for all those to come.
+        let always = call(
+            &mut f.core,
+            json!({"method": "resolve", "params": {"request": r["request"], "decision": "always"}}),
+        );
+        assert!(!always.ok);
+        let task_wide = call(
+            &mut f.core,
+            json!({"method": "resolve", "params": {"request": r["request"], "decision": "for_task"}}),
+        );
+        assert!(!task_wide.ok);
+        ok(
+            &mut f.core,
+            json!({"method": "resolve", "params": {"request": r["request"], "approve": true}}),
+        );
+        let r = add(&mut f.core, &app, "1");
+        assert_eq!(r["status"], "done", "{r}");
+        let file = f.apps.path().join(&app).join("img/a.png");
+        assert_eq!(std::fs::read(&file).unwrap(), png);
+
+        let mut d = draft();
+        d["app"] = json!(app);
+        create(&mut f.core, d.clone()).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), png);
+        let apps = ok(&mut f.core, json!({"method": "list_apps"}));
+        let view = apps.as_array().unwrap().iter().find(|a| a["id"] == app);
+        assert_eq!(view.unwrap()["images"][0]["source"], "~/Downloads/a.png");
+
+        d["keep_images"] = json!(["img/b.png"]);
+        assert!(create(&mut f.core, d.clone()).is_err());
+        assert!(file.exists());
+        d["keep_images"] = json!([]);
+        create(&mut f.core, d).unwrap();
+        assert!(!file.exists());
     }
 
     /// Une app créée dans un thread d'un hub va dans ce hub, et dans sa vue

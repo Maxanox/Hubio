@@ -162,6 +162,7 @@ async fn search_one(
         allow_local: engine == Engine::Searxng,
         accept: (engine == Engine::Searxng).then(|| "application/json".into()),
         same_site: false,
+        max_body: None,
     };
     let page = http::get(&url, &options).await.map_err(|e| e.to_string())?;
     let body = page.text();
@@ -210,6 +211,57 @@ fn searxng_json(body: &str, limit: usize) -> Result<Vec<Hit>, String> {
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// A picture at most.
+pub const MAX_IMAGE: usize = 8 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageRequest {
+    pub url: String,
+}
+
+/// The bytes of a picture, not looked at: the core checks what they are.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ImageResult {
+    /// In base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    /// Another site: nothing is read, as for [`ReadResult::moved_to`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<String>,
+}
+
+/// Fetches a picture (https only).
+pub async fn fetch_image(request: &ImageRequest) -> Result<ImageResult, String> {
+    use base64::Engine as _;
+    let url = Url::parse(request.url.trim()).map_err(|e| format!("bad address: {e}"))?;
+    if url.scheme() != "https" {
+        return Err("only https addresses are read for a picture".into());
+    }
+    let options = http::Options {
+        accept: Some("image/webp,image/png,image/jpeg".into()),
+        same_site: true,
+        max_body: Some(MAX_IMAGE),
+        ..Default::default()
+    };
+    let page = match http::get(&url, &options).await {
+        Ok(page) => page,
+        Err(http::FetchError::Moved(to)) => {
+            return Ok(ImageResult {
+                moved_to: Some(to.to_string()),
+                ..Default::default()
+            });
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    if page.status >= 400 {
+        return Err(format!("the site answered HTTP {}", page.status));
+    }
+    Ok(ImageResult {
+        data: Some(base64::engine::general_purpose::STANDARD.encode(&page.body)),
+        moved_to: None,
+    })
 }
 
 /// Lit une page et rend son texte principal.

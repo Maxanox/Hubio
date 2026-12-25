@@ -377,6 +377,16 @@ export function proposal(p: PendingRequest): string {
 			return 'Delete an agent';
 		case 'app_create':
 			return s('name') ? `Create the app ${s('name')}` : 'Create an app';
+		case 'app_image_add': {
+			// The site or the file: what the user says yes to.
+			const from = s('from');
+			const web = /^https:\/\/([^/?#]+)/.exec(from);
+			if (!web) return from.startsWith('~/') ? `Add ${from} to the app ${s('app')}` : `Add a picture to the app ${s('app')}`;
+			// The task read untrusted content: the whole address, which could
+			// carry something out.
+			const what = p.label_card ? from : `${name(from.split(/[?#]/)[0])} from ${web[1]}`;
+			return `Add ${what} to the app ${s('app')} (licence according to the agent: ${s('license') || 'unknown'})`;
+		}
 		case 'component_install':
 			return 'Install a component';
 		case 'component_delete':
@@ -404,6 +414,11 @@ export function proposal(p: PendingRequest): string {
 			return p.reason;
 	}
 }
+
+/** What the user says yes to, on a short card: the agent's words, but for a
+ *  picture, where only its source and licence count. */
+export const asked = (p: PendingRequest): string =>
+	p.tool === 'app_image_add' ? proposal(p) : p.reason || proposal(p) || p.capability;
 
 /** Une durée relative courte : « 14:36 », « hier », « 3 déc. ». */
 export function when(ms: number | undefined, now = new Date()): string {

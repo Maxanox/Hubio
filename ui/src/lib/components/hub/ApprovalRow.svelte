@@ -32,7 +32,8 @@
 	// « Dans ce hub » : refusé par le cœur pour un plan, un rattachement et
 	// une carte posée par une étiquette (contenu non fiable…).
 	const forTheHub = $derived(
-		inHub && !request.label_card && request.tool !== 'plan_propose' && request.tool !== 'hub_attach_task'
+		inHub && !request.label_card && request.tool !== 'plan_propose' && request.tool !== 'hub_attach_task' &&
+			request.tool !== 'app_image_add'
 	);
 	// « Always » : une exception pour cet agent et cette action exacte.
 	const always = $derived(canAlways(request));
@@ -68,7 +69,7 @@
 <div class="approval" role="group" aria-label="Approval needed: {what}">
 	<span class="word">{label}</span>
 	<span class="text">
-		<span class="what" title={request.reason}>{what}</span>
+		<span class="what" class:whole={request.tool === 'app_image_add'} title={request.reason}>{what}</span>
 		<span class="who">
 			{agentName(request.component) ?? request.component}
 			{#if request.labels?.untrusted}
@@ -126,9 +127,14 @@
 		font-size: var(--hb-text-sm);
 		font-weight: 500;
 		color: var(--hb-text);
+		/* What the user says yes to: three lines, not one cut short. */
+		line-height: 1.35;
+		max-height: 4.05em;
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+	}
+	.what.whole {
+		max-height: none;
 	}
 	.who {
 		font-size: var(--hb-text-xs);
