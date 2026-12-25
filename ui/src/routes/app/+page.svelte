@@ -11,6 +11,7 @@
 	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { memo } from '#lib/memo.js';
+	import AppRights from '#lib/components/home/AppRights.svelte';
 
 	const id = $derived(params().get('id') ?? '');
 
@@ -21,6 +22,8 @@
 	// passerait un instant pour cachée.
 	let windows: WindowInfo[] = $state([]);
 	let error = $state('');
+	/** The core said the app's rights are not all granted (memo may be old). */
+	let toApprove = $state(false);
 	let launch = 0;
 
 	const view = $derived(findView(windows, id));
@@ -89,7 +92,9 @@
 			.then((a) => {
 				app = a.find((x) => x.id === id) ?? null;
 				if (!app) error = `Unknown app: ${id}`;
-				else if (!app.approved) goto(resolve('/apps'));
+				toApprove = !!app && !app.approved;
+				// Another app in front would hide its rights.
+				if (toApprove) shell.home().catch(() => {});
 				return !!app?.approved;
 			})
 			.catch((e) => {
@@ -113,6 +118,8 @@
 		<main class="zone" bind:this={zone}>
 			{#if error}
 				<p class="hb-error">{error}</p>
+			{:else if app && toApprove}
+				<p class="hb-hint">{app.name} waits for your approval.</p>
 			{:else if session.modal}
 				<!-- Hubio est ouvert par-dessus : l'app revient quand il se ferme. -->
 				<p class="hb-hint">{app?.name ?? id}</p>
@@ -127,6 +134,21 @@
 		</main>
 	</div>
 </div>
+
+{#if app && toApprove}
+	<!-- Opened from a widget, Pulse, a link…: its rights first, as in Apps. -->
+	<AppRights
+		{app}
+		agentName={session.name}
+		onclose={() => goto(resolve('/apps'))}
+		onopen={(a) => {
+			app = a;
+			toApprove = false;
+			open();
+		}}
+		onchange={() => {}}
+	/>
+{/if}
 
 <style>
 	.page {

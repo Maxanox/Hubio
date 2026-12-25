@@ -62,3 +62,5 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      # Dans le Chrome du runner, contre un faux cœur (ui/e2e).
+      - run: npm test

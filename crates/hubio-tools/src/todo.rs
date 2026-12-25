@@ -53,9 +53,9 @@ fn status_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     })
 }
 
-/// Les arguments de `todo_write` : la liste entière, qui remplace la
-/// précédente. Une conversation peut en avoir plusieurs (`new`), et une
-/// réponse peut reprendre celle d'une réponse d'avant (`list`).
+/// The arguments of `todo_write`: the whole list, which replaces the one
+/// before. A conversation can have several (`new`), and a reply can take up
+/// the list of an earlier one (`list`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Todo {

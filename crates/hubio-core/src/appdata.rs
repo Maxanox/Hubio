@@ -517,9 +517,7 @@ impl Core {
                 .get(app)
                 .is_some_and(|m| m.capabilities.iter().any(|c| c.covers(&right)));
             let error = if declared && self.is_user_app(app) {
-                format!(
-                    "{app}: right {right} not approved yet; approve the app's rights from the home screen"
-                )
+                format!("{app}: right {right} not approved yet; approve them in Apps")
             } else {
                 format!("{app} didn't declare {right} in its hubio.toml")
             };

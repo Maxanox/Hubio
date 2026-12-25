@@ -308,8 +308,8 @@ demande (« mets sur mon Home mes dépenses du mois »).
     juste mais terne (pas de thème, que des mots, pas de héros, pas de
     vue S, dessin trop petit ou fondu dans son fond). Ils n'empêchent pas d'enregistrer. La carte est aussi
     **dessinée hors de l'écran** avant la réponse (voir plus bas) ;
-  - `widget_save {id?, name, request, card, size?}` : un widget neuf, posé
-    à la fin du Home (taille M par défaut ; si le Home est plein, il
+  - `widget_save {id?, name, request, card, size?, hub?}` : un widget neuf, posé
+    à la fin du Home, ou dans la vue d'ensemble de `hub` (taille M par défaut ; si le Home est plein, il
     attend dans Edit Home, et la réponse le dit), ou la mise à jour d'un
     widget fait avant (`id`) ; Pulse dit « Hubio added the widget … » ;
     poser le bloc ne change pas qui a rangé le Home ;
@@ -326,7 +326,13 @@ demande (« mets sur mon Home mes dépenses du mois »).
   le journal), 50 au plus.
 - **Sur le Home**, c'est un bloc `mywidget:<id>` (S, M, L), que l'agent du
   Home voit sous un nom neutre (« A widget Hubio made ») : le nom choisi
-  reste une donnée de l'utilisateur. Pas encore dans les hubs.
+  reste une donnée de l'utilisateur.
+- **Dans un hub**, c'est un bloc `{"kind": "widget", "widget": "w1"}` de la
+  vue d'ensemble, posé par `widget_save` (`hub`), par `hub_update`, ou par
+  l'utilisateur (« Arrange the overview »). Le hub du thread ne demande rien
+  de plus que `widget:*:create` (comme une app créée dans un thread) ; un
+  autre hub demande aussi `hub:<id>:update`. L'interface reçoit la carte
+  avec le hub (`widgets`), les agents seulement l'identifiant.
 - **Rafraîchir** : redemander à Hubio (« update my spending widget ») ;
   l'agent reprend la demande gardée et refait la carte par son `id`. Un
   rafraîchissement planifié (routine) viendra plus tard.

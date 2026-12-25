@@ -513,7 +513,7 @@ fn splice(doc: &mut Doc, at: usize, mut new: Vec<Block>) {
 
 // ---- doc_read ---------------------------------------------------------------
 
-/// Lit un document par blocs.
+/// Reads a document block by block.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
@@ -754,7 +754,7 @@ fn doc_read(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
 
 // ---- doc_edit ---------------------------------------------------------------
 
-/// Une opération de `doc_edit`.
+/// One operation of `doc_edit`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Edit {
@@ -824,7 +824,7 @@ pub fn pending_intent(raw: &str) -> Option<&str> {
         .map(str::trim)
 }
 
-/// Modifie un document par opérations, tout ou rien.
+/// Edits a document by operations, all or nothing.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EditArgs {
@@ -1511,9 +1511,9 @@ fn changes_since(doc: &Doc, past: &crate::doc_store::Since) -> Changes {
     Changes { blocks, removed }
 }
 
-/// Une opération d'une app : comme `doc_edit`, avec l'empreinte (`base`)
-/// du bloc tel que l'app l'a montré, pour ne pas écraser un changement
-/// arrivé entre-temps (un agent, une autre fenêtre).
+/// One operation of an app: like `doc_edit`, with the hash (`base`) of the
+/// block as the app showed it, so as not to overwrite a change made in the
+/// meantime (by an agent, or in another window).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum AppEdit {

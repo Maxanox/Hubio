@@ -297,9 +297,7 @@ impl Core {
             .find(|c| !declared.iter().any(|d| d.covers(c)))
         {
             if generated && manifest.capabilities.iter().any(|d| d.covers(missing)) {
-                anyhow::bail!(
-                    "{app}: right {missing} not approved yet; approve the app's rights from the home screen"
-                );
+                anyhow::bail!("{app}: right {missing} not approved yet; approve them in Apps");
             }
             anyhow::bail!("{app} didn't declare {missing} in its hubio.toml");
         }
@@ -834,6 +832,9 @@ impl Core {
             // asked. A message that can't leave is refused before the user
             // is asked about it.
             self.hub_message_required(component, task, &arguments)
+        } else if name == hubio_tools::widget::SAVE_TOOL {
+            // In a hub: the core knows whether the task already works there.
+            self.widget_save_required(task, &arguments)
         } else if name == hubio_tools::profile::SET_TOOL {
             // What can't be written is refused before the user is asked.
             self.profile_set_required(component, task, &arguments)

@@ -53,7 +53,7 @@ fn kind(file_type: cap_std::fs::FileType) -> &'static str {
 
 // ---- fs_list ------------------------------------------------------------------
 
-/// Liste le contenu d'un dossier (sans les fichiers cachés).
+/// Lists the content of a folder (without hidden files).
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
@@ -103,7 +103,7 @@ impl Tool for FsList {
 
 // ---- fs_stat ------------------------------------------------------------------
 
-/// Donne le type et la taille d'un fichier ou d'un dossier.
+/// Gives the type and size of a file or folder.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct StatArgs {
@@ -150,7 +150,7 @@ impl Tool for FsStat {
 
 // ---- fs_read ------------------------------------------------------------------
 
-/// Lit un fichier texte, par morceaux.
+/// Reads a text file, piece by piece.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
@@ -216,7 +216,7 @@ impl Tool for FsRead {
 
 // ---- fs_search ----------------------------------------------------------------
 
-/// Cherche des fichiers par leur nom sous un dossier.
+/// Searches files by name under a folder.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SearchArgs {
@@ -281,7 +281,7 @@ impl Tool for FsSearch {
 
 // ---- fs_move ------------------------------------------------------------------
 
-/// Déplace un fichier dans un dossier, sans jamais écraser.
+/// Moves a file into a folder, never overwriting.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MoveArgs {
@@ -378,7 +378,7 @@ fn free_name(ctx: &ToolContext, dir: &HomePath, name: &str) -> Result<HomePath, 
 
 // ---- fs_write -----------------------------------------------------------------
 
-/// Écrit un fichier texte neuf.
+/// Writes a new text file.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WriteArgs {
@@ -446,7 +446,7 @@ impl Tool for FsWrite {
 /// Où `fs_save` garde la version précédente d'un fichier (une seule).
 pub const VERSIONS: &str = "~/.hubio/versions";
 
-/// Enregistre un fichier texte, en remplaçant son contenu s'il existe.
+/// Saves a text file, replacing its content if it exists.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SaveArgs {
@@ -527,7 +527,7 @@ impl Tool for FsSave {
 
 // ---- fs_mkdir -----------------------------------------------------------------
 
-/// Crée un dossier (et ses parents).
+/// Creates a folder (and its parents).
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MkdirArgs {
@@ -575,7 +575,7 @@ impl Tool for FsMkdir {
 
 // ---- fs_trash -----------------------------------------------------------------
 
-/// Met un fichier à la corbeille.
+/// Moves a file to the trash.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct TrashArgs {

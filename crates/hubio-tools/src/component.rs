@@ -24,7 +24,7 @@ pub const INSTALL_TOOL: &str = "component_install";
 pub const DELETE_TOOL: &str = "component_delete";
 pub const LIST_TOOL: &str = "component_list";
 
-/// Les arguments de `component_enable`, `component_disable`, `component_delete`.
+/// The arguments of `component_enable`, `component_disable`, `component_delete`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentRef {
@@ -42,7 +42,7 @@ impl ComponentRef {
     }
 }
 
-/// Les arguments de `component_install`.
+/// The arguments of `component_install`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstallArgs {

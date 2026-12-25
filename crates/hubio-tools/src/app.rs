@@ -32,7 +32,7 @@ pub const MAX_APP_SIZE: usize = 1024 * 1024;
 /// Extensions acceptées : du code Web, rien d'exécutable par la machine.
 pub const APP_EXTENSIONS: &[&str] = &["html", "css", "js", "mjs", "json", "svg", "txt", "md"];
 
-/// Un fichier de l'app.
+/// A file of the app.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppFile {
@@ -42,7 +42,7 @@ pub struct AppFile {
     pub content: String,
 }
 
-/// Les arguments de `app_create`.
+/// The arguments of `app_create`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppDraft {
@@ -61,9 +61,18 @@ pub struct AppDraft {
     /// The app publishes a preview for the hubs' overviews: what it shows, in a few words (e.g. "Last score"). The app then gives its card with `preview.set({...})` from the SDK. Absent: no preview (a rewrite keeps the app's current one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// The widget's first card, as JSON text: the same object as `widget.set` in the SDK (title, value, caption, items, theme, view…), checked the same way. It shows as soon as the app exists, before its rights are approved and before it has run. Goes with `preview`. Absent: the widget is empty until the app runs (a rewrite keeps the current card).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "first_card_schema")]
+    pub widget: Option<Value>,
     /// The app shows what it is doing now in Pulse, the centre of the top bar (a timer, music playing, a long task): what it shows, in a few words (e.g. "Focus timer"). The app then calls `pulse.set({...})` from the SDK; the right `pulse:bar:show` is added. Absent: no Pulse activity (a rewrite keeps the app's current one); "" on a rewrite removes it and its right.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pulse: Option<String>,
+}
+
+/// JSON text, as for `widget_check` (see `widget::card_schema`).
+fn first_card_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"type": "string"})
 }
 
 impl AppDraft {
@@ -230,7 +239,7 @@ impl Tool for AppCreate {
         APP_CREATE_TOOL
     }
     fn description(&self) -> &'static str {
-        "Writes an app (HTML, CSS, JavaScript) into the generated apps folder, or rewrites an already generated app (app field). The app shows up on the home screen; it only gets its rights once the user has approved them. Returns the app's identifier."
+        "Writes an app (HTML, CSS, JavaScript) into the generated apps folder, or rewrites an already generated app (app field). The app shows up in Apps; it only gets its rights once the user has approved them. Returns the app's identifier."
     }
     fn input_schema(&self) -> Value {
         schema_of::<AppDraft>()

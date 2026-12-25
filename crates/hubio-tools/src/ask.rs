@@ -38,7 +38,7 @@ pub struct Choice {
     pub detail: String,
 }
 
-/// Les arguments de `ask_user`.
+/// The arguments of `ask_user`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Ask {

@@ -20,13 +20,15 @@ export interface Member extends HubMember {
 	added_by: string;
 }
 
-export type BlockKind = 'member' | 'resources' | 'threads' | 'agents' | 'apps';
+export type BlockKind = 'member' | 'resources' | 'threads' | 'agents' | 'apps' | 'widget';
 export type BlockSize = 'small' | 'wide' | 'tall' | 'large';
 
 /** Un bloc de la vue d'ensemble : une donnée, que le cadre sait dessiner. */
 export interface HubBlock {
 	kind: BlockKind;
 	member?: HubMember;
+	/** For `widget`: a widget Hubio made, without an app (`w1`). */
+	widget?: string;
 	size: BlockSize;
 }
 
@@ -73,6 +75,8 @@ export interface Hub {
 	/** Les aperçus des apps du hub qui en déclarent un ([preview]) ; `card`
 	 *  nul tant que l'app n'a pas donné le sien. */
 	previews?: Record<string, AppPreview>;
+	/** The widgets Hubio made that the overview shows, by id. */
+	widgets?: Record<string, { name: string; card: PreviewCard; updated_ms: number }>;
 }
 
 /** Le widget qu'une app donne (`widget.set` du SDK) : la carte simple
@@ -121,6 +125,8 @@ export interface AppPreview {
 	label: string;
 	card: PreviewCard | null;
 	updated_ms: number | null;
+	/** The app's rights are all granted. */
+	approved?: boolean;
 	/** `[preview] resources = true` : les ressources du hub que l'app
 	 *  ouvre (les plus récentes d'abord), chacune s'ouvre dans l'app. */
 	resources?: HubMember[];

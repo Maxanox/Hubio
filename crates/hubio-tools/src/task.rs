@@ -49,7 +49,7 @@ pub const MAX_MESSAGE_CHARS: usize = 4000;
 /// Longueur la plus grande de la ligne qui explique un renvoi.
 pub const MAX_NOTE_CHARS: usize = 300;
 
-/// Les arguments de `task_delegate`.
+/// The arguments of `task_delegate`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Delegate {
@@ -91,7 +91,7 @@ impl Delegate {
 #[serde(deny_unknown_fields)]
 pub struct NoArgs {}
 
-/// Les arguments de `thread_forward`.
+/// The arguments of `thread_forward`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Forward {
@@ -116,7 +116,7 @@ impl Forward {
     }
 }
 
-/// Les arguments de `thread_redirect`.
+/// The arguments of `thread_redirect`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Redirect {
@@ -140,7 +140,7 @@ impl Redirect {
     }
 }
 
-/// Les arguments de `changes_list`.
+/// The arguments of `changes_list`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChangesArgs {
@@ -155,7 +155,7 @@ impl ChangesArgs {
     }
 }
 
-/// Les arguments de `changes_undo`.
+/// The arguments of `changes_undo`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UndoArgs {

@@ -945,6 +945,16 @@ avant le prototype ».
     profil, ni le Home : sinon un réglage fermé se contournerait en demandant
     à Hubio. Complète les décisions 69, 75 et 78. Voir
     [connected-agents.md](connected-agents.md).
+82. **Une app se montre avant d'avoir tourné, et ses droits où qu'on l'ouvre**
+    (2026-12-25) : un hub créé par un agent connecté laissait des blocs vides
+    et ouvrait une app sans montrer ses droits. Tout chemin de l'interface qui
+    ouvre une app montre d'abord les droits qui attendent, puis l'ouvre là où
+    on l'avait demandée. `app_create` accepte une première carte (`widget`),
+    et un bloc vide dit quoi faire, avec son bouton. Un widget fait par Hubio
+    peut aussi vivre dans un hub (bloc `widget`, `hub` dans `widget_save`) :
+    plus besoin d'une app pour un compte à rebours. La hauteur d'un bloc vient
+    de sa taille, jamais de son contenu. Voir [hubs.md](hubs.md) et
+    [widgets.md](widgets.md).
 
 ## Choix faits en posant le squelette
 

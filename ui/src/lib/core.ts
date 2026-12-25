@@ -1125,6 +1125,8 @@ export interface HomeWidget {
   label: string;
   card: PreviewCard | null;
   updated_ms: number | null;
+  /** The app's rights are all granted (absent for a widget without app). */
+  approved?: boolean;
 }
 export type HomeAction = "undo" | "keep" | "stop" | "undo_brief" | "refresh";
 
