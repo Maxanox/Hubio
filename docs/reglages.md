@@ -1,7 +1,7 @@
 # Réglages de Hubio
 
-La page Réglages (`ui/src/routes/settings`, roue crantée dans la barre de
-l'accueil) change les paramètres de Hubio. Elle ne parle qu'au cœur, comme
+La page Réglages (`ui/src/routes/settings`, menu de l'heure en haut à
+droite, « Go anywhere » ou le raccourci) change les paramètres de Hubio. Elle ne parle qu'au cœur, comme
 toute l'interface ; le cœur garde ce qui le concerne et relaie le reste à
 `hubio-modeld`.
 

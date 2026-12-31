@@ -132,7 +132,7 @@ class Session {
 		this.noReturn = true;
 		this.modal = false;
 	};
-	/** Les réglages ouverts (modal) par-dessus tout (Super+S, la roue crantée, un lien
+	/** Les réglages ouverts (modal) par-dessus tout (Super+S, le menu de l'heure, un lien
 	 *  #/settings?section=…) : la section et la case visées, ou null. Un
 	 *  compteur recrée la page à chaque ouverture (elle lit sa section au montage). */
 	settingsModal: { section: string; cell: string; n: number } | null = $state(null);

@@ -16,7 +16,7 @@
 	import { memo } from '#lib/memo.js';
 	import { windows } from '#lib/floating.svelte.js';
 	import { hubs } from '#lib/hubs.js';
-	import { breadcrumb, FIXED_TABS, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
+	import { breadcrumb, FIXED_TABS, STATUS_MENU, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { params } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 	import { basePage } from '#lib/pages/base.js';
@@ -150,12 +150,13 @@
 	$effect(() => {
 		const i = breadcrumb.menu;
 		untrack(() => {
-			if (i === null) {
+			// The clock's menu is not one of ours: ours closes.
+			if (i === null || i === STATUS_MENU) {
 				if (shown && !closing) {
 					closing = true;
 					clearTimeout(closeTimer);
 					closeTimer = setTimeout(() => {
-						if (breadcrumb.menu === null) shown = null;
+						if (breadcrumb.menu === null || breadcrumb.menu === STATUS_MENU) shown = null;
 						closing = false;
 					}, 180);
 				}

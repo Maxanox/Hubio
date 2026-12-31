@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Les réglages par-dessus tout (Super+S, la roue crantée de la barre, un
+	// Les réglages par-dessus tout (Super+S, le menu de l'heure, un
 	// lien #/settings?section=…) : le même partout, monté une fois par le
 	// layout, comme Hubio (Super+K) mais plus grand. Une app WebView ne peut pas
 	// passer sous le modal : elle est cachée le temps qu'il est ouvert, puis

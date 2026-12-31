@@ -13,6 +13,7 @@
 		from,
 		closing,
 		radius = 8,
+		align = 'left',
 		children
 	}: {
 		/** The rectangle it starts from (the segment, the logo). */
@@ -21,6 +22,8 @@
 		closing: boolean;
 		/** The starting radius (that of what was clicked). */
 		radius?: number;
+		/** The edge that stays put: right for what sits at the right of the bar. */
+		align?: 'left' | 'right';
 		children: Snippet;
 	} = $props();
 
@@ -51,14 +54,16 @@
 		return () => observer.disconnect();
 	});
 
+	const right = $derived(document.documentElement.clientWidth - from.x - from.width);
 	const grown = $derived(opened && !closing);
 </script>
 
 <div
-	class={['menu', grown && 'grown', closing && 'closing']}
+	class={['menu', align, grown && 'grown', closing && 'closing']}
 	role="menu"
 	tabindex="-1"
-	style:left="{from.x}px"
+	style:left={align === 'left' ? `${from.x}px` : undefined}
+	style:right={align === 'right' ? `${right}px` : undefined}
 	style:top={grown ? '2.75rem' : `${from.y}px`}
 	style:width="{grown ? width : from.width}px"
 	style:height="{grown ? height : closing ? 0 : from.height}px"
@@ -98,5 +103,9 @@
 		top: 0;
 		left: 0;
 		padding: 0.375rem;
+	}
+	.menu.right .body {
+		left: auto;
+		right: 0;
 	}
 </style>

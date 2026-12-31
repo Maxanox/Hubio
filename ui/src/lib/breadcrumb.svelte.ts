@@ -69,10 +69,14 @@ export interface BreadcrumbHub {
 /** The tabs every hub has: switching hub keeps them. */
 export const FIXED_TABS = ["overview", "threads", "activity", "web"];
 
+/** The status menu's place in `menu` (StatusMenu.svelte, right of the bar). */
+export const STATUS_MENU = -2;
+
 class Breadcrumb {
   /** The hub on screen (set by its page), or null. */
   hub: BreadcrumbHub | null = $state(null);
-  /** The open menu: a segment index, -1 for the logo. */
+  /** The open menu: a segment index, -1 for the logo, STATUS_MENU for the
+   *  clock's. */
   menu: number | null = $state(null);
   /** When a menu last closed (ms). */
   closedAt = 0;

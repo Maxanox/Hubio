@@ -52,7 +52,7 @@
 	}
 
 	// Les réglages sont un modal (Super+S) : un lien #/settings?section=…
-	// (la roue crantée, « Noted », une carte d'accord) l'ouvre par-dessus la
+	// (le menu de l'heure, « Noted », une carte d'accord) l'ouvre par-dessus la
 	// page au lieu d'en changer.
 	function settingsLink(e: MouseEvent) {
 		if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -166,7 +166,7 @@
 	     de page (la conversation, le texte tapé, la largeur choisie). Il cache
 	     les apps qui flottent le temps d'être ouvert. -->
 	<HubioModal />
-	<!-- Les réglages, par-dessus tout eux aussi : Super+S, la roue crantée. -->
+	<!-- Les réglages, par-dessus tout eux aussi : Super+S, le menu de l'heure. -->
 	<SettingsModal />
 	<!-- Something dragged into a hub follows the pointer, above all. -->
 	<DragGhost />
