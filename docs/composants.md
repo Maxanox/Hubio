@@ -1,7 +1,7 @@
 # Gérer les composants
 
 Apps, agents et services se voient et se gèrent au même endroit : la page
-**Composants** (`/components`, icône en haut à droite de l'accueil, ou
+**Composants** (`/components`, dans « Go anywhere », le menu du logo, ou
 depuis Activité). Code : `crates/hubio-core/src/components.rs` (cœur),
 `crates/hubio-tools/src/component.rs` (outils des agents),
 `ui/src/routes/components/+page.svelte` (page).

@@ -14,7 +14,7 @@ Les pages qui ne sont ni un lieu ni une app seule s'ouvrent dessous
 barre ni sa bande d'onglets.
 
 De gauche à droite : le logo de Hubio, le fil d'Ariane ; Pulse au centre ;
-les icônes de l'état et l'heure à droite. Pulse garde sa place et sa largeur
+l'heure et l'état de la machine à droite. Pulse garde sa place et sa largeur
 quand on navigue (règle 13 du mouvement).
 
 ## Le fil d'Ariane
@@ -91,7 +91,7 @@ des hubs et l'onglet demandé : seul ce qui change vraiment roule.
 depuis lui : les lieux en tuiles, **Running** (apps ouvertes, avec ce que
 Pulse en dit : « 18:42 left », « playing » ; threads au travail), **Recent**
 (ce que le cœur garde de ce qu'on ouvre, `recent_uses`), puis Map, Settings et
-Calm. Taper filtre lieux, hubs, onglets du hub, apps et outils ; Tab (ou la
+Calm, avec Components (qui n'a plus d'icône dans la barre). Taper filtre lieux, hubs, onglets du hub, apps et outils ; Tab (ou la
 dernière ligne) passe ce qu'on a tapé à la recherche de Hubio.
 
 Raccourci : action `anywhere` de Settings › Shortcuts (`Ctrl+Shift+Space`,
@@ -102,6 +102,23 @@ au travail).
 
 Pas encore : Lock et Power (le système n'en a pas encore les moyens) ;
 « Super seul » sous le compositeur, qui garde Super pour lui.
+
+## À droite : l'heure, et rien d'inutile
+
+Décision 84. Au repos, un seul bouton (`components/bar/StatusMenu.svelte`) :
+la batterie, la date, l'heure. Ce qui va bien ne s'affiche pas :
+
+- le réseau n'apparaît que s'il manque ; le pourcentage de la batterie,
+  seulement à 20 % ou moins, débranchée ;
+- **clic** : un menu grandit depuis l'heure, calé à droite : la date en
+  entier, le réseau, la batterie, **Calm** et **Settings**.
+
+Deux pastilles viennent devant, seulement quand elles ont quelque chose à
+dire : le nombre de threads au travail (ouvre les threads) et, en ambre, les
+accords qui attendent.
+
+Une icône de plus à droite doit répondre à « faut-il le voir en permanence ? ».
+Sinon, sa place est dans ce menu, dans « Go anywhere » ou dans Pulse.
 
 ## Mouvement
 

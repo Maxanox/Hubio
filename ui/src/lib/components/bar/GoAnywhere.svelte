@@ -24,6 +24,7 @@
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import MapIcon from '@lucide/svelte/icons/map';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -289,6 +290,9 @@
 		<button style:animation-delay="272ms" title="Everything Hubio knows" onclick={() => go('o:map')}>
 			<MapIcon class="size-3.5" color={ink.muted} data-n="go-f-0" /> Map
 		</button>
+		<button style:animation-delay="286ms" title="Apps, agents and services" onclick={() => go('o:components')}>
+			<BlocksIcon class="size-3.5" color={ink.muted} data-n="go-f-3" /> Components
+		</button>
 		<button style:animation-delay="300ms" onclick={() => system('settings')}>
 			<SettingsIcon class="size-3.5" color={ink.muted} data-n="go-f-1" /> Settings
 			{#if shortcutKey('settings')}<span class="hb-kbd">{shortcutKey('settings')}</span>{/if}
@@ -388,7 +392,7 @@
 		border-top: 1px solid var(--hb-line-strong);
 	}
 	.foot button {
-		flex: 1;
+		flex: 1 1 auto;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -400,6 +404,7 @@
 		color: var(--hb-text-2);
 		font: inherit;
 		font-size: var(--hb-text-xs);
+		white-space: nowrap;
 		cursor: pointer;
 		animation: tile-in var(--hb-motion-1) var(--hb-ease-out) both;
 	}

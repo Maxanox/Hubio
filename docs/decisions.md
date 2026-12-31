@@ -965,6 +965,15 @@ avant le prototype ».
     Écarté : ouvrir les images distantes aux apps (chaque affichage serait
     une sortie). Voir [apps-generees.md](apps-generees.md#images).
 
+84. **À droite de la barre, seulement ce qu'il faut voir en permanence**
+    (Maxence, 31 décembre 2026 : « des trucs presque inutiles, je veux que ça
+    soit propre »). Au repos : la batterie, la date et l'heure, un seul
+    bouton dont le menu porte le réseau, la batterie, Calm et Settings. Les
+    threads au travail et les accords qui attendent ne s'affichent que s'il y
+    en a. Retirés : l'icône du chat (Pulse au centre le fait), Components
+    (passé dans « Go anywhere »), la cloche vide et la roue crantée. Voir
+    [barre.md](barre.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

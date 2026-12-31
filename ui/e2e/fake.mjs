@@ -46,7 +46,8 @@ export async function open(browser, url, route, state, size = { width: 1440, hei
 				front(id);
 				return { ok: true, result: { view: id } };
 			},
-			home: () => (front(0), { ok: true })
+			home: () => (front(0), { ok: true }),
+			system: () => ({ ok: true, result: state.system ?? null })
 		};
 		const methods = {
 			approve_app: ({ id }) => {

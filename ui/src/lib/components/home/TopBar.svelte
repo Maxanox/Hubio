@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { shortcutKey } from '#lib/shortcuts.svelte.js';
-	// La barre système de l'accueil : la marque, l'heure, puis l'état des agents
-	// et de la machine (réseau, batterie). Les pastilles d'agents mènent à la
-	// page des agents.
+	// The system bar: where you are (left), Pulse (centre), and on the right
+	// the clock with the machine's state (StatusMenu). Two chips come before
+	// it, only while they have something to say: threads at work, approvals
+	// waiting (docs/barre.md).
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { shell, findView } from '#lib';
@@ -12,22 +12,12 @@
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Pulse from '../pulse/Pulse.svelte';
 	import Trail from '../bar/Trail.svelte';
+	import StatusMenu from '../bar/StatusMenu.svelte';
 	import Counter from '../Counter.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
-	import BlocksIcon from '@lucide/svelte/icons/blocks';
-	import BellIcon from '@lucide/svelte/icons/bell';
 	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
-	import SettingsIcon from '@lucide/svelte/icons/settings';
-	import WifiIcon from '@lucide/svelte/icons/wifi';
-	import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
-	import EthernetPortIcon from '@lucide/svelte/icons/ethernet-port';
-	import BatteryFullIcon from '@lucide/svelte/icons/battery-full';
-	import BatteryMediumIcon from '@lucide/svelte/icons/battery-medium';
-	import BatteryLowIcon from '@lucide/svelte/icons/battery-low';
-	import BatteryChargingIcon from '@lucide/svelte/icons/battery-charging';
 
 	let {
 		now,
@@ -62,21 +52,6 @@
 		if (before !== undefined && pending > before) ringing = true;
 		before = pending;
 	});
-
-	const date = $derived(
-		now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-	);
-	const time = $derived(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-
-	const network = $derived(
-		!system
-			? ''
-			: system.network.kind === 'wifi'
-				? `Wi-Fi (${system.network.interface})`
-				: system.network.kind === 'ethernet'
-					? `Wired (${system.network.interface})`
-					: 'Offline'
-	);
 </script>
 
 <header class="topbar">
@@ -98,65 +73,26 @@
 	<Pulse />
 
 	<div class="flex items-center justify-end gap-0.5">
-		<!-- Le centre (Pulse) dit déjà « Search or ask Hubio » : ici, l'icône seule. -->
-		<button class="chip" onclick={() => session.openModal('chat')} title="Chat with Hubio ({shortcutKey('chat', '+')})">
-			<SparklesIcon class="size-3.5" color={ink.muted} />
-		</button>
-		<a href={resolve('/components')} class="chip" title="Components: apps, agents and services">
-			<BlocksIcon class="size-3.5" color={ink.muted} />
-		</a>
-		<button class="chip" onclick={() => session.openThread()} title="Threads at work">
-			<BotIcon class="size-3.5" color={ink.muted} />
-			<Counter value={running} />
-		</button>
-		<a
-			href={resolve('/')}
-			onclick={showThreads}
-			class={['chip', pending > 0 && 'alert']}
-			title={pending > 0 ? `${pending} approval request(s)` : 'No pending requests'}
-		>
-			{#if pending > 0}
+		{#if running > 0}
+			<button class="chip" onclick={() => session.openThread()} title={running === 1 ? '1 thread at work' : `${running} threads at work`}>
+				<BotIcon class="size-3.5" color={ink.muted} />
+				<Counter value={running} />
+			</button>
+		{/if}
+		{#if pending > 0}
+			<a
+				href={resolve('/')}
+				onclick={showThreads}
+				class="chip alert"
+				title={pending === 1 ? '1 approval waiting' : `${pending} approvals waiting`}
+			>
 				<span class={['inline-flex', ringing && 'hb-nudge']} onanimationend={() => (ringing = false)}>
 					<BellRingIcon class="size-3.5" color={ink.warn} />
 				</span>
 				<Counter value={pending} />
-			{:else}
-				<BellIcon class="size-3.5" color={ink.muted} />
-			{/if}
-		</a>
-		<span class="clock">
-			<span>{date}</span>
-			<span class="time">{time}</span>
-		</span>
-		<a href={resolve('/settings')} class="chip" title="Settings ({shortcutKey('settings', '+')})">
-			<SettingsIcon class="size-3.5" color={ink.muted} />
-		</a>
-		{#if system}
-			<span class="chip" title={network}>
-				{#if system.network.kind === 'wifi'}
-					<WifiIcon class="size-3.5" color={ink.muted} />
-				{:else if system.network.kind === 'ethernet'}
-					<EthernetPortIcon class="size-3.5" color={ink.muted} />
-				{:else}
-					<WifiOffIcon class="size-3.5" color={ink.danger} />
-				{/if}
-			</span>
-			{#if system.battery}
-				{@const b = system.battery}
-				<span class="chip" title={b.charging ? 'Charging' : 'On battery'}>
-					{#if b.charging}
-						<BatteryChargingIcon class="size-3.5" color={ink.ok} />
-					{:else if b.percent > 60}
-						<BatteryFullIcon class="size-3.5" color={ink.muted} />
-					{:else if b.percent > 20}
-						<BatteryMediumIcon class="size-3.5" color={ink.muted} />
-					{:else}
-						<BatteryLowIcon class="size-3.5" color={ink.danger} />
-					{/if}
-					<span class="tabular-nums">{b.percent} %</span>
-				</span>
-			{/if}
+			</a>
 		{/if}
+		<StatusMenu {now} {system} />
 	</div>
 </header>
 
@@ -190,17 +126,6 @@
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-2);
 		border-bottom: 1px solid var(--hb-line);
-	}
-	.clock {
-		display: flex;
-		white-space: nowrap;
-		gap: 0.5rem;
-		margin: 0 0.375rem 0 0.25rem;
-		font-variant-numeric: tabular-nums;
-	}
-	.time {
-		font-weight: 500;
-		color: var(--hb-text);
 	}
 	.chip {
 		display: inline-flex;
