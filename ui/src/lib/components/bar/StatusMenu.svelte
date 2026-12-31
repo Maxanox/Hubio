@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Far right of the bar: the clock and the machine's state, one button.
 	// At rest it only says what is worth a glance: the date, the time, the
-	// battery, and the network when there is none. The rest (network name,
-	// battery level, Calm, Settings) is in the menu that grows from it
+	// battery, and the network when there is none. The rest (the week
+	// and the month, network name, battery level, Calm, Settings) is in the menu that grows from it
 	// (docs/barre.md).
 	import { untrack } from 'svelte';
 	import type { SystemInfo } from '#lib';
@@ -11,6 +11,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
+	import Calendar from './Calendar.svelte';
 	import GrowingMenu from './GrowingMenu.svelte';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -104,7 +105,8 @@
 	<div class={['scrim', !closing && 'on']} role="presentation" onclick={() => breadcrumb.close()}></div>
 	<GrowingMenu {from} {closing} align="right">
 		<div class="panel">
-			<div class="date">{longDate}</div>
+			<Calendar {now} />
+			<div class="sep"></div>
 			{#if system}
 				<div class="line">
 					{#key NetworkIcon}
@@ -122,8 +124,8 @@
 						<span class="right">{battery.percent} %</span>
 					</div>
 				{/if}
+				<div class="sep"></div>
 			{/if}
-			<div class="sep"></div>
 			<button class={['line', pulse.isCalm && 'on']} role="menuitemcheckbox" aria-checked={pulse.isCalm} onclick={() => pulse.calm(!pulse.isCalm)}>
 				{#key pulse.isCalm}
 					<MoonIcon class="size-3.5" color={pulse.isCalm ? ink.accent : ink.muted} data-n="st-m-calm" />
@@ -182,11 +184,6 @@
 	}
 	.panel {
 		width: 16rem;
-	}
-	.date {
-		padding: 0.375rem 0.625rem 0.5rem;
-		font-weight: 500;
-		color: var(--hb-text);
 	}
 	.line {
 		display: flex;

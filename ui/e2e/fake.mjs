@@ -78,6 +78,7 @@ export async function open(browser, url, route, state, size = { width: 1440, hei
 			return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 		};
 	}, state);
+	if (state.now) await page.clock.setFixedTime(new Date(state.now));
 	await page.goto(`${url}#${route}`);
 	return page;
 }

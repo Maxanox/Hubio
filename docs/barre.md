@@ -111,7 +111,8 @@ la batterie, la date, l'heure. Ce qui va bien ne s'affiche pas :
 - le réseau n'apparaît que s'il manque ; le pourcentage de la batterie,
   seulement à 20 % ou moins, débranchée ;
 - **clic** : un menu grandit depuis l'heure, calé à droite : la date en
-  entier, le réseau, la batterie, **Calm** et **Settings**.
+  chiffres (31/12/2026), la semaine avec le jour marqué (un clic dessus ouvre
+  le mois, avec des flèches ; un autre revient à la semaine), le réseau, la batterie, **Calm** et **Settings**.
 
 Deux pastilles viennent devant, seulement quand elles ont quelque chose à
 dire : le nombre de threads au travail (ouvre les threads) et, en ambre, les
