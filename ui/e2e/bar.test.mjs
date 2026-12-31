@@ -32,6 +32,7 @@ test('at rest the right of the bar is one button; its menu holds the rest', asyn
 	const menu = page.getByRole('menu');
 	await menu.getByText('wlan0').waitFor();
 	await menu.getByText('82 %').waitFor();
+	await menu.getByText(/^\d{2}\/\d{2}\/\d{4}$/).waitFor();
 	// Grown to the left, inside the window.
 	await page.waitForFunction(() => document.querySelector('.menu').getBoundingClientRect().width > 250);
 	const box = await menu.boundingBox();
@@ -58,5 +59,29 @@ test('a low battery and no network are said in the bar', async () => {
 	const page = await open(browser, server.url, '/', machine({ network: { kind: 'none', interface: null }, battery: { percent: 12, charging: false } }));
 	await status(page).getByText('12 %').waitFor();
 	assert.equal(await status(page).locator('svg').count(), 2);
+	await page.close();
+});
+
+test('the clock menu shows this week, and the month on a click', async () => {
+	const page = await open(browser, server.url, '/', { ...machine(), now: '2026-12-31T12:00:00' });
+	await status(page).click();
+	const menu = page.getByRole('menu');
+	await menu.getByText('31/12/2026').waitFor();
+	const days = () => menu.locator('.day').allInnerTexts();
+	// Monday 28 December to Sunday 3 January.
+	assert.deepEqual(await days(), ['28', '29', '30', '31', '1', '2', '3']);
+	assert.equal(await menu.locator('[aria-current=date]').innerText(), '31');
+
+	await menu.getByRole('button', { name: /show the month/ }).click();
+	await menu.getByText('Dec 2026').waitFor();
+	assert.equal((await days()).length, 35);
+	assert.equal((await days())[0], '30');
+	await menu.getByRole('button', { name: 'Next month' }).click();
+	await menu.getByText('Jan 2027').waitFor();
+	assert.equal(await menu.locator('.day:not(.outside)').count(), 31);
+	assert.equal(await menu.locator('.day.today').innerText(), '31');
+
+	await menu.getByRole('button', { name: 'Back to this week' }).click();
+	assert.equal((await days()).length, 7);
 	await page.close();
 });
